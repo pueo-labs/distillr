@@ -1460,23 +1460,46 @@ def test_execute_command_normalizes_subprocess_outcomes(monkeypatch):
     assert "executable not found" in launch_error.stderr_tail
 
 
-def test_execute_command_timeout_is_not_held_open_by_grandchild_pipes() -> None:
-    start = time.monotonic()
+def test_execute_command_timeout_is_not_held_open_by_grandchild_pipes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ready = tmp_path / "grandchild-ready"
+    popen = subprocess.Popen
+    started: list[float] = []
+
+    def launch(*args, **kwargs):
+        process = popen(*args, **kwargs)
+        wait = process.wait
+
+        def wait_after_fixture_start(timeout=None):
+            if not started:
+                deadline = time.monotonic() + 10
+                while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                started.append(time.monotonic())
+            return wait(timeout=timeout)
+
+        process.wait = wait_after_fixture_start
+        return process
+
+    monkeypatch.setattr(subprocess, "Popen", launch)
     result = execute_command(
         [
             sys.executable,
             "-c",
-            "import subprocess,sys,time; "
+            "import subprocess,sys,time; from pathlib import Path; "
             "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(5)']); "
-            "print('started', flush=True); time.sleep(5)",
+            "print('started', flush=True); Path(sys.argv[1]).touch(); time.sleep(5)",
+            str(ready),
         ],
         timeout_seconds=0.1,
     )
 
     assert result.exit_code == 124
     assert result.timed_out is True
+    assert ready.is_file()
     assert result.stdout_tail.strip() == "started"
-    assert time.monotonic() - start < 3
+    assert time.monotonic() - started[0] < 3
 
 
 @pytest.mark.parametrize("timeout", [0, -1, True, float("inf"), float("nan"), 10**4_000])
