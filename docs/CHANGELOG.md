@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Report retained unfinished profile runs with unverified spend in read-only
+  verification. Show wait and recovery guidance even when no commands remain.
+
 ### Dependency security
 
 - Require OpenTelemetry API 1.45.2 or newer in package metadata and in the lockfile for the trace-context parsing fix.

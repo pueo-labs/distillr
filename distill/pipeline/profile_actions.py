@@ -57,6 +57,7 @@ def profile_next_actions(
         or result.failed_count
         or result.health_status
         in {
+            "running",
             "failed",
             "output_failed",
             "budget_unverified",
@@ -133,6 +134,8 @@ def _profile_action_rationale(
         )
     if health_status == "output_failed":
         return "The required profile output failed; rerun and verify durable terminal health."
+    if health_status == "running":
+        return "Wait if the previous run is active. If it was interrupted, rerun to recover."
     if retry and health_status in {"budget_unverified", "budget_exceeded"}:
         label = health_status.replace("_", " ")
         return (
