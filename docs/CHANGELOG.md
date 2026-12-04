@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Reuse Windows file attributes during confined path checks to avoid a second
+  lookup for junction detection.
+
 ## 0.20.9 (2026-12-03)
 
 ### Fixed

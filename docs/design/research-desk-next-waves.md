@@ -24,6 +24,15 @@ and repeated filesystem checks as candidates for a matched profile and
 ablation. Keep the confinement checks, atomic publication, and output
 identity checks in the experiment.
 
+A local Windows comparison reused the no-follow stat result for reparse-point
+classification. On the same 1,000-source fixture with a fixed generation
+timestamp, baseline exports took 80.80 and 63.48 seconds, and candidate
+exports took 39.97 and 49.84 seconds. All four output trees had the same
+paths and bytes. The sample is small and the local suite was running during
+the comparison. Treat the timings as directional pending a hosted candidate
+run. A real Windows junction was refused both as a directory and in the
+middle of a path to a file.
+
 ## 2. Measure evidence quality before changing defaults
 
 Build paired questions for an original finding, its later correction, and a
@@ -36,6 +45,14 @@ cases. Use human review to calibrate the judge before treating improvements
 as release evidence. [TEMPO](https://aclanthology.org/2026.emnlp-main.291/) and
 [Adaptive Temporal Retrieval](https://arxiv.org/abs/2611.39979) inform this
 experimental design.
+
+Keep genuine disagreement and controlled contradictions in separate
+scorecards. Group questions that share a fact and all its versions before
+splitting development and evaluation cases. Score citation support and
+incorrect abstention separately, and use an independently reviewed subset
+to estimate ambiguity in the labels. [VERITAS](https://www.mdpi.com/2227-7080/14/12/803)
+uses grouped splits and reports limitations for synthetic conflicts and its
+judge. Its shared corpus snapshot does not test forward-in-time performance.
 
 ## 3. Qualify the open feature slices
 
