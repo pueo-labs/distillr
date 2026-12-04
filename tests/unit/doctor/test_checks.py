@@ -508,9 +508,10 @@ def test_doctor_validate_openai_key_success(monkeypatch, tmp_path: Path) -> None
         DistillConfig(openai_api_key="test-key", distill_output_dir=tmp_path),
     )
 
-    assert (status, detail) == ("ok", "gpt-4.1-mini")
-    assert calls[0]["model"] == "gpt-4.1-mini"
-    assert calls[0]["max_tokens"] == 5
+    assert (status, detail) == ("ok", "gpt-6-luna")
+    assert calls[0]["model"] == "gpt-6-luna"
+    assert calls[0]["max_completion_tokens"] == 5
+    assert calls[0]["reasoning_effort"] == "none"
 
 
 def test_check_ollama_status_uses_running_loop_fallback(monkeypatch) -> None:

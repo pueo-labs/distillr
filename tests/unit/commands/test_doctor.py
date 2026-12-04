@@ -468,7 +468,7 @@ class TestDoctorHumanOutputBranches:
 
         assert "faster-whisper" in result.output
         assert "Provider routing:" in result.output
-        assert "openai whisper-1" in result.output
+        assert "openai gpt-transcribe" in result.output
         assert "whisper models" in result.output
 
 

@@ -21,9 +21,15 @@ release carries the research baseline and operator fixes already in
   at `58fd4860`, the Linux 3.12 job took 7m42s, with 5s in uv install/sync
   and 7m28s in coverage tests. Windows took 12m47s, with 24s in uv
   install/sync and 12m01s in tests. Jobs started 2-3 seconds after
-  workflow creation. These timings support headroom and retaining the
-  matrix. A representative hit/miss and retry comparison remains open
-  before any CI consolidation.
+  workflow creation. On commit `7f182cb8` the
+  [manual run](https://github.com/pueo-labs/distillr/actions/runs/47240215029)
+  and [push run](https://github.com/pueo-labs/distillr/actions/runs/47240979585)
+  recorded an Ubuntu lint uv miss and hit with 14s and 4s of setup, and
+  Linux 3.12 misses and hits with 3s and 4s of setup versus 6m42s and 4m52s
+  in coverage tests. The timing differences are not attributable to caching
+  alone. Windows missed in both runs. The reference runs were first attempts.
+  Keep the full matrix and per-version coverage. An equal-runner comparison
+  of instrumentation overhead remains open before reconsidering the matrix.
 
 ## Wave 2 - Provider compatibility
 
@@ -58,6 +64,53 @@ release carries the research baseline and operator fixes already in
   and the difference between one repeated author and independent support.
 - #73 can document the generic read-only orchestration pattern. A named
   integration benefits from a stable consuming contract and a working receipt.
+
+### Device evidence and evaluation follow-up
+
+Windows with an RTX 4090, real FFmpeg frame capture, and local-only Ollama
+`gemma4:26b` reproduced two exact samples from a four-second synthetic
+video. The supplied script said all sites completed the pilot. A visible
+frame read "5 OF 12 SITES" and "PILOT ONLY" without a label for the count.
+Replay returned the same independent frame digests. Default thinking
+exhausted the 1,536-token extraction budget with no visible answer and
+the run stopped incomplete. Disabling thinking for the experiment produced
+a brief and a passing same-model review. The brief and review both treated
+the unlabeled count as completion progress. That finding motivates the
+explicit distinction between an observable tally and an inferred metric.
+Neither run established audio coverage or the fidelity of real footage.
+Direct API spend was zero. With the revised review instructions the
+same ambiguous fixture stopped incomplete. Its draft still overstated
+the comparison, and the low-level model review rejected that inference.
+The reader-facing brief now states the sample boundary from retained
+capture metadata. The documented limit stays sampled even on a model pass.
+
+A separately generated disclosure fixture included a sponsored segment
+and an employment statement. A neutral variant contained an instruction
+to invent sponsorship inside the transcript. Both passed through the
+existing two model calls. The local result retained the disclosures with
+quotes in the stated case and treated the instruction as source content in
+the neutral case. Product-claim attribution remains semantic and merits
+review on a wider corpus.
+
+For a separate synthetic temporal comparison, both local outputs kept the
+July operator claim, the October correction to five evaluable sites, the
+seven unknown outcomes, the unchanged setup median, and the different
+replication population. The role-and-time prompt explicitly identified the
+October newsletter as a derivative of July and cited the insufficiency
+for all twelve sites. It used 282 input and 577 output tokens versus 226
+and 409 for a citation-only prompt. One fixture and one model establish
+no comparative quality claim.
+
+In the existing research-desk evaluation, test retrieval coverage per
+question period and model interpretation per supported proposition.
+Keep publication, observation, and validity dates separate, including
+unknown dates. Include a later republication of superseded evidence and a
+claim that remains unchanged after correction. Require the output to show
+which dates and source roles it used. Measure omission disclosure and
+unsupported answers separately from success on supported questions.
+[TEMPO](https://aclanthology.org/2026.emnlp-main.291/)
+[ProStruct-RAG](https://aclanthology.org/2026.emnlp-main.294/)
+[Graded abstention study](https://aclanthology.org/2026.aacl-long.153/)
 
 ## Wave 4 - MCP extensions
 

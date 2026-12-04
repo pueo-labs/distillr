@@ -39,6 +39,8 @@ _SAMPLED_EVIDENCE_REQUIREMENTS = (
     "acronym and state that its meaning is unknown. Do not invent author motives, mechanisms, "
     "examples, baseline data, or statistical support absent from the evidence. "
     "Retain material qualifications and unresolved spoken/visual disagreement. "
+    "Compare claims as contradictions only when the metric, scope, and timeframe match. "
+    "If a visible count has no label, preserve the count and state that its meaning is unknown. "
     "Requested frame anchors establish observations only at those samples, never continuous "
     "visibility throughout an interval between them. Identical frame bytes at multiple anchors "
     "do not prove what appeared between anchors. Disclose blind intervals and unknown original "
@@ -269,7 +271,9 @@ def _review_prompt(
         "respecting its declared origin and unverified fidelity. "
         "The CANDIDATE is the object being evaluated, not the quality or completeness of the "
         "underlying study or slides. Judge whether the candidate faithfully represents the "
-        "available evidence and visibly discloses its limitations. Missing source definitions, "
+        "available evidence and visibly discloses its limitations. A bare tally or ratio does not "
+        "establish what was counted. Treat a claimed contradiction as unsupported when the two "
+        "measures cannot be matched. Missing source definitions, "
         "baseline data, statistics, or external references do not automatically fail a candidate "
         "that explicitly preserves those gaps without overclaiming. Never demand invented data "
         "to repair a weak source. Fail unsupported candidate additions, invented acronym expansions, "
@@ -310,6 +314,8 @@ def _require_response(
 ) -> None:
     if response.provider_name != expected_provider or response.provider_type != expected_type:
         raise _Incomplete(f"{stage} did not return the explicitly configured route identity.")
+    if response.finish_reason in {"length", "max_tokens"}:
+        raise _Incomplete(f"{stage} reached the output token limit before completion.")
     if not response.text.strip():
         raise _Incomplete(f"{stage} returned no output.")
     if response.finish_reason != "stop":
@@ -500,6 +506,12 @@ def analyze_sampled_video_evidence(
                 f"CAPTURED FILE IDENTITIES: {_frame_identity(frames)}\n"
                 "Captured file duration is known; upstream source completeness remains unknown."
             ),
+        )
+        insight = (
+            f"{insight.rstrip()}\n\n## Evidence coverage\n\n"
+            "Visual coverage is limited to the supplied samples. Frame times denote requested "
+            "seek positions. The completeness of the original source and the fidelity and "
+            "temporal coverage of the supplied text remain unverified.\n"
         )
         result = replace(result, insight=insight)
         _check_cancelled(cancelled)

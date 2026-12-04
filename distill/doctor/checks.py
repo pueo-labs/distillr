@@ -537,7 +537,7 @@ def _validate_openai_key(
         return ("not_set", "")
     if skipped := _cost_policy_skip("openai", config):
         return skipped
-    model = model or "gpt-4.1-mini"
+    model = model or "gpt-6-luna"
     max_tokens = 5
     if refused := _authorize_probe(
         tracker,
@@ -553,11 +553,20 @@ def _validate_openai_key(
             api_key=config.openai_api_key.get_secret_value(),
             max_retries=0,
         )
-        response = client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": _PROBE_PROMPT}],
-            max_tokens=max_tokens,
-        )
+        from openai.types.chat import ChatCompletionMessageParam
+
+        messages: list[ChatCompletionMessageParam] = [{"role": "user", "content": _PROBE_PROMPT}]
+        if model == "gpt-6-luna":
+            response = client.chat.completions.create(
+                model=model,
+                messages=messages,
+                max_completion_tokens=max_tokens,
+                reasoning_effort="none",
+            )
+        else:
+            response = client.chat.completions.create(
+                model=model, messages=messages, max_tokens=max_tokens
+            )
     except BaseException as exc:
         _record_probe_failure(
             tracker,

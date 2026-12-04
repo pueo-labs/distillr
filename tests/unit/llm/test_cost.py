@@ -374,6 +374,8 @@ def test_deep_research_query_cost_model_aware() -> None:
 def test_transcription_cost() -> None:
     assert transcription_cost("xai-grok-stt", 3600.0) == 0.10
     assert round(transcription_cost("whisper-1", 1800.0), 4) == 0.18
+    assert transcription_cost("openai", 3600, model="whisper-1") == pytest.approx(0.36)
+    assert transcription_cost("openai", 3600, model="gpt-transcribe") == pytest.approx(0.27)
     assert transcription_cost("local", 3600.0) == 0.0
     assert transcription_cost("unknown-provider", 3600.0) == 0.0
 

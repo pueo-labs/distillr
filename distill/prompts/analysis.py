@@ -85,6 +85,8 @@ Extract the following categories:
 
 9. **NOTABLE QUOTES** — Direct quotes that capture key points (3-5 max). These should be the creator's most impactful or quotable statements.
 
+10. **SPEAKER OR CHANNEL INTERESTS**. Record only relationships explicitly stated by the speaker in the transcript: sponsorship, employment, ownership, free products, referrals, or affiliate arrangements. Name the relevant product or organization and preserve a timestamp or exact phrase when available. Keep employment separate from ownership. If none are stated, write "None stated in the transcript." Do not infer interests from tone or from the absence of a disclosure.
+
 CRITICAL RULES:
 - For every item, include the specific evidence from the transcript. No generic summaries.
 - If the creator builds a multi-part argument (e.g., "there are 4 dynamics that..."), capture ALL parts, not just a summary.
@@ -139,7 +141,8 @@ Generate a structured insight document with these sections:
 Rules:
 - Be concrete and specific; preserve names, numbers, dates, and the full logic of any multi-part argument.
 - Only reference products, services, benchmarks, and facts that appear in the extracted content. Do not invent or inject anything not present above.
-- Clearly attribute the creator's opinions, predictions, and advice as theirs."""
+- Clearly attribute the creator's opinions, predictions, and advice as theirs.
+- Include a "Speaker or channel interests" section. Carry forward each stated relationship and its evidence anchor. For each sponsored product and each product tied to employment or another disclosed relationship, label the speaker's product claims as statements by an interested speaker. Keep directly observed evidence separate. If no interest was stated, write "None stated in the transcript" without suggesting independence."""
 
 
 def channel_context_prompt(channel_name: str, video_titles: list[str]) -> str:

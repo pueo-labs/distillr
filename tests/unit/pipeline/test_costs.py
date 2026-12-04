@@ -1926,6 +1926,23 @@ def test_record_transcription_cloud_and_local():
     assert round(tracker.total_transcription_cost, 4) == round(0.10 + 0.18, 4)
 
 
+def test_openai_transcription_preserves_historical_price_and_reserves_current_rate():
+    tracker = CostTracker(budget=0.30)
+
+    with pytest.raises(ProjectedBudgetExceededError):
+        tracker.authorize_transcription("openai", 3600, model="whisper-1")
+    with pytest.raises(CostPolicyError):
+        tracker.authorize_transcription("openai", 3600, model="unknown")
+
+    tracker.authorize_transcription("openai", 3600, model="gpt-transcribe")
+    with tracker.reserve_transcription("openai", 3600, model="gpt-transcribe"):
+        pass
+    tracker.record_transcription("openai", 3600, model="gpt-transcribe")
+
+    assert tracker.total_transcription_cost == pytest.approx(0.27)
+    assert tracker.transcriptions[0].model == "gpt-transcribe"
+
+
 def test_total_cost_includes_transcription():
     tracker = CostTracker()
     tracker.record(TokenUsage(prompt_tokens=1_000_000, completion_tokens=0, model="grok-4.3"))
