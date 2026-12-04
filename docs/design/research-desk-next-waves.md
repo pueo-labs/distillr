@@ -1,0 +1,39 @@
+# Research desk next waves
+
+## 1. Qualify the operator journey
+
+Use the existing user-experience workflow to measure a clean wheel install,
+fresh-process startup, and portable and OKF exports on Linux, macOS, and
+Windows. Record the commit, artifact digests, runner, sample sizes, and
+failures. Measure onboarding, accessibility, and recovery separately. A
+successful export run covers the fixed corpus in the harness. Live paper,
+video, and site journeys each need their own evidence. This is the next
+release boundary in the [roadmap](../../ROADMAP.md).
+
+## 2. Measure evidence quality before changing defaults
+
+Build paired questions for an original finding, its later correction, and a
+question that lacks sufficient evidence. Score retrieval coverage for each
+period separately from whether the answer preserves dates, qualifications,
+disagreement, and uncertainty. Include a recent republication of old
+material so publication date alone cannot establish currency. Compare the
+existing retrieval path against explicit period coverage on the same frozen
+cases. Use human review to calibrate the judge before treating improvements
+as release evidence. [TEMPO](https://aclanthology.org/2026.emnlp-main.291/) and
+[Adaptive Temporal Retrieval](https://arxiv.org/abs/2611.39979) inform this
+experimental design.
+
+## 3. Qualify the open feature slices
+
+| Issue | Evidence required before closure |
+| --- | --- |
+| [#67 Video evidence](https://github.com/pueo-labs/distillr/issues/67) | Run matched labeled and unlabeled frame cases against retained time anchors. Require the review to flag an unsupported metric inference and keep script, audio, and visual coverage distinct. Follow with a separately authorized real-source journey. |
+| [#69 Speaker interests](https://github.com/pueo-labs/distillr/issues/69) | Score repeated runs on sponsor, employer, unrelated product, neutral, and injected disclosure cases. Require exact anchors and product-level attribution for each stated relationship. Measure missed and invented attributions separately. |
+| [#71 Discussion resources](https://github.com/pueo-labs/distillr/issues/71) | Turn the exploratory probe into a rerunnable offline fixture with independent stance labels, exact mention spans, and a partial export. Report precision and recall, retain contrary evidence, and resolve licensing and retention before any real import. |
+| [#78 Provider catalog](https://github.com/pueo-labs/distillr/issues/78) | Verify retirement and current availability against provider documentation. Update selectable catalog entries separately from defaults, and check historical invoices and receipts retain their original rates. Use the research-quality gate for default changes. |
+| [#85 MCP report Tasks](https://github.com/pueo-labs/distillr/issues/85) | Confirm stable Python SDK support. Exercise lost reply, reconnect, cancellation race, and ledger settlement with a fake provider and one durable request identity. Retain synchronous behavior until recovery is proven. |
+| [#86 MCP Skills](https://github.com/pueo-labs/distillr/issues/86) | Confirm stable Python SDK support. Serve the verified bundle and exercise manifest parity, tamper refusal, CLI startup, read-only behavior, and unchanged spend authority. |
+
+The evidence in the [December maintenance plan](december-2026-maintenance.md)
+sets the starting point. It includes the observed video false pass, disclosure
+variance, and the limits of the synthetic temporal comparison.

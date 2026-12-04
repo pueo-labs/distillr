@@ -112,7 +112,7 @@ and a scope; they are not schedule promises.
 | 8 | `0.20.6` | Shipped | Repair first-run setup, exact preview replay, and bounded capture fallbacks | No-metered setup and bench refusal; shortlist replay; closed-deadline socket regression; bounded system-browser and static-HTTP fallbacks; full CI and published [maintenance release](https://github.com/pueo-labs/distillr/releases/tag/v0.20.6) |
 | 9 | `0.20.7` | Shipped | Correct evidence currency and origin, then resolve the requested provider, toolchain, and interface defects in issues #40 through #57 | Generation and zero-claim retirement; honest discovery/revision/freshness and verification coverage; exact citation origin; current provider billing and toolchain checks; accessible terminal and web behavior; local zero-dollar journey receipts; full CI and release artifacts; [execution plan](docs/design/open-issue-execution-2026-10-17.md) |
 | 10 | `0.20.8` | Shipped | Refresh emSign-affected trust material and the optional Transformers advisories, and return snapshot-bound MCP evidence identity | Runtime certifi floor, uv 0.13.5, development pip floor, and the repaired publish action; transformers >=5.17 with the custom-generation non-use check; clean default and entailment-export audits; additive find/read evidence and expected-digest conflicts; full CI and published release artifacts |
-| 11 | `0.20.9` | Maintenance candidate | Ship accumulated security, repository, evidence integrity, and operator fixes; retain the evaluation gate on discovery and synthesis defaults | Full CI on the release commit, installed wheel, and matching GitHub/PyPI artifacts. Expert review and judge calibration remain prerequisites for changed defaults and 1.0. See the [maintenance waves](docs/design/december-2026-maintenance.md). |
+| 11 | `0.20.9` | Shipped | Deliver security, repository, evidence integrity, and operator fixes | [Release](https://github.com/pueo-labs/distillr/releases/tag/v0.20.9), [exact-commit CI](https://github.com/pueo-labs/distillr/actions/runs/47252290946), and matching GitHub and PyPI artifacts. Expert review and judge calibration remain prerequisites for changed defaults and 1.0. |
 | 12 | `0.20.10` | Queued | Close operator and performance evidence gaps | Clean-install, artifact-size, cold-start, export, onboarding, accessibility, recovery, and live paper/video/site journey receipts; hardware, model, token, cost, retry, resume, and no-op metadata where applicable |
 | 13 | `0.20.11` | Queued | Close strict-boundary and freeze-time security gaps | Remaining Pyright-strict package promotion; parse-once boundary coverage; fault-injection and deterministic-core verification evidence; no open validated medium-or-higher security finding |
 | 14 | `1.0.0rc1` | Gated | Exercise the exact compatibility promise without adding product surface | Frozen covered contracts; migration note; regenerated snapshots and distributions; supported-platform install and workflow evidence; final adversarial review; only release-blocking fixes admitted |
@@ -138,7 +138,7 @@ Published `0.20.8` refreshes the trust bundle and optional checker advisories,
 and exposes snapshot-bound MCP evidence identity. See the
 [release](https://github.com/pueo-labs/distillr/releases/tag/v0.20.8) and
 [publication receipt](docs/research/evidence/2026-10-24/publication.json).
-The `0.20.9` maintenance candidate carries the structural evaluation
+The published `0.20.9` maintenance release carries the structural evaluation
 baseline while the expert-review gate remains open. A structural checker,
 frozen cases, and an offline receipt now
 exist. Retrieval and synthesis are scored separately. The Faros headline and
@@ -180,15 +180,19 @@ open: captured duration must remain distinct from unknown semantic/upstream
 coverage, and the latest metadata repair has not regenerated a qualified
 consumer artifact. A targeted paper fixture was invalid, not evidence of
 losing facts the model never received. Model tests are stopped at the user's
-request; 0.20.9 stays queued and no tag or PyPI publication is planned now.
+request at that stopping point. The later maintenance release shipped while
+the semantic qualification work remained open.
 
 The next bounded [paper-input evidence slice](docs/design/paper-input-evidence-2026-10-25.md)
 repairs route/context metadata mismatches, refuses empty paper analysis rather
 than completing from a lead chunk, and records actual response models and
 supplied/omitted chunk identities in content-addressed receipts. This supports
 inspection of the baseline's production selection counterexamples; it does
-not change model defaults, selection policy or semantic acceptance. `0.20.9`
-remains queued until its quality evidence is complete.
+not change model defaults, selection policy or semantic acceptance.
+
+The [next evidence waves](docs/design/research-desk-next-waves.md) map the six
+open issues to acceptance evidence and define the operator evidence needed for
+`0.20.10`.
 
 The same integrity slice archives prior paper captures, gates current insight
 reads on source/evidence bindings, and reuses sidecar-first verified publication

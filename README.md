@@ -80,6 +80,16 @@ What to expect:
 - Revised papers are shown as updates to existing work, with automatic revision
   publication held for review. Unknown freshness remains unknown.
 
+### Read and check the result
+
+Open the Markdown synthesis and follow a citation to the captured source.
+Check whether the source supports the claim's population, timeframe, and
+qualification. Use the Word copy when you want to read or share the synthesis
+with numbered references. Run `distill audit` to inspect corpus integrity and
+verification coverage. See [what each artifact records](docs/outputs.md) and
+the [roadmap](ROADMAP.md) for the current limits on selective correction and
+refresh.
+
 ### Next
 
 `no-metered` refuses API-billed or unproved routes. Preview builds a current
