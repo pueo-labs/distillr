@@ -14,10 +14,12 @@ def _is_link_like(path: Path, file_stat: os.stat_result) -> bool:
     if stat.S_ISLNK(file_stat.st_mode):
         return True
     reparse_flag = int(getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
-    attributes = int(getattr(file_stat, "st_file_attributes", 0))
-    return bool(reparse_flag and attributes & reparse_flag) or (
-        hasattr(path, "is_junction") and path.is_junction()
-    )
+    attributes = getattr(file_stat, "st_file_attributes", None)
+    if reparse_flag and attributes is not None:
+        # Windows lstat reports the reparse bit for junctions as well as
+        # symlinks. Use the metadata from the same observation as st_mode.
+        return bool(attributes & reparse_flag)
+    return hasattr(path, "is_junction") and path.is_junction()
 
 
 def _candidate_under_root(path: Path, root: Path) -> tuple[Path, Path] | None:

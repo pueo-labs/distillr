@@ -95,8 +95,12 @@ def test_link_like_detects_reparse_metadata_and_junctions(
         os.stat_result,
         SimpleNamespace(st_mode=stat.S_IFREG, st_file_attributes=0),
     )
+    monkeypatch.setattr(Path, "is_junction", lambda _path: pytest.fail("redundant lookup"))
+    assert not confined._is_link_like(tmp_path / "file", ordinary_stat)
+
+    portable_stat = cast(os.stat_result, SimpleNamespace(st_mode=stat.S_IFDIR))
     monkeypatch.setattr(Path, "is_junction", lambda _path: True, raising=False)
-    assert confined._is_link_like(tmp_path / "junction", ordinary_stat)
+    assert confined._is_link_like(tmp_path / "junction", portable_stat)
 
 
 def test_validate_rejects_non_directory_root_intermediate_file_and_wrong_final_type(
