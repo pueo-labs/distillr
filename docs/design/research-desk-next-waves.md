@@ -10,6 +10,20 @@ successful export run covers the fixed corpus in the harness. Live paper,
 video, and site journeys each need their own evidence. This is the next
 release boundary in the [roadmap](../../ROADMAP.md).
 
+The [0.20.9 operator run](https://github.com/pueo-labs/distillr/actions/runs/47271327716)
+passed on all three hosted platforms at 1,000 generated sources and 20
+samples per operation. Median OKF export was 5.48 seconds on Linux,
+4.46 on macOS, and 34.47 on Windows. Output identities were stable.
+Three samples on the local Windows device had a 50.10-second median.
+
+A local profile of the export itself produced 1,606 validated files in
+44.46 seconds. Staged validation accounted for 26.57 seconds. Confined
+reads accounted for 27.42 cumulative seconds across rendering and
+validation, so those timings overlap. This isolates staged validation
+and repeated filesystem checks as candidates for a matched profile and
+ablation. Keep the confinement checks, atomic publication, and output
+identity checks in the experiment.
+
 ## 2. Measure evidence quality before changing defaults
 
 Build paired questions for an original finding, its later correction, and a
