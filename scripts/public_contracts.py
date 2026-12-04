@@ -211,7 +211,7 @@ async def mcp_contract() -> dict[str, object]:
         tools.append(
             _selected_fields(
                 row,
-                ("name", "inputSchema", "outputSchema", "annotations", "execution"),
+                ("name", "title", "inputSchema", "outputSchema", "annotations", "execution"),
             )
         )
 

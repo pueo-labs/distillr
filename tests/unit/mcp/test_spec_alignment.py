@@ -95,6 +95,7 @@ def _tools() -> list[Tool]:
 def test_every_tool_has_complete_annotations() -> None:
     """All four behavior hints are set explicitly on every tool."""
     for tool in _tools():
+        assert tool.title and "_" not in tool.title, tool.name
         annotations = tool.annotations
         assert annotations is not None, tool.name
         assert annotations.read_only_hint is not None, tool.name

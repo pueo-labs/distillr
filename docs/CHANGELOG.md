@@ -7,10 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.9 (2026-12-03)
+
 ### Fixed
 
 - Report retained unfinished profile runs with unverified spend in read-only
   verification. Show wait and recovery guidance even when no commands remain.
+- Explain the reserved direct OpenAI route in the CLI and point to the metered
+  OpenRouter option and the separate transcription integration.
+- Supply human-readable MCP tool titles for host pickers and approval prompts.
+- Refresh the locked Playwright Python package to 1.65.3 and pin hosted Ubuntu
+  workflows to 26.04. Give CI jobs explicit time budgets and read-only default
+  permissions.
 
 ### Dependency security
 
