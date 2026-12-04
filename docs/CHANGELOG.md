@@ -11,6 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Stop incomplete video analysis with a specific message when a provider reaches
+  its output limit. Make sampled-frame coverage explicit and ask the review to
+  distinguish conflicting claims from an unlabeled tally or mismatched scope.
+- Record only explicitly disclosed speaker or channel interests, preserve
+  their evidence anchors, and label relevant product claims.
+
+- Move OpenAI file transcription and the key probe to supported models. Preserve
+  the prior transcription price for historical receipts and keep the same
+  authorization and budget gates.
+- Require Playwright 1.64.1 or newer for fresh installs, covering the Chromium
+  fix for preflighted cross-origin redirects in routed contexts.
+
 - Report retained unfinished profile runs with unverified spend in read-only
   verification. Show wait and recovery guidance even when no commands remain.
 - Explain the reserved direct OpenAI route in the CLI and point to the metered

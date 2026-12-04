@@ -108,10 +108,18 @@ def test_analyze_video_builds_frontmatter(tmp_path):
 
 
 @pytest.mark.parametrize("stage", ["pass1", "pass2"])
-@pytest.mark.parametrize("empty_text", ["", " \n\t"])
+@pytest.mark.parametrize(
+    ("pass_text", "finish_reason", "message"),
+    [
+        ("", "", "analysis is incomplete"),
+        (" \n\t", "", "analysis is incomplete"),
+        ("", "length", "output token limit"),
+        ("Partial output", "max_tokens", "output token limit"),
+    ],
+)
 @pytest.mark.parametrize("with_tracker", [False, True])
-def test_empty_video_pass_refuses_after_accounting_without_metadata_only_fallback(
-    tmp_path, stage, empty_text, with_tracker
+def test_incomplete_video_pass_refuses_after_accounting_without_fallback(
+    tmp_path, stage, pass_text, finish_reason, message, with_tracker
 ):
     config = DistillConfig(distill_output_dir=tmp_path / "library")
     tracker = CostTracker() if with_tracker else None
@@ -120,7 +128,7 @@ def test_empty_video_pass_refuses_after_accounting_without_metadata_only_fallbac
     def respond(router, *, call_type, **kwargs):
         calls.append(call_type)
         text = (
-            empty_text
+            pass_text
             if call_type == stage
             else "A fluent result that must not replace an empty source extraction."
         )
@@ -131,11 +139,12 @@ def test_empty_video_pass_refuses_after_accounting_without_metadata_only_fallbac
             provider_type="cloud",
             input_tokens=17,
             output_tokens=9,
+            finish_reason=finish_reason if call_type == stage else "stop",
         )
 
     with (
         patch("distill.pipeline.analysis.video.llm_call", respond),
-        pytest.raises(ValueError, match=rf"{stage}.*analysis is incomplete"),
+        pytest.raises(ValueError, match=rf"{stage}.*{message}"),
     ):
         analyze_video("Title", "20261025", "Fixture", "Source transcript", config, tracker)
 

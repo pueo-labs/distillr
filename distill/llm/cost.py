@@ -9,8 +9,19 @@ source of truth.  Supports per-token and per-query pricing models.
 from __future__ import annotations
 
 import logging
-import math
 from datetime import UTC, date, datetime
+
+from distill.llm._transcription_cost import (
+    MAX_TRANSCRIPTION_DURATION_SECONDS as MAX_TRANSCRIPTION_DURATION_SECONDS,
+)
+from distill.llm._transcription_cost import TRANSCRIPTION_PRICING as TRANSCRIPTION_PRICING
+from distill.llm._transcription_cost import (
+    has_known_transcription_pricing as has_known_transcription_pricing,
+)
+from distill.llm._transcription_cost import (
+    normalize_transcription_duration as normalize_transcription_duration,
+)
+from distill.llm._transcription_cost import transcription_cost as transcription_cost
 
 logger = logging.getLogger(__name__)
 
@@ -50,19 +61,6 @@ PRICING_SOURCE_URLS: dict[str, str] = {
     "openrouter": "https://openrouter.ai/models",
     "deepseek": "https://api-docs.deepseek.com/quick_start/pricing",
 }
-
-# Cloud speech-to-text pricing, USD per hour of audio (batch rates). Local
-# faster-whisper is free. Keyed by the provider/model string TranscriptionResult
-# reports, so both are accepted.
-TRANSCRIPTION_PRICING: dict[str, float] = {
-    "xai-grok-stt": 0.10,
-    "grok-stt": 0.10,
-    "openai": 0.36,
-    "whisper-1": 0.36,
-    "local": 0.0,
-    "faster-whisper": 0.0,
-}
-MAX_TRANSCRIPTION_DURATION_SECONDS = 10 * 365 * 24 * 60 * 60
 
 # ---------------------------------------------------------------------------
 # Pricing per 1 M tokens.  Per-query models use a ``per_query`` key instead.
@@ -311,44 +309,6 @@ def deep_research_query_cost(model: str = "") -> float:
     """
     name = model or GEMINI_DEEP_RESEARCH_MODEL
     return get_pricing(name).get("per_query", GEMINI_DEEP_RESEARCH_COST)
-
-
-def normalize_transcription_duration(seconds: object) -> float:
-    """Return a finite, nonnegative duration within the accounting bound."""
-
-    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
-        raise ValueError("transcription duration must be a real number")
-    try:
-        normalized = float(seconds)
-    except (OverflowError, ValueError) as exc:
-        raise ValueError("transcription duration is outside the supported range") from exc
-    if (
-        not math.isfinite(normalized)
-        or normalized < 0
-        or normalized > MAX_TRANSCRIPTION_DURATION_SECONDS
-    ):
-        raise ValueError(
-            "transcription duration must be finite and between 0 and "
-            f"{MAX_TRANSCRIPTION_DURATION_SECONDS} seconds"
-        )
-    return normalized
-
-
-def transcription_cost(provider: str, seconds: object) -> float:
-    """USD for ``seconds`` of audio at ``provider``'s per-hour STT rate.
-
-    Returns 0 for local/unknown providers. ``provider`` is the provider or model
-    string from ``TranscriptionResult`` (e.g. ``"xai-grok-stt"``, ``"whisper-1"``).
-    """
-    duration = normalize_transcription_duration(seconds)
-    rate = TRANSCRIPTION_PRICING.get(provider, 0.0)
-    return rate * duration / 3600.0
-
-
-def has_known_transcription_pricing(provider: str) -> bool:
-    """Return whether *provider* has an explicit duration-based rate."""
-
-    return provider in TRANSCRIPTION_PRICING
 
 
 def compute_cost(model: str, input_tokens: int, output_tokens: int) -> float:

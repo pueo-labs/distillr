@@ -1,8 +1,8 @@
-"""OpenAI Whisper audio-transcription client.
+"""OpenAI file-transcription client.
 
 Lives under ``distill/llm/`` because the architectural test
 ``test_no_openai_construction_outside_llm`` enforces that direct
-``OpenAI()`` construction stays in the LLM layer. Whisper is a
+``OpenAI()`` construction stays in the LLM layer. Transcription is a
 different OpenAI API surface than chat completions, but the same
 client-construction discipline applies.
 
@@ -17,32 +17,33 @@ from pathlib import Path
 
 from openai import OpenAI
 
+from distill.llm.metadata import OPENAI_TRANSCRIPTION_MODEL
+
 __all__ = ["transcribe_with_openai"]
 
 
-_OPENAI_WHISPER_MAX_BYTES = 25 * 1024 * 1024  # 25 MB upload cap per OpenAI's docs
+_OPENAI_TRANSCRIPTION_MAX_BYTES = 25 * 1024 * 1024  # 25 MB upload cap per OpenAI's docs
 
 
 def _transcription_text(result: object) -> str:
-    """Normalize current text responses and legacy object-style responses."""
-    if isinstance(result, str):
-        return result
-    response_text: object = getattr(result, "text", "")
-    return str(response_text or result)
+    """Accept a transcript string or the SDK's structured response."""
+    response_text: object = result if isinstance(result, str) else getattr(result, "text", None)
+    if not isinstance(response_text, str) or not response_text.strip():
+        raise RuntimeError("OpenAI returned no usable transcript")
+    return response_text
 
 
 def transcribe_with_openai(
     media_path: Path,
     api_key: str,
     *,
-    model: str = "whisper-1",
+    model: str = OPENAI_TRANSCRIPTION_MODEL,
     vocabulary_hint: str = "",
 ) -> str:
-    """Transcribe *media_path* via the OpenAI Whisper API.
+    """Transcribe *media_path* via the OpenAI file-transcription API.
 
-    ``vocabulary_hint`` becomes the ``prompt`` parameter, which biases
-    Whisper toward the supplied proper nouns. Caller is responsible for
-    clipping the hint to Whisper's ~224-token budget.
+    ``vocabulary_hint`` becomes the ``prompt`` parameter, which supplies context such as
+    proper nouns. The caller bounds the hint. Use the default JSON format.
 
     Raises :class:`ValueError` if *media_path* exceeds OpenAI's
     documented 25 MB upload cap, surfacing the limit upfront instead of
@@ -53,9 +54,9 @@ def transcribe_with_openai(
     if not api_key:
         raise RuntimeError("OPENAI_API_KEY not configured")
     size_bytes = media_path.stat().st_size
-    if size_bytes > _OPENAI_WHISPER_MAX_BYTES:
+    if size_bytes > _OPENAI_TRANSCRIPTION_MAX_BYTES:
         raise ValueError(
-            f"OpenAI Whisper-1 rejects files larger than 25 MB; "
+            f"OpenAI transcription rejects files larger than 25 MB; "
             f"{media_path.name} is {size_bytes / 1_000_000:.1f} MB. "
             "Use Grok STT (500 MB cap) or local faster-whisper instead."
         )
@@ -66,13 +67,11 @@ def transcribe_with_openai(
             result = client.audio.transcriptions.create(
                 file=fh,
                 model=model,
-                response_format="text",
                 prompt=vocabulary_hint,
             )
         else:
             result = client.audio.transcriptions.create(
                 file=fh,
                 model=model,
-                response_format="text",
             )
     return _transcription_text(result)

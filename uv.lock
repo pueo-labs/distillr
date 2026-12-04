@@ -671,7 +671,7 @@ requires-dist = [
     { name = "openai", specifier = ">=3.26.0,<4" },
     { name = "opentelemetry-api", specifier = ">=1.45.2" },
     { name = "packaging", specifier = ">=26.3" },
-    { name = "playwright", specifier = ">=1.52.0" },
+    { name = "playwright", specifier = ">=1.64.1" },
     { name = "psutil", specifier = ">=6.1" },
     { name = "pyasn1", specifier = ">=0.6.5" },
     { name = "pydantic", specifier = ">=2.0" },

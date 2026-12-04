@@ -33,7 +33,7 @@ PROMPT_IDS: dict[str, str] = {
     "analysis.x_tweet": "analysis.x_tweet.v1",
     "analysis.paper": "analysis.paper.v4",
     "analysis.site_page": "analysis.site_page.v4",
-    "analysis.pass2": "analysis.pass2.v3",
+    "analysis.pass2": "analysis.pass2.v4",
     "analysis.short": "analysis.short.v2",
     "analysis.scan": "analysis.scan.v2",
     # Synthesis

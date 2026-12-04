@@ -43,6 +43,13 @@ class TestPass1Prompt:
         assert "Channel" in result
         assert "Some transcript" in result
 
+    def test_speaker_interests_require_explicit_transcript_evidence(self):
+        result = pass1_extraction_prompt("Title", "20250101", "Channel", "Some transcript")
+        assert "SPEAKER OR CHANNEL INTERESTS" in result
+        assert "only relationships explicitly stated" in result
+        assert "timestamp or exact phrase" in result
+        assert "None stated in the transcript" in result
+
     def test_empty_transcript(self):
         result = pass1_extraction_prompt("Title", "20250101", "Channel", "")
         assert isinstance(result, str)
@@ -72,6 +79,12 @@ class TestPass2Prompt:
         result = pass2_synthesis_prompt("Title", "20250101", "Channel", "pass1 output")
         assert "Title" in result
         assert "pass1 output" in result
+
+    def test_synthesis_preserves_stated_interests_without_inferring_independence(self):
+        result = pass2_synthesis_prompt("Title", "20250101", "Channel", "Extracted disclosure")
+        assert "Speaker or channel interests" in result
+        assert "each stated relationship and its evidence anchor" in result
+        assert "without suggesting independence" in result
 
     def test_empty_pass1(self):
         result = pass2_synthesis_prompt("Title", "20250101", "Channel", "")

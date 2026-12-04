@@ -160,6 +160,10 @@ def test_actual_images_survive_four_stage_path_with_separate_derived_observation
     assert _LATE in calls[2]["prompt"]
     assert result.transcript in calls[3]["prompt"]
     assert result.insight in calls[3]["prompt"]
+    assert "Visual coverage is limited to the supplied samples" in result.insight
+    assert "Frame times denote requested seek positions" in result.insight
+    assert "If a visible count has no label" in calls[2]["prompt"]
+    assert "A bare tally or ratio does not establish what was counted" in calls[3]["prompt"]
     assert all(
         call["max_tokens"] == 4096 and call["timeout"] == 60 and call["retries"] == 0
         for call in calls
@@ -469,11 +473,13 @@ def test_truncated_unknown_or_refused_completions_do_not_qualify(
     source_frames, tmp_path, transport, stage, finish_reason
 ):
     calls, changes, _ = transport
-    changes[stage] = lambda response: replace(response, finish_reason=finish_reason)
+    changes[stage] = lambda response: replace(response, finish_reason=finish_reason, text="")
     result = _run(source_frames, tmp_path)
     assert result.status == "incomplete"
     assert len(calls) == stage + 1
     assert len(result.calls) == stage + 1
+    if finish_reason in {"length", "max_tokens"}:
+        assert "output token limit" in result.reason
 
 
 @pytest.mark.parametrize("stage", range(4))

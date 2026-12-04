@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -18,7 +19,7 @@ def test_transcribe_with_openai_requires_api_key(tmp_path: Path) -> None:
 
 
 def test_transcribe_with_openai_rejects_oversized_file(tmp_path: Path) -> None:
-    """OpenAI Whisper-1 has a hard 25 MB upload cap. Surface that locally
+    """OpenAI file transcription has a hard 25 MB upload cap. Surface that locally
     instead of waiting for an HTTP 413 from the API."""
     media = tmp_path / "huge.mp4"
     media.write_bytes(b"x" * (25 * 1024 * 1024 + 1))
@@ -39,8 +40,8 @@ def test_transcribe_with_openai_calls_audio_transcriptions(tmp_path: Path) -> No
     assert text == "transcribed text"
     openai_ctor.assert_called_once_with(api_key="sk-test", max_retries=0)
     create_call = mock_client.audio.transcriptions.create.call_args
-    assert create_call.kwargs["model"] == "whisper-1"
-    assert create_call.kwargs["response_format"] == "text"
+    assert create_call.kwargs["model"] == "gpt-transcribe"
+    assert "response_format" not in create_call.kwargs
     assert "prompt" not in create_call.kwargs  # no hint passed
 
 
@@ -86,3 +87,19 @@ def test_transcribe_with_openai_custom_model(tmp_path: Path) -> None:
         transcribe_with_openai(media, api_key="sk-test", model="whisper-2")
 
     assert mock_client.audio.transcriptions.create.call_args.kwargs["model"] == "whisper-2"
+
+
+@pytest.mark.parametrize("response", ["", "  ", SimpleNamespace(text=""), object()])
+def test_transcribe_with_openai_rejects_empty_or_malformed_response(
+    tmp_path: Path, response: object
+) -> None:
+    media = tmp_path / "clip.mp4"
+    media.write_bytes(b"audio")
+    client = MagicMock()
+    client.audio.transcriptions.create.return_value = response
+
+    with (
+        patch("distill.llm.whisper.OpenAI", return_value=client),
+        pytest.raises(RuntimeError, match="no usable transcript"),
+    ):
+        transcribe_with_openai(media, api_key="sk-test")

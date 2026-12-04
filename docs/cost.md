@@ -493,7 +493,9 @@ without making a network call. Authoritative pricing and capability sources are 
 [OpenRouter models catalog](https://openrouter.ai/models),
 [DeepSeek pricing guide](https://api-docs.deepseek.com/quick_start/pricing),
 [xAI speech-to-text pricing](https://docs.x.ai/developers/models/speech-to-text),
-and [OpenAI Whisper pricing](https://developers.openai.com/api/docs/models/whisper-1).
+and [OpenAI file-transcription pricing](https://developers.openai.com/api/docs/models/gpt-transcribe).
+OpenAI file transcription uses `gpt-transcribe` at $0.27/hour. Retained
+`whisper-1` receipts keep their historical $0.36/hour accounting.
 
 ## Overriding models
 

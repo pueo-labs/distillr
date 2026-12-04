@@ -54,6 +54,15 @@ def _with_caption_evidence(markdown: str, evidence: CaptionEvidence | None) -> s
     return f"{markdown[:closing]}\n{block}{markdown[closing:]}"
 
 
+def _require_complete_video_pass(response: LLM_Response, stage: str, *, guidance: str) -> None:
+    if response.finish_reason in {"length", "max_tokens"}:
+        raise ValueError(f"Video {stage} reached the output token limit. {guidance}")
+    if not response.text.strip():
+        raise ValueError(
+            f"Video {stage} returned no content and analysis is incomplete. {guidance}"
+        )
+
+
 def analyze_video(
     title: str,
     upload_date: str,
@@ -103,11 +112,11 @@ def analyze_video(
         tracker.record(TokenUsage.from_response(response1, call_type="pass1"))
     if response_observer is not None:
         response_observer("pass1", response1)
-    if not pass1.strip():
-        raise ValueError(
-            "Video pass1 extraction returned no content; analysis is incomplete. "
-            "Check the source and provider response before retrying."
-        )
+    _require_complete_video_pass(
+        response1,
+        "pass1 extraction",
+        guidance="Check the source and provider response before retrying.",
+    )
 
     prompt2 = pass2_synthesis_prompt(title, upload_date, channel_name, pass1, goal=goal, lens=lens)
     if trusted_analysis_instructions:
@@ -127,11 +136,11 @@ def analyze_video(
         tracker.record(TokenUsage.from_response(response2, call_type="pass2"))
     if response_observer is not None:
         response_observer("pass2", response2)
-    if not pass2.strip():
-        raise ValueError(
-            "Video pass2 synthesis returned no content; analysis is incomplete. "
-            "The acquired transcript remains available for retry."
-        )
+    _require_complete_video_pass(
+        response2,
+        "pass2 synthesis",
+        guidance="The acquired transcript remains available for retry.",
+    )
 
     model = response2.model
     safe_title = title.replace('"', '\\"')

@@ -15,12 +15,15 @@ from distill.llm._parsing import parse_ascii_uint
 __all__ = [
     "LOCAL_CALL_TIMEOUT_MAX",
     "LOCAL_PROVIDERS",
+    "OPENAI_TRANSCRIPTION_MODEL",
     "ProviderMetadata",
     "local_call_timeout",
     "resolve_metadata",
     "resolve_metadata_for_router",
     "resolve_metadata_sync",
 ]
+
+OPENAI_TRANSCRIPTION_MODEL = "gpt-transcribe"
 
 # Known cloud context windows (documented values, in tokens)
 CLOUD_CONTEXT_WINDOWS: dict[str, int] = {

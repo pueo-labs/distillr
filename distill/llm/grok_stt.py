@@ -8,7 +8,7 @@ xAI's chat completions but the same containment discipline applies.
 API reference: https://docs.x.ai/developers/model-capabilities/audio/speech-to-text
 
 Endpoint: ``POST https://api.x.ai/v1/stt`` (multipart/form-data)
-Pricing: $0.10/hour batch (~3.6x cheaper than OpenAI Whisper-1)
+Pricing: $0.10/hour batch (compared with $0.27/hour for OpenAI file transcription)
 Supports up to 500 MB audio files and a ``keyterm`` parameter that
 biases transcription toward supplied proper nouns (analogous to
 Whisper's ``initial_prompt``, but with a different shape: keyterm
