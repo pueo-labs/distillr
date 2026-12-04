@@ -446,10 +446,10 @@ def test_empty_verifier_preserves_durable_failure_and_retry_action(tmp_path: Pat
     assert "remains failed" in verifier.next_actions[0].rationale
 
 
-@pytest.mark.parametrize("terminal_status", ["budget_unverified", "budget_exceeded"])
-def test_all_skipped_verifier_preserves_durable_budget_failure(
+@pytest.mark.parametrize("retained_status", ["budget_unverified", "budget_exceeded", "running"])
+def test_all_skipped_verifier_preserves_unhealthy_checkpoint(
     tmp_path: Path,
-    terminal_status: str,
+    retained_status: str,
 ) -> None:
     preview = replace(_preview(), candidates=_preview().candidates[:1])
     successful = run_profile_preview(
@@ -464,18 +464,28 @@ def test_all_skipped_verifier_preserves_durable_budget_failure(
     assert successful.health_status == "ok"
     state_path = profile_run_state_path(tmp_path, preview.profile)
     state = json.loads(state_path.read_text(encoding="utf-8"))
-    state["last_run"]["status"] = terminal_status
-    state["last_run"]["metered_spend_verified"] = terminal_status != "budget_unverified"
+    state["last_run"]["status"] = retained_status
+    state["last_run"]["metered_spend_verified"] = retained_status == "budget_exceeded"
     state_path.write_text(json.dumps(state), encoding="utf-8")
+    checkpoint = state_path.read_bytes()
 
     verifier = run_profile_preview(preview, library_dir=tmp_path, approved=False)
 
     assert verifier.selected_count == 0
     assert verifier.skipped_count == 1
-    assert verifier.last_run["status"] == terminal_status
-    assert verifier.health_status == terminal_status
+    assert verifier.last_run["status"] == retained_status
+    assert verifier.health_status == retained_status
     assert verifier.next_actions[0].kind == "profile_run_retry"
-    assert terminal_status.replace("_", " ") in verifier.next_actions[0].rationale
+    assert state_path.read_bytes() == checkpoint
+    if retained_status == "running":
+        assert not verifier.metered_spend_verified
+        assert "Wait" in verifier.next_actions[0].rationale
+        assert "recover" in verifier.next_actions[0].rationale
+        recovered = run_profile_preview(preview, library_dir=tmp_path, approved=True)
+        assert recovered.health_status == "complete"
+        assert recovered.metered_spend_verified
+    else:
+        assert retained_status.replace("_", " ") in verifier.next_actions[0].rationale
 
 
 def test_required_output_failure_persists_unhealthy_verifier_until_recovery(tmp_path: Path):

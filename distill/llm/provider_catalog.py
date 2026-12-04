@@ -117,6 +117,12 @@ def normalize_provider_name(provider: str) -> str:
         "claude": "anthropic",
     }
     name = aliases.get(name, name)
+    if name == "openai":
+        raise ValueError(
+            "OpenAI is reserved as a direct analysis provider. "
+            "For metered OpenAI analysis, choose openrouter with an openai/... model. "
+            "OPENAI_API_KEY supports the separate transcription integration."
+        )
     if name not in ROUTABLE_PROVIDERS:
         valid = ", ".join(ROUTABLE_PROVIDERS)
         raise ValueError(f"Unknown provider '{provider}'. Choose: {valid}.")

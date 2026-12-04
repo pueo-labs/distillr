@@ -23,7 +23,10 @@ from distill.youtube_urls import normalize_youtube_video_url
 __all__: list[str] = []
 
 
-@mcp.tool(annotations=write_tool_annotations(destructive=False, idempotent=False, open_world=True))
+@mcp.tool(
+    title="Process a video URL",
+    annotations=write_tool_annotations(destructive=False, idempotent=False, open_world=True),
+)
 @write_tool("process_video_url", ledger_command="video")
 def process_video_url(url: str, topic: str = "ai") -> str:
     """Transcribe and analyze a single YouTube video.

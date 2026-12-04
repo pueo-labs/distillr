@@ -30,7 +30,10 @@ from distill.pipeline.ask import MAX_ASK_ANSWER_CHARS, MAX_ASK_QUESTION_CHARS
 __all__: list[str] = []
 
 
-@mcp.tool(annotations=write_tool_annotations(destructive=False, idempotent=False, open_world=False))
+@mcp.tool(
+    title="Ask the corpus",
+    annotations=write_tool_annotations(destructive=False, idempotent=False, open_world=False),
+)
 @write_tool("ask")
 def ask(
     topic: Annotated[str, Field(min_length=1, max_length=128)],

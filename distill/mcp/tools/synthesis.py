@@ -27,7 +27,10 @@ __all__: list[str] = []
 type SynthesisRow = dict[str, str | bool]
 
 
-@mcp.tool(annotations=write_tool_annotations(destructive=True, idempotent=False, open_world=False))
+@mcp.tool(
+    title="Synthesize",
+    annotations=write_tool_annotations(destructive=True, idempotent=False, open_world=False),
+)
 @write_tool("synthesize")
 async def synthesize(  # noqa: C901 - preserves ordered progress and scope rows.
     topic: str,

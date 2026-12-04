@@ -82,7 +82,10 @@ def _bundle_preview(output_dir: Path) -> str:
     return ""
 
 
-@mcp.tool(annotations=write_tool_annotations(destructive=True, idempotent=True, open_world=False))
+@mcp.tool(
+    title="Export a topic as OKF",
+    annotations=write_tool_annotations(destructive=True, idempotent=True, open_world=False),
+)
 @write_tool("okf_export")
 def okf_export(topic: str) -> str:
     """Export a topic (or ``all``) into an OKF v0.2 bundle under output/.
@@ -130,7 +133,7 @@ def okf_export(topic: str) -> str:
     return json.dumps(payload, indent=2)
 
 
-@mcp.tool(annotations=READ_TOOL_ANNOTATIONS)
+@mcp.tool(title="Validate an OKF bundle", annotations=READ_TOOL_ANNOTATIONS)
 def okf_validate(path: str) -> str:
     """Validate an OKF bundle directory (read-only structural check).
 

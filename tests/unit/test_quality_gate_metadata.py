@@ -151,7 +151,7 @@ def test_performance_evidence_workflow_is_manual_canonical_and_non_blocking() ->
     strategy = _mapping(job["strategy"])
     assert strategy["fail-fast"] is False
     matrix = _mapping(strategy["matrix"])
-    assert _sequence(matrix["os"]) == ["ubuntu-latest", "macos-latest"]
+    assert _sequence(matrix["os"]) == ["ubuntu-26.04", "macos-latest"]
 
     steps = [_mapping(step) for step in _sequence(job["steps"])]
     run_text = "\n".join(str(step.get("run", "")) for step in steps)
@@ -196,7 +196,7 @@ def test_user_experience_evidence_workflow_is_manual_cross_platform_and_strict()
     assert strategy["fail-fast"] is False
     matrix = _mapping(strategy["matrix"])
     assert _sequence(matrix["os"]) == [
-        "ubuntu-latest",
+        "ubuntu-26.04",
         "macos-latest",
         "windows-latest",
     ]

@@ -11,7 +11,7 @@ from distill.pipeline.gaps import topic_gap_summary
 __all__: list[str] = []
 
 
-@mcp.tool(annotations=READ_TOOL_ANNOTATIONS)
+@mcp.tool(title="Research gaps", annotations=READ_TOOL_ANNOTATIONS)
 def research_gaps(topic: str) -> str:
     """Assess corpus gaps and suggest next research actions for a topic.
 

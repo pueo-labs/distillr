@@ -104,7 +104,7 @@ def _cost_result(
     )
 
 
-@mcp.tool(annotations=READ_TOOL_ANNOTATIONS)
+@mcp.tool(title="Review recorded costs", annotations=READ_TOOL_ANNOTATIONS)
 def costs(days: int = 30, limit: int = 20) -> str:
     """Show recent LLM cost history and per-run spend breakdown.
 

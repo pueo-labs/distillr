@@ -193,6 +193,7 @@ class ProfileRunResult:
             return "busy"
         durable_status = self.last_run.get("status")
         if not self.approved and durable_status in {
+            "running",
             "failed",
             "output_failed",
             "budget_unverified",
@@ -717,7 +718,8 @@ def _run_profile_preview_unlocked(
         ordering=preview.ordering,
         max_metered_usd=preview.max_metered_usd,
         metered_spend_usd=metered_spend,
-        metered_spend_verified=metered_spend_verified,
+        metered_spend_verified=metered_spend_verified
+        and (approved or durable_last_run.get("status") != "running"),
         commands=commands,
         events=events,
         warnings=warnings,

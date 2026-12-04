@@ -112,7 +112,7 @@ and a scope; they are not schedule promises.
 | 8 | `0.20.6` | Shipped | Repair first-run setup, exact preview replay, and bounded capture fallbacks | No-metered setup and bench refusal; shortlist replay; closed-deadline socket regression; bounded system-browser and static-HTTP fallbacks; full CI and published [maintenance release](https://github.com/pueo-labs/distillr/releases/tag/v0.20.6) |
 | 9 | `0.20.7` | Shipped | Correct evidence currency and origin, then resolve the requested provider, toolchain, and interface defects in issues #40 through #57 | Generation and zero-claim retirement; honest discovery/revision/freshness and verification coverage; exact citation origin; current provider billing and toolchain checks; accessible terminal and web behavior; local zero-dollar journey receipts; full CI and release artifacts; [execution plan](docs/design/open-issue-execution-2026-10-17.md) |
 | 10 | `0.20.8` | Shipped | Refresh emSign-affected trust material and the optional Transformers advisories, and return snapshot-bound MCP evidence identity | Runtime certifi floor, uv 0.13.5, development pip floor, and the repaired publish action; transformers >=5.17 with the custom-generation non-use check; clean default and entailment-export audits; additive find/read evidence and expected-digest conflicts; full CI and published release artifacts |
-| 11 | `0.20.9` | Queued | Establish the research-desk evaluation baseline before changing discovery or synthesis defaults | Expert-reviewed mature, fast-moving, and contested-field fixtures; separate retrieval and synthesis tracks; per-criterion verdicts and judge calibration; deterministic aggregation and receipts; published baseline before default-route changes |
+| 11 | `0.20.9` | Maintenance candidate | Ship accumulated security, repository, evidence integrity, and operator fixes; retain the evaluation gate on discovery and synthesis defaults | Full CI on the release commit, installed wheel, and matching GitHub/PyPI artifacts. Expert review and judge calibration remain prerequisites for changed defaults and 1.0. See the [maintenance waves](docs/design/december-2026-maintenance.md). |
 | 12 | `0.20.10` | Queued | Close operator and performance evidence gaps | Clean-install, artifact-size, cold-start, export, onboarding, accessibility, recovery, and live paper/video/site journey receipts; hardware, model, token, cost, retry, resume, and no-op metadata where applicable |
 | 13 | `0.20.11` | Queued | Close strict-boundary and freeze-time security gaps | Remaining Pyright-strict package promotion; parse-once boundary coverage; fault-injection and deterministic-core verification evidence; no open validated medium-or-higher security finding |
 | 14 | `1.0.0rc1` | Gated | Exercise the exact compatibility promise without adding product surface | Frozen covered contracts; migration note; regenerated snapshots and distributions; supported-platform install and workflow evidence; final adversarial review; only release-blocking fixes admitted |
@@ -138,15 +138,16 @@ Published `0.20.8` refreshes the trust bundle and optional checker advisories,
 and exposes snapshot-bound MCP evidence identity. See the
 [release](https://github.com/pueo-labs/distillr/releases/tag/v0.20.8) and
 [publication receipt](docs/research/evidence/2026-10-24/publication.json).
-Next is `0.20.9`: the research-quality baseline, with its acceptance gate
-unchanged. A structural checker, frozen cases, and an offline receipt now
+The `0.20.9` maintenance candidate carries the structural evaluation
+baseline while the expert-review gate remains open. A structural checker,
+frozen cases, and an offline receipt now
 exist. Retrieval and synthesis are scored separately. The Faros headline and
 body are frozen anchors, with a contrasting source that really reports
 probability. Correction, withdrawal, zero-claim, refused-extraction, and
 no-meaningful-change variants are included. Semantic criteria are unreviewed.
-Expert review was not performed, so the row stays queued and defaults stay
-unchanged. Issue #61 stays open. Issue #63 remains the offline recipe
-identity check only.
+Expert review was not performed, so discovery and synthesis defaults stay
+unchanged. The expert-reviewed baseline keeps its place ahead of dependent
+work. Issue #63 remains the offline recipe identity check only.
 
 The [October 25 offline agent review](docs/design/research-desk-review-2026-10-25.md)
 adds production paper-selection challenges and repairs misleading authored
@@ -347,7 +348,7 @@ gate is not yet closed.
 | Covered contract snapshots and compatibility policy | Complete | [`docs/contracts/COMPATIBILITY.md`](docs/contracts/COMPATIBILITY.md) and drift-gated snapshots |
 | Combined coverage at or above 95 percent with branch measurement enabled | Complete | Blocking Linux test matrix; [0.20.7 local receipt](docs/research/evidence/2026-10-17/quality-followup.json) records 95.40% combined |
 | Branch-only coverage at or above 95 percent | Partial | The same receipt records 91.67%; add meaningful missing-path tests and a separate branch-only assertion before freeze |
-| Expert-reviewed research-desk evaluation baseline | Pending | `0.20.9`: separate retrieval and synthesis results, judge calibration, correction/disagreement episode, and explicit disposition of failures; see the [execution plan](docs/design/path-to-1.0.md#e-research-quality-baseline-next) |
+| Expert-reviewed research-desk evaluation baseline | Pending | Separate retrieval and synthesis results, judge calibration, correction/disagreement episode, and explicit disposition of failures; see the [execution plan](docs/design/path-to-1.0.md#e-research-quality-baseline-next) |
 | Ruff, Pyright, import contracts, Bandit, pip-audit, build, and supported Python matrix | Complete | Blocking CI on `main` |
 | Cross-platform deterministic correctness | Complete | Linux, macOS, and Windows receipts with matching deterministic results |
 | Comparable hosted-runner history | Complete | Five paired Linux and macOS runs in the [`0.19.70 history`](docs/performance/comparable-history-0.19.70.md) |

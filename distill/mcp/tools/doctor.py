@@ -39,7 +39,7 @@ class DoctorCheck(TypedDict):
 __all__: list[str] = []
 
 
-@mcp.tool(annotations=READ_TOOL_ANNOTATIONS)
+@mcp.tool(title="Check server configuration", annotations=READ_TOOL_ANNOTATIONS)
 def doctor() -> str:
     """Check environment health: API keys, yt-dlp, dependencies."""
     config = load_config()

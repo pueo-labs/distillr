@@ -36,7 +36,10 @@ class TopicSynthesizer(Protocol):
     ) -> str: ...
 
 
-@mcp.tool(annotations=write_tool_annotations(destructive=True, idempotent=False, open_world=True))
+@mcp.tool(
+    title="Generate report",
+    annotations=write_tool_annotations(destructive=True, idempotent=False, open_world=True),
+)
 @write_tool("generate_report", ledger_command="report")
 def generate_report(
     topic: str,
@@ -96,7 +99,10 @@ def generate_report(
     )
 
 
-@mcp.tool(annotations=write_tool_annotations(destructive=True, idempotent=False, open_world=False))
+@mcp.tool(
+    title="Resynthesize topic",
+    annotations=write_tool_annotations(destructive=True, idempotent=False, open_world=False),
+)
 @write_tool("resynthesize_topic", ledger_command="resynthesize-topic")
 def resynthesize_topic(topic: str, channel: str | None = None) -> str:
     """Regenerate synthesis from existing insights without re-analysis.

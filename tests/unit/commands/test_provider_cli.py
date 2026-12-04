@@ -239,6 +239,18 @@ def test_provider_root_no_subcommand_shows_human_route(isolated_cwd: Path) -> No
     assert "Change default" in result.output
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    [["provider", "list", "openai"], ["--provider", "openai", "papers", "test", "--preview"]],
+)
+def test_openai_provider_explains_reserved_route(isolated_cwd: Path, arguments: list[str]) -> None:
+    result = runner.invoke(cli.app, arguments)
+
+    assert result.exit_code != 0
+    assert "reserved as a direct analysis provider" in result.output
+    assert "openrouter" in result.output
+
+
 def test_provider_list_unknown_provider_json(isolated_cwd: Path) -> None:
     result = runner.invoke(cli.app, ["--json", "provider", "list", "bogus"])
     assert result.exit_code == 2

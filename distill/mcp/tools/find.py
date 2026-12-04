@@ -45,7 +45,7 @@ def _bounded_content(content: str) -> tuple[str, bool]:
     return content[:_MAX_READ_INSIGHT_RESPONSE_CHARS], True
 
 
-@mcp.tool(annotations=READ_TOOL_ANNOTATIONS)
+@mcp.tool(title="Find insights", annotations=READ_TOOL_ANNOTATIONS)
 def find_insights(
     topic: str,
     query: Annotated[str, Field(min_length=1, max_length=MAX_SEARCH_QUERY_CHARS)],
@@ -116,7 +116,7 @@ def find_insights(
     )
 
 
-@mcp.tool(annotations=READ_TOOL_ANNOTATIONS)
+@mcp.tool(title="Read insight", annotations=READ_TOOL_ANNOTATIONS)
 def read_insight(
     path: Annotated[str, Field(min_length=1, max_length=_MAX_READ_INSIGHT_PATH_CHARS)],
     section: Annotated[

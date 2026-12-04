@@ -71,7 +71,10 @@ def _analyze_one(
         return {"title": paper.title, "status": "error", "error": agent_safe_error(e)}
 
 
-@mcp.tool(annotations=write_tool_annotations(destructive=False, idempotent=False, open_world=True))
+@mcp.tool(
+    title="Find and process papers",
+    annotations=write_tool_annotations(destructive=False, idempotent=False, open_world=True),
+)
 @write_tool("papers")
 async def papers(
     topic: str,

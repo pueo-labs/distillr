@@ -112,7 +112,10 @@ def _site_result_parts(
     return site_name, page_count, None, None, 0
 
 
-@mcp.tool(annotations=write_tool_annotations(destructive=False, idempotent=False, open_world=True))
+@mcp.tool(
+    title="Process a batch of sites",
+    annotations=write_tool_annotations(destructive=False, idempotent=False, open_world=True),
+)
 @write_tool("site_batch", allow_preview=True, ledger_command="site-batch")
 async def site_batch(  # noqa: C901 - legacy site workflow
     topic: str,
