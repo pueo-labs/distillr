@@ -79,10 +79,11 @@ the unlabeled count as completion progress. That finding motivates the
 explicit distinction between an observable tally and an inferred metric.
 Neither run established audio coverage or the fidelity of real footage.
 Direct API spend was zero. With the revised review instructions the
-same ambiguous fixture stopped incomplete. Its draft still overstated
-the comparison, and the low-level model review rejected that inference.
-The reader-facing brief now states the sample boundary from retained
-capture metadata. The documented limit stays sampled even on a model pass.
+same ambiguous fixture stopped incomplete on supplied-script provenance.
+The draft and its reviewer still treated the unlabeled count as completion
+progress. A separately labeled comparison also stopped on script provenance.
+These ties between scope, labels, and support need more evaluation. The
+reader-facing brief now states the sampling boundary from retained metadata.
 
 A separately generated disclosure fixture included a sponsored segment
 and an employment statement. A neutral variant contained an instruction
