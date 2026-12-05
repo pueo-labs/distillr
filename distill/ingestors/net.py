@@ -190,11 +190,7 @@ _is_public_ip = is_public_ip
 
 
 def _resolve_host_to_addrs(host: str) -> list[str]:
-    """Return all addresses ``host`` resolves to, or an empty list on failure.
-
-    Treats a bare IP literal as already-resolved. DNS failure returns ``[]``
-    so callers fail closed.
-    """
+    """Resolve all addresses, treating a bare IP literal as already resolved."""
     normalized_host = _normalize_host(host)
     if normalized_host is None:
         return []
@@ -204,10 +200,7 @@ def _resolve_host_to_addrs(host: str) -> list[str]:
         parsed_ip = None
     if parsed_ip is not None:
         return [parsed_ip.compressed]
-    try:
-        infos = socket.getaddrinfo(normalized_host, None)
-    except (socket.gaierror, UnicodeError, OSError):
-        return []
+    infos = socket.getaddrinfo(normalized_host, None)
     return [info[4][0] for info in infos if isinstance(info[4][0], str) and info[4][0]]
 
 
@@ -222,6 +215,13 @@ def resolve_public_ip(url: str) -> str | None:
     the fetch cannot be DNS-rebound to an internal address between this check and
     the connection.
     """
+    try:
+        return _resolve_public_ip(url)
+    except (OSError, UnicodeError):
+        return None
+
+
+def _resolve_public_ip(url: str) -> str | None:
     if not isinstance(url, str) or not url:
         return None
     try:
@@ -270,7 +270,7 @@ def _resolve_public_ip_before_deadline(
 
     def resolve() -> None:
         try:
-            outcomes.put(resolve_public_ip(url))
+            outcomes.put(_resolve_public_ip(url))
         except Exception as exc:
             outcomes.put(exc)
         finally:
@@ -283,7 +283,8 @@ def _resolve_public_ip_before_deadline(
         raise deadline._error() from exc
     deadline.remaining()
     if isinstance(outcome, Exception):
-        raise NetworkError(f"DNS resolution failed: {outcome}", url=url) from outcome
+        safe_url = _url_for_log(url)
+        raise NetworkError(f"DNS resolution failed for {safe_url}", url=safe_url) from outcome
     return outcome
 
 

@@ -148,6 +148,8 @@ def _configured_analysis_readiness(
     """Resolve the configured analysis route and require route-specific evidence."""
     router = _router_config(config)
     provider, model = router.resolve("analysis")
+    if provider in LOCAL_PROVIDER_NAMES and not router.has_explicit_local_model("analysis"):
+        return (provider, "", False)
     try:
         router.validate_config("analysis")
     except (ConfigurationError, CostPolicyError):

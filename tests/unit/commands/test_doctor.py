@@ -700,7 +700,10 @@ class TestDoctorJsonExtras:
 
         assert data["ready"] is False
         assert data["local_inference"]["configured_provider"] == "ollama"
-        assert data["local_inference"]["configured_model"] == "grok-4.6"
+        assert data["local_inference"]["configured_model"] == ""
+        assert data["configured_route"] == {"provider": "ollama", "model": "", "ready": False}
+        result = runner.invoke(cli.app, ["doctor"])
+        assert "Configured: ollama / (no model yet)" in result.output
         assert data["local_inference"]["configured_model_ready"] is False
 
     def test_json_local_readiness_matches_exact_configured_model(self, tmp_path, monkeypatch):

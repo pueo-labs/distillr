@@ -40,6 +40,7 @@ from distill.commands._paper_artifacts import PaperPublicationRefusedError
 from distill.commands._paper_artifacts import write_paper_artifacts as _write_paper_artifacts
 from distill.commands._paper_search import report_revision_candidates, report_search_coverage
 from distill.config import DistillConfig
+from distill.ingestors.net import NetworkError
 from distill.ingestors.papers.arxiv import (
     PaperRecord,
     PaperSearchResults,
@@ -776,14 +777,24 @@ def papers(  # noqa: C901 — legacy, will refactor
         summary.add_issue("paper-search", f"arXiv request failed: {exc}", context=query)
         report_search_coverage((SearchReceipt.capture(queries[0], 0, error=str(exc)),), summary)
         display_summary(summary, cost_tracker=tracker, console=console, log_dir=config.library_dir)
-        raise typer.Exit(1) from exc
+        code = ExitCode.NETWORK_ERROR if isinstance(exc, NetworkError) else ExitCode.RUNTIME_ERROR
+        raise typer.Exit(int(code)) from exc
 
     search_receipts = candidates.receipts if isinstance(candidates, PaperSearchResults) else ()
     report_search_coverage(search_receipts, summary)
     if not candidates:
-        summary.add_issue("paper-search", "No papers found for query", context=query)
+        network_failed = (
+            isinstance(candidates, PaperSearchResults) and candidates.all_requests_failed_on_network
+        )
+        message = (
+            "No arXiv search completed because of network errors"
+            if network_failed
+            else "No papers found for query"
+        )
+        summary.add_issue("paper-search", message, context=query)
         display_summary(summary, cost_tracker=tracker, console=console, log_dir=config.library_dir)
-        raise typer.Exit(1)
+        code = ExitCode.NETWORK_ERROR if network_failed else ExitCode.RUNTIME_ERROR
+        raise typer.Exit(int(code))
 
     # Corpus-aware dedup: skip papers the topic already has (version-insensitive,
     # so an ingested v1 blocks the v2 search hit) before paying for the rerank.
