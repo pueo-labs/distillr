@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   defaults explicitly. Refuse known retired Claude API IDs while retaining
   their historical prices.
 
+### Security
+
+- Raise the optional entailment filelock floor to 4.3.0 and refresh the
+  shared lockfile to 4.3.3 for the reported upstream advisories.
+
 ## 0.20.9 (2026-12-03)
 
 ### Fixed
