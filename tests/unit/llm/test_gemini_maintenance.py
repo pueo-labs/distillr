@@ -3,6 +3,7 @@ from datetime import date
 import pytest
 
 from distill.llm import cost, model_policy
+from distill.llm.provider_catalog import validate_provider_route
 from distill.llm.router import ConfigurationError, RouterConfig
 
 
@@ -30,3 +31,27 @@ def test_shutdown_refuses_new_execution_but_preserves_historical_cost(monkeypatc
     monkeypatch.setattr("distill.llm.router.scheduled_model_refusal", lambda _: refusal)
     with pytest.raises(ConfigurationError, match="2026-10-23"):
         RouterConfig(provider="gemini", model=slug).resolve("analysis")
+
+
+def test_argon_cutover_requires_explicit_carbon_selection(monkeypatch):
+    assert not model_policy.scheduled_model_refusal("gemini-4-argon", today=date(2026, 12, 14))
+    refusal = model_policy.scheduled_model_refusal("Gemini-4-Argon", today=date(2026, 12, 15))
+    assert "gemini-4-carbon" in refusal
+
+    def cutover(model):
+        return model_policy.scheduled_model_refusal(model, today=date(2026, 12, 15))
+
+    monkeypatch.setattr("distill.llm.router.scheduled_model_refusal", cutover)
+    monkeypatch.setattr("distill.llm.provider_catalog.scheduled_model_refusal", cutover)
+    with pytest.raises(ConfigurationError, match="2026-12-15"):
+        RouterConfig(provider="gemini", model="gemini-4-argon").resolve("analysis")
+    with pytest.raises(ValueError, match="gemini-4-carbon"):
+        validate_provider_route("gemini", "gemini-4-argon")
+
+    assert validate_provider_route("gemini", "gemini-4-carbon") == ("gemini", "gemini-4-carbon")
+    assert RouterConfig(provider="ollama", model="gemini-4-argon").resolve("analysis") == (
+        "ollama",
+        "gemini-4-argon",
+    )
+    assert cost.has_known_pricing("gemini-4-argon")
+    assert cost.compute_cost("gemini-4-carbon", 1_000_000, 1_000_000) == 24.0

@@ -213,7 +213,7 @@ class RouterConfig(BaseSettings):
             else:
                 model_id = self.fast_model
 
-        if refusal := scheduled_model_refusal(model_id):
+        if provider_name == "gemini" and (refusal := scheduled_model_refusal(model_id)):
             raise ConfigurationError(refusal)
         if model_id in RETIRED_MODELS:
             replacement = RETIRED_MODELS[model_id]

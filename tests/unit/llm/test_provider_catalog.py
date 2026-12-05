@@ -62,7 +62,7 @@ def test_openrouter_catalog_includes_deepseek_models() -> None:
 
 def test_gemini_catalog_includes_new_flash_models() -> None:
     models = known_models_for_provider("gemini")
-    assert models == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-argon"]
+    assert models == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-carbon"]
 
 
 def test_current_xai_and_anthropic_models_are_catalogued() -> None:

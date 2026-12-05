@@ -63,6 +63,16 @@ judge. Its shared corpus snapshot does not test forward-in-time performance.
 
 ## 3. Qualify the open feature slices
 
+Google's December 15, 2026 cutover redirects Gemini 4 Argon requests to
+Gemini 4 Carbon at Carbon rates. The catalog now offers Carbon. Test direct
+Gemini routing before and on the UTC cutover date, require explicit Carbon
+selection on or after the cutover, and keep Argon's historical pricing lookup.
+The Gemini catalog work covers this transition. Other catalog entries and
+model defaults still need their own evidence.
+[Google deprecations](https://aistudio.google.com/docs/deprecations#gemini-4-models)
+and [Carbon pricing](https://aistudio.google.com/docs/pricing#gemini-4-carbon).
+
+
 | Issue | Evidence required before closure |
 | --- | --- |
 | [#67 Video evidence](https://github.com/pueo-labs/distillr/issues/67) | Run matched labeled and unlabeled frame cases against retained time anchors. Require the review to flag an unsupported metric inference and keep script, audio, and visual coverage distinct. Follow with a separately authorized real-source journey. |

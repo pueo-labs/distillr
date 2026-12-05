@@ -26,9 +26,14 @@ RETIRED_MODELS: dict[str, str] = {
 def scheduled_model_refusal(model: str, *, today: date | None = None) -> str:
     """Gate published shutdown dates without rewriting historical receipts."""
     normalized = model.strip().lower()
-    if normalized == "deep-research-pro-preview-12-2025" and (
-        today or datetime.now(UTC).date()
-    ) >= date(2026, 10, 23):
+    effective_date = today or datetime.now(UTC).date()
+    if normalized == "gemini-4-argon" and effective_date >= date(2026, 12, 15):
+        return (
+            f"Google redirects model '{model}' to gemini-4-carbon from 2026-12-15. "
+            "Select gemini-4-carbon explicitly to use that route. "
+            "Historical Argon receipts remain readable."
+        )
+    if normalized == "deep-research-pro-preview-12-2025" and effective_date >= date(2026, 10, 23):
         return (
             f"Model '{model}' reached its published earliest shutdown date, 2026-10-23. "
             "Use deep-research-preview-04-2026 for the research workflow, or "

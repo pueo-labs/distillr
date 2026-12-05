@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Distinguish arXiv DNS failures from public-address policy refusals and
   report a network exit code when the search raises a network error.
 
+- Offer Gemini 4 Carbon with its published rates. Require explicit selection
+  of Carbon when Google's Argon redirect takes effect on December 15, 2026.
+
 ## 0.20.9 (2026-12-03)
 
 ### Fixed
