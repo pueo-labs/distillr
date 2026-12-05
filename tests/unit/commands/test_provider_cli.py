@@ -127,7 +127,7 @@ def test_provider_list_openrouter_human_table(isolated_cwd: Path) -> None:
     result = runner.invoke(cli.app, ["provider", "list", "openrouter"])
     assert result.exit_code == 0, result.output
     assert "deepseek/deepseek-v4.1-flash" in result.output
-    assert "recommended" in result.output
+    assert "Distill default" in result.output
     assert "$0.30/$1.20 per 1M" in result.output
 
 
@@ -288,7 +288,7 @@ def test_provider_list_gemini_human_table(isolated_cwd: Path) -> None:
     result = runner.invoke(cli.app, ["provider", "list", "gemini"])
     assert result.exit_code == 0, result.output
     assert "gemini-3.8-flash" in result.output
-    assert "recommended" in result.output
+    assert "Distill default" in result.output
 
 
 def test_provider_list_ollama_human_shows_note(isolated_cwd: Path) -> None:

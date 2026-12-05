@@ -28,6 +28,8 @@ OPENAI_TRANSCRIPTION_MODEL = "gpt-transcribe"
 # Known cloud context windows (documented values, in tokens)
 CLOUD_CONTEXT_WINDOWS: dict[str, int] = {
     "gemini-4-argon": 1_048_576,
+    "gemini-4-hydrogen": 1_048_576,
+    "gemini-4-neon": 1_048_576,
     "gemini-4-carbon": 1_048_576,
     "grok-4.7": 500_000,
     "grok-4.6": 500_000,
@@ -59,7 +61,9 @@ CLOUD_CONTEXT_WINDOWS: dict[str, int] = {
     "claude-opus-4-7": 1_000_000,
     "claude-opus-4-6": 1_000_000,
     "claude-sonnet-5": 1_000_000,
+    "claude-sonnet-4-6": 1_000_000,
     "claude-sonnet-4": 200_000,
+    "claude-haiku-5-5": 1_000_000,
     "claude-haiku-4-5": 200_000,
     "claude-haiku-4": 200_000,
     "gpt-6-astra": 1_050_000,

@@ -229,6 +229,7 @@ def test_permanent_http_error_does_not_retry(monkeypatch: pytest.MonkeyPatch) ->
 @pytest.mark.parametrize(
     "model",
     [
+        "claude-haiku-5-5",
         "claude-sonnet-5",
         "claude-opus-5",
         "claude-sonnet-5-5",

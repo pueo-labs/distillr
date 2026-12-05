@@ -68,6 +68,8 @@ PRICING_SOURCE_URLS: dict[str, str] = {
 
 PRICING: dict[str, dict[str, float]] = {
     "gemini-4-argon": _GEMINI_ARGON_STANDARD,
+    "gemini-4-hydrogen": {"input": 1.50, "output": 7.50},
+    "gemini-4-neon": {"input": 3.00, "output": 15.00},
     "gemini-4-carbon": {"input": 4.00, "output": 20.00},
     # Current named routes are reviewed in docs/research/api-models-2026-10-06.md.
     "grok-4.7": {
@@ -188,6 +190,7 @@ PRICING: dict[str, dict[str, float]] = {
     # Anthropic API pricing. Fable and Mythos share the high-capability tier;
     # Mythos is limited availability. Opus 5 and the recent Opus 4 releases
     # share the $5/$25 tier.
+    "claude-fable-5-2": {"input": 8.00, "output": 40.00},
     "claude-fable-5.1": {"input": 10.00, "output": 50.00},
     "claude-fable-5-1": {"input": 10.00, "output": 50.00},
     "claude-fable-5": {"input": 10.00, "output": 50.00},
@@ -209,7 +212,15 @@ PRICING: dict[str, dict[str, float]] = {
     "claude-sonnet-5-5": {"input": 2.00, "output": 10.00},
     "claude-sonnet-5.5": {"input": 2.00, "output": 10.00},
     "claude-sonnet-5": {"input": 2.00, "output": 10.00},
+    "claude-sonnet-4-6": {"input": 3.00, "output": 15.00},
     "claude-sonnet-4": {"input": 3.00, "output": 15.00},
+    "claude-haiku-5-5": {
+        "input": 0.10,
+        "output": 0.50,
+        "long_context_min_input": 100_001,
+        "long_input": 0.50,
+        "long_output": 2.50,
+    },
     "claude-haiku-4-5": {"input": 1.00, "output": 5.00},
     "claude-haiku-4": {"input": 0.80, "output": 4.00},
     # OpenAI reserved route pricing. The route remains unimplemented, but

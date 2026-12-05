@@ -23,6 +23,24 @@ RETIRED_MODELS: dict[str, str] = {
 }
 
 
+ANTHROPIC_RETIRED_MODELS: dict[str, str] = {
+    "claude-opus-4": "claude-opus-4-8",
+    "claude-opus-4-20250514": "claude-opus-4-8",
+    "claude-sonnet-4": "claude-sonnet-5-5",
+    "claude-sonnet-4-20250514": "claude-sonnet-5-5",
+    "claude-sonnet-4-5": "claude-sonnet-5-5",
+    "claude-sonnet-4-5-20250929": "claude-sonnet-5-5",
+}
+
+
+def _anthropic_retirement_refusal(model: str) -> str:
+    """Explain an exact retired direct API model ID without rewriting the route."""
+    replacement = ANTHROPIC_RETIRED_MODELS.get(model.strip().lower())
+    if replacement is None:
+        return ""
+    return f"Model '{model}' is retired on the Claude API. Select '{replacement}' explicitly."
+
+
 def scheduled_model_refusal(model: str, *, today: date | None = None) -> str:
     """Gate published shutdown dates without rewriting historical receipts."""
     normalized = model.strip().lower()
@@ -39,6 +57,15 @@ def scheduled_model_refusal(model: str, *, today: date | None = None) -> str:
             "Use deep-research-preview-04-2026 for the research workflow, or "
             "gemini-3.8-flash for text analysis. Historical receipts remain readable."
         )
+    return ""
+
+
+def model_lifecycle_refusal(provider: str, model: str) -> str:
+    """Return a direct-provider lifecycle refusal for new requests and selections."""
+    if provider == "gemini":
+        return scheduled_model_refusal(model)
+    if provider == "anthropic":
+        return _anthropic_retirement_refusal(model)
     return ""
 
 
