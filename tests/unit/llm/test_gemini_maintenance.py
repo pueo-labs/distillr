@@ -28,7 +28,7 @@ def test_shutdown_refuses_new_execution_but_preserves_historical_cost(monkeypatc
     refusal = model_policy.scheduled_model_refusal(slug, today=date(2026, 10, 23))
     assert "deep-research-preview-04-2026" in refusal
     assert cost.has_known_pricing(slug)
-    monkeypatch.setattr("distill.llm.router.scheduled_model_refusal", lambda _: refusal)
+    monkeypatch.setattr("distill.llm.model_policy.scheduled_model_refusal", lambda _: refusal)
     with pytest.raises(ConfigurationError, match="2026-10-23"):
         RouterConfig(provider="gemini", model=slug).resolve("analysis")
 
@@ -38,11 +38,12 @@ def test_argon_cutover_requires_explicit_carbon_selection(monkeypatch):
     refusal = model_policy.scheduled_model_refusal("Gemini-4-Argon", today=date(2026, 12, 15))
     assert "gemini-4-carbon" in refusal
 
-    def cutover(model):
-        return model_policy.scheduled_model_refusal(model, today=date(2026, 12, 15))
+    scheduled_refusal = model_policy.scheduled_model_refusal
 
-    monkeypatch.setattr("distill.llm.router.scheduled_model_refusal", cutover)
-    monkeypatch.setattr("distill.llm.provider_catalog.scheduled_model_refusal", cutover)
+    def cutover(model):
+        return scheduled_refusal(model, today=date(2026, 12, 15))
+
+    monkeypatch.setattr("distill.llm.model_policy.scheduled_model_refusal", cutover)
     with pytest.raises(ConfigurationError, match="2026-12-15"):
         RouterConfig(provider="gemini", model="gemini-4-argon").resolve("analysis")
     with pytest.raises(ValueError, match="gemini-4-carbon"):

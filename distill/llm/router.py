@@ -26,7 +26,7 @@ from distill.llm.model_policy import (
     RETIRED_MODELS,
     RETIREMENT_DATE,
     is_xai_media_generation_model,
-    scheduled_model_refusal,
+    model_lifecycle_refusal,
     xai_media_generation_refusal,
 )
 from distill.llm.provider_cache import build_openrouter, provider_cache_key
@@ -213,7 +213,7 @@ class RouterConfig(BaseSettings):
             else:
                 model_id = self.fast_model
 
-        if provider_name == "gemini" and (refusal := scheduled_model_refusal(model_id)):
+        if refusal := model_lifecycle_refusal(provider_name, model_id):
             raise ConfigurationError(refusal)
         if model_id in RETIRED_MODELS:
             replacement = RETIRED_MODELS[model_id]

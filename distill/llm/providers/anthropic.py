@@ -29,6 +29,7 @@ ANTHROPIC_API_VERSION = "2023-06-01"
 # Sonnet 5, Opus 4.7/4.8, and the Fable/Mythos 5 tier all removed them. Opus 4.6
 # and older still accept sampling, so a plain prefix list keeps the boundary exact.
 _NO_CUSTOM_SAMPLING_PREFIXES: tuple[str, ...] = (
+    "claude-haiku-5-5",
     "claude-sonnet-5",
     "claude-opus-5",
     "claude-opus-4-7",

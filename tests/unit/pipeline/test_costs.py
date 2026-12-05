@@ -214,11 +214,11 @@ def test_routed_video_workflow_prices_mixed_local_and_cloud_routes():
             provider="ollama",
             fast_model="qwen2.5:14b",
             synthesis_provider="anthropic",
-            synthesis_model="claude-sonnet-4",
+            synthesis_model="claude-sonnet-4-6",
         ),
     )
 
-    assert estimate == estimate_stage_cost("synthesis", model="claude-sonnet-4")
+    assert estimate == estimate_stage_cost("synthesis", model="claude-sonnet-4-6")
 
 
 def test_routed_claim_extraction_prices_the_concepts_route():
@@ -230,11 +230,11 @@ def test_routed_claim_extraction_prices_the_concepts_route():
             provider="ollama",
             fast_model="qwen2.5:14b",
             concepts_provider="anthropic",
-            concepts_model="claude-sonnet-4",
+            concepts_model="claude-sonnet-4-6",
         ),
     )
 
-    assert estimate == 2 * estimate_stage_cost("claim_extraction", model="claude-sonnet-4")
+    assert estimate == 2 * estimate_stage_cost("claim_extraction", model="claude-sonnet-4-6")
 
 
 def test_routed_video_workflow_prices_eligible_metered_fallback():
@@ -364,11 +364,11 @@ def test_routed_nonvideo_estimates_keep_metered_workload_overrides():
         provider="ollama",
         fast_model="qwen2.5:14b",
         synthesis_provider="anthropic",
-        synthesis_model="claude-sonnet-4",
+        synthesis_model="claude-sonnet-4-6",
         qa_provider="anthropic",
-        qa_model="claude-sonnet-4",
+        qa_model="claude-sonnet-4-6",
         site_provider="anthropic",
-        site_model="claude-sonnet-4",
+        site_model="claude-sonnet-4-6",
     )
 
     assert estimate_synthesis_workflow_cost(router_config=rc) > 0
@@ -383,7 +383,7 @@ def test_paper_estimate_follows_site_route_over_global_provider():
         provider="ollama",
         fast_model="qwen2.5:14b",
         site_provider="anthropic",
-        site_model="claude-sonnet-4",
+        site_model="claude-sonnet-4-6",
     )
     local_site = RouterConfig(
         provider="xai",
@@ -430,13 +430,13 @@ def test_site_estimate_routes_page_and_synthesis_work_through_site_override():
         site_provider="ollama",
         site_model="qwen2.5:14b",
         synthesis_provider="anthropic",
-        synthesis_model="claude-sonnet-4",
+        synthesis_model="claude-sonnet-4-6",
     )
     metered_site = RouterConfig(
         provider="ollama",
         fast_model="qwen2.5:14b",
         site_provider="anthropic",
-        site_model="claude-sonnet-4",
+        site_model="claude-sonnet-4-6",
         synthesis_provider="ollama",
         synthesis_model="qwen2.5:14b",
     )
@@ -2086,7 +2086,7 @@ def test_discover_estimate_prices_only_metered_source_override():
         provider="ollama",
         fast_model="qwen2.5:14b",
         site_provider="anthropic",
-        site_model="claude-sonnet-4",
+        site_model="claude-sonnet-4-6",
     )
 
     estimate = estimate_discover_items(
@@ -2097,8 +2097,8 @@ def test_discover_estimate_prices_only_metered_source_override():
     )
 
     assert estimate.expected == (
-        estimate_stage_cost("paper", model="claude-sonnet-4")
-        + estimate_stage_cost("site_page", model="claude-sonnet-4")
+        estimate_stage_cost("paper", model="claude-sonnet-4-6")
+        + estimate_stage_cost("site_page", model="claude-sonnet-4-6")
     )
 
 

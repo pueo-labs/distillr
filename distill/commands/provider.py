@@ -125,7 +125,7 @@ def provider_list_cmd(
             for model_id in models:
                 label = model_id
                 if model_id == preferred:
-                    label = f"{model_id}  (recommended)"
+                    label = f"{model_id}  (Distill default)"
                 table.add_row(label, price_summary(model_id))
             console.print(table)
             audit = pricing_audit_for_provider(name)
@@ -373,7 +373,7 @@ def _prompt_model(provider: str, *, default: str) -> str:
     if models:
         console.print(f"[bold]Model ({escape(provider)})[/bold]")
         for index, model_id in enumerate(models, start=1):
-            marker = "  (recommended)" if model_id == default else ""
+            marker = "  (Distill default)" if model_id == default else ""
             console.print(
                 f"  {index}. {model_id:<28}  [dim]{escape(price_summary(model_id))}{marker}[/dim]"
             )
