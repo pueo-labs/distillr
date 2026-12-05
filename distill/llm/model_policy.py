@@ -33,7 +33,7 @@ ANTHROPIC_RETIRED_MODELS: dict[str, str] = {
 }
 
 
-def anthropic_retirement_refusal(model: str) -> str:
+def _anthropic_retirement_refusal(model: str) -> str:
     """Explain an exact retired direct API model ID without rewriting the route."""
     replacement = ANTHROPIC_RETIRED_MODELS.get(model.strip().lower())
     if replacement is None:
@@ -57,6 +57,15 @@ def scheduled_model_refusal(model: str, *, today: date | None = None) -> str:
             "Use deep-research-preview-04-2026 for the research workflow, or "
             "gemini-3.8-flash for text analysis. Historical receipts remain readable."
         )
+    return ""
+
+
+def model_lifecycle_refusal(provider: str, model: str) -> str:
+    """Return a direct-provider lifecycle refusal for new requests and selections."""
+    if provider == "gemini":
+        return scheduled_model_refusal(model)
+    if provider == "anthropic":
+        return _anthropic_retirement_refusal(model)
     return ""
 
 

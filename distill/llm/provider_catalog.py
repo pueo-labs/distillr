@@ -17,9 +17,8 @@ from distill.llm.cost import (
 from distill.llm.model_policy import (
     ANTHROPIC_RETIRED_MODELS,
     RETIRED_MODELS,
-    anthropic_retirement_refusal,
     is_xai_media_generation_model,
-    scheduled_model_refusal,
+    model_lifecycle_refusal,
 )
 
 _CLOUD_MODEL_PREFIXES: tuple[tuple[str, str], ...] = (
@@ -268,10 +267,7 @@ def validate_provider_route(provider: str, model: str) -> tuple[str, str]:
 
         return name, validate_openrouter_model_id(model_id)
 
-    if name == "gemini" and (refusal := scheduled_model_refusal(model_id)):
-        raise ValueError(refusal)
-
-    if name == "anthropic" and (refusal := anthropic_retirement_refusal(model_id)):
+    if refusal := model_lifecycle_refusal(name, model_id):
         raise ValueError(refusal)
 
     expected = _cloud_provider_for_model(model_id)
