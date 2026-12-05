@@ -292,7 +292,8 @@ def _doctor_local_inference_section(  # noqa: C901
     local_model_ready = route_ready and route_provider in LOCAL_PROVIDER_NAMES
     if route_provider:
         status = "[green]ready[/green]" if route_ready else "[yellow]not ready[/yellow]"
-        console.print(f"  Configured: {escape(route_provider)} / {escape(route_model)}  ({status})")
+        model_label = route_model or "(no model yet)"
+        console.print(f"  Configured: {escape(route_provider)} / {escape(model_label)}  ({status})")
     for warning in readiness_warnings:
         console.print(f"  [yellow]{escape(warning)}[/yellow]")
 

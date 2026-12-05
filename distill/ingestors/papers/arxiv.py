@@ -153,9 +153,16 @@ def parse_arxiv_id(value: str) -> str:
 class PaperSearchResults(list[PaperRecord]):
     """List-compatible candidates with persistent per-query coverage."""
 
-    def __init__(self, papers: list[PaperRecord], receipts: tuple[SearchReceipt, ...]):
+    def __init__(
+        self,
+        papers: list[PaperRecord],
+        receipts: tuple[SearchReceipt, ...],
+        *,
+        all_requests_failed_on_network: bool = False,
+    ) -> None:
         super().__init__(papers)
         self.receipts = receipts
+        self.all_requests_failed_on_network = all_requests_failed_on_network
 
 
 def search_arxiv_papers(query: str, limit: int = 10, *, sort: str = "date") -> list[PaperRecord]:
@@ -209,6 +216,7 @@ def search_arxiv_multi(
     receipts: list[SearchReceipt] = []
     spacing = _ARXIV_REQUEST_SPACING_SECONDS
     consecutive_failures = 0
+    network_failures = 0
 
     for idx, q in enumerate(queries):
         if idx and consecutive_failures >= 2:
@@ -221,6 +229,8 @@ def search_arxiv_multi(
             receipts.append(SearchReceipt.capture(q, len(records)))
             consecutive_failures = 0  # Reset on success
         except Exception as exc:
+            if isinstance(exc, NetworkError):
+                network_failures += 1
             receipts.append(SearchReceipt.capture(q, 0, error=f"{type(exc).__name__}: {exc}"))
             logger.warning("arXiv search failed (%s): %s", type(exc).__name__, exc)
             consecutive_failures += 1
@@ -233,7 +243,11 @@ def search_arxiv_multi(
                 continue
             seen.add(record.paper_id)
             combined.append(record)
-    return PaperSearchResults(combined, tuple(receipts))
+    return PaperSearchResults(
+        combined,
+        tuple(receipts),
+        all_requests_failed_on_network=network_failures == len(queries),
+    )
 
 
 def _build_search_query(query: str) -> str:

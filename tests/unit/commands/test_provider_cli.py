@@ -53,6 +53,23 @@ def test_provider_show_json(isolated_cwd: Path) -> None:
     assert payload["data"]["pricing_audit"]["source"] == "https://docs.x.ai/developers/models"
 
 
+@pytest.mark.parametrize("model", ["", "grok-4.6"])
+def test_local_provider_has_no_cloud_pricing(
+    isolated_cwd: Path, monkeypatch: pytest.MonkeyPatch, model: str
+) -> None:
+    monkeypatch.setenv("DISTILL_PROVIDER", "ollama")
+    monkeypatch.setenv("DISTILL_MODEL", model)
+    result = runner.invoke(cli.app, ["provider"])
+    assert result.exit_code == 0, result.output
+    assert (model or "(no model yet)") in result.output
+    assert "Pricing" not in result.output
+    result = runner.invoke(cli.app, ["--json", "provider"])
+    assert result.exit_code == 0, result.output
+    route = json.loads(result.stdout)["data"]
+    assert route["model"] == model
+    assert not route["price"]
+
+
 def test_provider_list_gemini_json(isolated_cwd: Path) -> None:
     result = runner.invoke(cli.app, ["--json", "provider", "list", "gemini"])
     assert result.exit_code == 0, result.output

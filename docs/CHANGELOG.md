@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Reuse Windows file attributes during confined path checks to avoid a second
   lookup for junction detection.
 
+### Fixed
+
+- Show when local setup still needs a model, and omit cloud pricing on local
+  routes in the provider command.
+
+- Distinguish arXiv DNS failures from public-address policy refusals and
+  report a network exit code when the search raises a network error.
+
 ## 0.20.9 (2026-12-03)
 
 ### Fixed

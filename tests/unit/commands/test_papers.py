@@ -677,15 +677,35 @@ def test_papers_multi_query_uses_bounded_multi_search(paper_config, monkeypatch)
     }
 
 
-def test_papers_search_exception_reports_issue(paper_config, monkeypatch):
+def test_papers_all_expanded_queries_fail_on_network(paper_config, monkeypatch):
+    from distill.ingestors.net import NetworkError
+    from distill.ingestors.papers import arxiv
+
+    def fail_search(*args, **kwargs):
+        raise NetworkError("DNS resolution failed for https://export.arxiv.org")
+
+    monkeypatch.setattr(papers_cmd, "_expand_paper_queries", lambda *a, **kw: ["one", "two"])
+    monkeypatch.setattr(arxiv, "search_arxiv_papers", fail_search)
+
+    result = _invoke_papers("--no-rerank")
+    assert result.exit_code == 4, result.output
+    assert "No arXiv search completed" in result.output
+    assert "DNS resolution failed" in result.output
+
+
+@pytest.mark.parametrize("network_failure", [False, True])
+def test_papers_search_exception_reports_issue(paper_config, monkeypatch, network_failure):
+    from distill.ingestors.net import NetworkError
+
     def fail_search(query, *, limit, sort):
-        raise RuntimeError("arXiv unavailable")
+        error_type = NetworkError if network_failure else RuntimeError
+        raise error_type("arXiv unavailable")
 
     monkeypatch.setattr(papers_cmd, "search_arxiv_papers", fail_search)
 
     result = _invoke_papers("--no-rerank")
 
-    assert result.exit_code == 1
+    assert result.exit_code == (4 if network_failure else 1)
     assert "arXiv search failed: arXiv unavailable" in result.output
     assert "paper-search" in result.output
 

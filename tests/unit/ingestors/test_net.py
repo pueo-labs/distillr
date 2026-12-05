@@ -268,6 +268,18 @@ def test_resolve_public_ip_dns_failure_returns_none(monkeypatch: pytest.MonkeyPa
     assert resolve_public_ip("https://example.test/") is None
 
 
+def test_safe_urlopen_reports_dns_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail_dns(*_args, **_kwargs):
+        raise socket.gaierror("offline")
+
+    monkeypatch.setattr(socket, "getaddrinfo", fail_dns)
+    with pytest.raises(
+        NetworkError, match=r"DNS resolution failed for https://example\.test"
+    ) as exc:
+        safe_urlopen("https://example.test/feed?secret=value")
+    assert "secret" not in str(exc.value)
+
+
 def test_resolve_public_ip_unparseable_resolved_address_returns_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -845,7 +857,7 @@ def test_deadline_dns_resolution_reports_capacity_and_worker_failures(monkeypatc
     monkeypatch.setattr(net, "_DNS_RESOLUTION_SLOTS", Slots())
     monkeypatch.setattr(
         net,
-        "resolve_public_ip",
+        "_resolve_public_ip",
         lambda _url: (_ for _ in ()).throw(OSError("dns")),
     )
     with pytest.raises(NetworkError, match="DNS resolution failed"):

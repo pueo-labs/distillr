@@ -33,6 +33,13 @@ the comparison. Treat the timings as directional pending a hosted candidate
 run. A real Windows junction was refused both as a directory and in the
 middle of a path to a file.
 
+Repeat the first-run journey with no local model selected and the network
+unavailable. Verify that setup, provider display, and doctor agree about
+the missing model, that local routes show no cloud rates, and that arXiv
+discovery reports DNS failure with the documented network exit code.
+Issues [#91](https://github.com/pueo-labs/distillr/issues/91) and
+[#92](https://github.com/pueo-labs/distillr/issues/92) describe these cases.
+
 ## 2. Measure evidence quality before changing defaults
 
 Build paired questions for an original finding, its later correction, and a

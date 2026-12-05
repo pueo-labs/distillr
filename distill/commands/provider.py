@@ -66,7 +66,8 @@ def provider_show_cmd() -> None:
         f"  Provider  [bold]{escape(str(payload['provider']))}[/bold]  "
         f"[dim]{escape(str(payload['provider_help']))}[/dim]"
     )
-    console.print(f"  Model     [bold]{escape(str(payload['model']))}[/bold]")
+    model = str(payload["model"]) or "(no model yet)"
+    console.print(f"  Model     [bold]{escape(model)}[/bold]")
     if payload.get("price"):
         console.print(f"  Pricing   [dim]{escape(str(payload['price']))}[/dim]")
         audit = pricing_audit_for_provider(str(payload["provider"]))
@@ -228,7 +229,7 @@ def provider_set_cmd(
     os.environ["DISTILL_PROVIDER"] = chosen_provider
     os.environ["DISTILL_MODEL"] = chosen_model
 
-    price = _catalog_price(chosen_model)
+    price = _catalog_price(chosen_provider, chosen_model)
     payload = {
         "provider": chosen_provider,
         "model": chosen_model,
@@ -262,7 +263,9 @@ def provider_set_cmd(
     )
 
 
-def _catalog_price(model_id: str) -> str:
+def _catalog_price(provider: str, model_id: str) -> str:
+    if provider in LOCAL_PROVIDER_NAMES:
+        return ""
     from distill.llm.cost import has_known_pricing
 
     if has_known_pricing(model_id):
@@ -273,12 +276,14 @@ def _catalog_price(model_id: str) -> str:
 def _current_route_payload() -> dict[str, object]:
     config = RouterConfig()
     provider_name, model_id = config.resolve("analysis")
+    if provider_name in LOCAL_PROVIDER_NAMES and not config.has_explicit_local_model("analysis"):
+        model_id = ""
     help_text = PROVIDER_HELP.get(provider_name, "custom or unrecognized provider")
     return {
         "provider": provider_name,
         "model": model_id,
         "provider_help": help_text,
-        "price": _catalog_price(model_id),
+        "price": _catalog_price(provider_name, model_id),
         "pricing_audit": pricing_audit_for_provider(provider_name),
         "cost_mode": config.cost_mode,
         "env_file": str(env_file_path()),
