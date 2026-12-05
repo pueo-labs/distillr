@@ -14,7 +14,11 @@ from distill.llm.cost import (
     PROVIDER_PRICING_VERIFIED_ON,
     get_pricing,
 )
-from distill.llm.model_policy import RETIRED_MODELS, is_xai_media_generation_model
+from distill.llm.model_policy import (
+    RETIRED_MODELS,
+    is_xai_media_generation_model,
+    scheduled_model_refusal,
+)
 
 _CLOUD_MODEL_PREFIXES: tuple[tuple[str, str], ...] = (
     ("grok-", "xai"),
@@ -180,7 +184,7 @@ def known_models_for_provider(provider: str) -> list[str]:
         return models
 
     if name == "gemini":
-        return ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-argon"]
+        return ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-carbon"]
 
     prefixes = _PROVIDER_MODEL_PREFIXES.get(name)
     if not prefixes:
@@ -254,6 +258,9 @@ def validate_provider_route(provider: str, model: str) -> tuple[str, str]:
         from distill.llm.openrouter_policy import validate_openrouter_model_id
 
         return name, validate_openrouter_model_id(model_id)
+
+    if name == "gemini" and (refusal := scheduled_model_refusal(model_id)):
+        raise ValueError(refusal)
 
     expected = _cloud_provider_for_model(model_id)
     if expected == "openai":

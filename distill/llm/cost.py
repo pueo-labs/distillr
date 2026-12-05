@@ -68,6 +68,7 @@ PRICING_SOURCE_URLS: dict[str, str] = {
 
 PRICING: dict[str, dict[str, float]] = {
     "gemini-4-argon": _GEMINI_ARGON_STANDARD,
+    "gemini-4-carbon": {"input": 4.00, "output": 20.00},
     # Current named routes are reviewed in docs/research/api-models-2026-10-06.md.
     "grok-4.7": {
         "input": 2.00,

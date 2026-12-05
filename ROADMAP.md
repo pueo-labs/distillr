@@ -190,9 +190,21 @@ supplied/omitted chunk identities in content-addressed receipts. This supports
 inspection of the baseline's production selection counterexamples; it does
 not change model defaults, selection policy or semantic acceptance.
 
-The [next evidence waves](docs/design/research-desk-next-waves.md) map the six
-open issues to acceptance evidence and define the operator evidence needed for
-`0.20.10`.
+### Execution waves
+
+| Wave | State | Acceptance evidence |
+| --- | --- | --- |
+| Provider lifecycle, [#78](https://github.com/pueo-labs/distillr/issues/78) | In progress | Test the dated Gemini Argon cutover and preserve historical pricing. Review the remaining Gemini, Anthropic and xAI entries using dated vendor sources. Promote a default only after the evidence-quality comparison. |
+| Operator qualification, `0.20.10` | In progress | Build on the hosted install and export measurements and the Windows onboarding and preview receipt. Record recovery, accessibility, and live paper, video and site checks before publication. |
+| Evidence quality and video, [#67](https://github.com/pueo-labs/distillr/issues/67) and [#69](https://github.com/pueo-labs/distillr/issues/69) | Queued | Freeze reviewed correction, disagreement and insufficient-evidence cases. Measure visual support and product-level disclosure accuracy with exact anchors. |
+| Discussion discovery, [#71](https://github.com/pueo-labs/distillr/issues/71) | Queued | Reproduce the offline corpus probe with independently labeled stances, retained mention spans and disclosed source boundaries. |
+| MCP Tasks and Skills, [#85](https://github.com/pueo-labs/distillr/issues/85) and [#86](https://github.com/pueo-labs/distillr/issues/86) | Awaiting stable SDK support | Qualify recovery and ledger settlement for one task, then separately verify the published skill bundle and its permissions. |
+| Hardening and freeze, `0.20.11` through `1.0.0` | Queued | Follow the versioned exit gates for strict boundary types, branch coverage, security, compatibility, and release provenance. |
+
+Each wave ends with its evidence recorded and CI passing on the merged main
+commit. The [evidence plan](docs/design/research-desk-next-waves.md) defines
+the qualification details. Release when the applicable versioned exit
+evidence is complete.
 
 The same integrity slice archives prior paper captures, gates current insight
 reads on source/evidence bindings, and reuses sidecar-first verified publication

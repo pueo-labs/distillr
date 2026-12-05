@@ -79,7 +79,8 @@ def test_provider_list_gemini_json(isolated_cwd: Path) -> None:
     model_ids = [row["id"] for row in payload["data"]["models"]]
     assert model_ids[0] == "gemini-3.8-flash"
     assert "gemini-3.8-flash" in model_ids
-    assert "gemini-4-argon" in model_ids
+    assert "gemini-4-carbon" in model_ids
+    assert "gemini-4-argon" not in model_ids
     assert "gemini-3.5-flash-lite" in model_ids
     assert payload["data"]["pricing_audit"]["verified_on"] == "2026-10-17"
     assert payload["data"]["pricing_audit"]["source"].startswith("https://ai.google.dev/")
