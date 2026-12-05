@@ -73,6 +73,15 @@ model defaults still need their own evidence.
 and [Carbon pricing](https://aistudio.google.com/docs/pricing#gemini-4-carbon).
 
 
+The catalog follow-up adds Neon, Hydrogen, Fable 5.2 and Haiku 5.5.
+Verify Haiku's long-prompt rate at both sides of the 100,000-token boundary
+and exercise retired Claude IDs through configuration and routing. Measure
+candidate defaults independently on frozen evidence cases. Mythos 5.2
+requires eligible account access and is outside the general catalog update.
+[Gemini pricing](https://aistudio.google.com/docs/pricing),
+[Claude models](https://platform.claude.com/docs/en/models/overview),
+and [Claude retirements](https://platform.claude.com/docs/en/about-claude/model-deprecations).
+
 | Issue | Evidence required before closure |
 | --- | --- |
 | [#67 Video evidence](https://github.com/pueo-labs/distillr/issues/67) | Run matched labeled and unlabeled frame cases against retained time anchors. Require the review to flag an unsupported metric inference and keep script, audio, and visual coverage distinct. Follow with a separately authorized real-source journey. |

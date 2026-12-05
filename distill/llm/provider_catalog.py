@@ -15,7 +15,9 @@ from distill.llm.cost import (
     get_pricing,
 )
 from distill.llm.model_policy import (
+    ANTHROPIC_RETIRED_MODELS,
     RETIRED_MODELS,
+    anthropic_retirement_refusal,
     is_xai_media_generation_model,
     scheduled_model_refusal,
 )
@@ -98,6 +100,7 @@ _CATALOG_EXCLUDED_IDS: frozenset[str] = frozenset(
     {
         # OpenRouter spelling and historical aliases are priced, but the native
         # Messages API uses hyphenated minor versions.
+        "claude-haiku-4",
         "claude-opus-5.5",
         "claude-sonnet-5.5",
         "claude-fable-5.1",
@@ -184,7 +187,13 @@ def known_models_for_provider(provider: str) -> list[str]:
         return models
 
     if name == "gemini":
-        return ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-carbon"]
+        return [
+            "gemini-3.8-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-4-hydrogen",
+            "gemini-4-neon",
+            "gemini-4-carbon",
+        ]
 
     prefixes = _PROVIDER_MODEL_PREFIXES.get(name)
     if not prefixes:
@@ -194,7 +203,7 @@ def known_models_for_provider(provider: str) -> list[str]:
     for model_id in PRICING:
         if model_id in _CATALOG_EXCLUDED_IDS:
             continue
-        if model_id in RETIRED_MODELS:
+        if model_id in RETIRED_MODELS or model_id in ANTHROPIC_RETIRED_MODELS:
             continue
         if is_xai_media_generation_model(model_id):
             continue
@@ -260,6 +269,9 @@ def validate_provider_route(provider: str, model: str) -> tuple[str, str]:
         return name, validate_openrouter_model_id(model_id)
 
     if name == "gemini" and (refusal := scheduled_model_refusal(model_id)):
+        raise ValueError(refusal)
+
+    if name == "anthropic" and (refusal := anthropic_retirement_refusal(model_id)):
         raise ValueError(refusal)
 
     expected = _cloud_provider_for_model(model_id)

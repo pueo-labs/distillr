@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Offer Gemini 4 Carbon with its published rates. Require explicit selection
   of Carbon when Google's Argon redirect takes effect on December 15, 2026.
 
+- Update selectable Gemini and Claude models and label Distill's configured
+  defaults explicitly. Refuse known retired Claude API IDs while retaining
+  their historical prices.
+
 ## 0.20.9 (2026-12-03)
 
 ### Fixed

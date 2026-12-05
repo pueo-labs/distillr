@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pytest
 
+from distill.llm.cost import compute_cost, has_known_pricing
 from distill.llm.provider_catalog import (
     default_model_for_provider,
     infer_cloud_provider_for_model,
@@ -62,7 +63,13 @@ def test_openrouter_catalog_includes_deepseek_models() -> None:
 
 def test_gemini_catalog_includes_new_flash_models() -> None:
     models = known_models_for_provider("gemini")
-    assert models == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-carbon"]
+    assert models == [
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-4-hydrogen",
+        "gemini-4-neon",
+        "gemini-4-carbon",
+    ]
 
 
 def test_current_xai_and_anthropic_models_are_catalogued() -> None:
@@ -144,3 +151,29 @@ def test_local_and_host_routes_do_not_claim_vendor_pricing_sources() -> None:
     assert pricing_audit_for_provider("ollama") == {}
     assert pricing_audit_for_provider("lmstudio") == {}
     assert pricing_audit_for_provider("agent") == {}
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["claude-opus-4", "claude-opus-4-20250514", "claude-sonnet-4", "claude-sonnet-4-5"],
+)
+def test_retired_direct_claude_models_leave_catalog_but_keep_pricing(model: str) -> None:
+    from distill.llm.router import ConfigurationError, RouterConfig
+
+    assert model not in known_models_for_provider("anthropic")
+    assert has_known_pricing(model)
+    with pytest.raises(ValueError, match="retired on the Claude API"):
+        validate_provider_route("anthropic", model)
+    with pytest.raises(ConfigurationError, match="retired on the Claude API"):
+        RouterConfig(provider="anthropic", model=model).resolve("analysis")
+    assert RouterConfig(provider="ollama", model=model).resolve("analysis") == ("ollama", model)
+
+
+def test_current_claude_models_have_exact_standard_prices() -> None:
+    models = known_models_for_provider("anthropic")
+    assert "claude-haiku-4" not in models
+    assert "claude-haiku-5-5" in models
+    assert "claude-fable-5-2" in models
+    assert compute_cost("claude-fable-5-2", 1_000_000, 1_000_000) == 48.00
+    assert compute_cost("claude-haiku-5-5", 100_000, 1_000) == pytest.approx(0.0105)
+    assert compute_cost("claude-haiku-5-5", 100_001, 1_000) == pytest.approx(0.0525005)

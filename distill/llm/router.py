@@ -25,6 +25,7 @@ from distill.llm.images import LLMImage
 from distill.llm.model_policy import (
     RETIRED_MODELS,
     RETIREMENT_DATE,
+    anthropic_retirement_refusal,
     is_xai_media_generation_model,
     scheduled_model_refusal,
     xai_media_generation_refusal,
@@ -214,6 +215,8 @@ class RouterConfig(BaseSettings):
                 model_id = self.fast_model
 
         if provider_name == "gemini" and (refusal := scheduled_model_refusal(model_id)):
+            raise ConfigurationError(refusal)
+        if provider_name == "anthropic" and (refusal := anthropic_retirement_refusal(model_id)):
             raise ConfigurationError(refusal)
         if model_id in RETIRED_MODELS:
             replacement = RETIRED_MODELS[model_id]
