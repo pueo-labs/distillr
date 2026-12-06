@@ -1,221 +1,144 @@
-# Repository Agent Instructions
+# Distillr
 
-These instructions apply to the whole repository.
+Distillr is a Python research desk for people and agents: capture current
+sources, analyze and verify receipts, and maintain an inspectable
+plain-Markdown corpus. Native corpus files under `library/` are authoritative;
+MCP, agent packages, exports, and indexes are views. Read [README.md](README.md)
+and the active and next rows in [ROADMAP.md](ROADMAP.md) before editing.
 
-Distillr is a Python research desk: capture current sources, analyze and verify
-receipts, and maintain an inspectable plain-Markdown corpus. Native corpus
-files are authoritative; MCP, agent packages, exports, and indexes are views.
+## Layout and seams
 
-## Orient before editing
+- Entry points (`distill/cli.py`, `distill/commands/`, `distill/mcp/`) stay
+  thin; reuse `distill/pipeline/` and the `claims`, `concepts`, and `library`
+  domain owners while preserving import-linter contracts in `pyproject.toml`.
+- Application config lives in `distill/config.py`; provider routing, calls,
+  retries, pricing, and cost policy live in `distill/llm/`; run accounting
+  belongs in `distill/pipeline/costs.py` (no off-ledger calls or second
+  fallback ladder).
+- Preserve confined filesystem operations in `distill/library/`, durable
+  append rules in `distill/jsonl.py`, child-process controls in
+  `distill/process_security.py`, lazy CLI imports, and sequential artifact and
+  report publication (bounded paper-analysis workers are a deliberate exception).
+- Sources of truth: `README.md`, `ROADMAP.md`, `docs/design/`, tests, and
+  lockfiles. Source, tests, configuration, lockfiles, and release history
+  outrank prose. Distinguish planned, implemented, tested, shipped, and
+  live-validated behavior.
+- Agent scratch directory: `.agent/` (gitignored). Keep secrets out and
+  promote durable decisions into tracked files.
 
-- Read [README.md](README.md), the active and next rows in [ROADMAP.md](ROADMAP.md),
-  and the relevant [research-desk doctrine](docs/design/research-desk-doctrine.md),
-  [architecture](docs/architecture.md), tests, and recent history. The detailed
-  backlog supports the public roadmap; it does not independently set scope.
-- Source, tests, configuration, lockfiles, and release history outrank stale
-  prose. Distinguish planned, implemented, tested, shipped, and live-validated
-  behavior. A green historical CI run does not validate a new working tree.
-- Check current primary documentation before changing SDKs, providers,
-  protocols, billing assumptions, or commands. Preserve the established Python
-  architecture and locked stack unless evidence warrants a bounded change.
-- Use the existing gitignored `.agent/` for scratch work and resumable state.
-  Its optional `codegraph/` can guide impact analysis only after checking
-  freshness against the working tree; inspect source before editing. Keep
-  secrets out. Disposable cognition stays in `.agent/`; promote durable
-  decisions, specifications, and records into tracked files.
-- Combine README, roadmap, architecture docs, tests, and git history with
-  structural code intelligence so sessions build on existing knowledge rather
-  than rediscovering the repository from scratch.
-
-## Style and attribution
-
-- Do not add emojis to docs, code comments, commit messages, or PR text.
-- Do not add em dashes or en dashes to new prose.
-- Do not add machine attribution, generated-with-tool lines, assistant credit
-  lines, or tool credit trailers.
-
-## Working model
-
-- Keep `main` clean and releasable. Do not create long-lived branches unless the
-  human explicitly asks for one.
+<!-- agent-baseline v1. Shared across repositories. Edit the canonical copy, not this block. -->
+## Working agreements
 
 ### Start tidy, stop tidy
+Work here may come from several agent tools, and sessions can end partway through a task.
+- **Check first.** Before new work, run `git fetch --prune`, then check `git worktree list`, local and remote branches, and open PRs. Finish, merge or park leftover work instead of starting a parallel attempt. Squash merges hide merged work from ancestry, so check PR state, not only `git branch --merged`.
+- **Checkpoint and hand off.** Commit and push at meaningful checkpoints. Before stopping, leave a short handoff note in the PR or commit message saying what is done and what is next.
+- **Keep the tree clean.** Fixtures, scratch scripts, logs and generated output go only in the designated test or temp locations or this repository's gitignored agent scratch directory. Remove scratch artifacts before finishing.
+- **Leave no orphans.** Merge promptly, delete merged branches, and close finished PRs and issues. Remove a worktree or branch only once its work is merged or pushed, never with `--force`. Run `git worktree prune` for entries whose directories are gone.
+- **Goal state.** One `main` with CI passing. Never leave `main` red or work stranded on a side branch.
+- **Ask when unclear.** If it is unclear whether leftover work should be finished, kept or removed, stop and ask instead of guessing.
 
-Work in this repository may come from several agent tools, and sessions can end
-partway through a task.
+### Evidence over assertion
+- Done means the repository's own checks pass on the exact revision and the evidence matches the claim: a test, a smoke run, a measurement. Say which commands ran and what they showed.
+- The author of a change never certifies its own work. Tests you wrote or changed are judged by CI or an independent reviewer, not by your summary.
+- Never weaken, skip or delete a check, test or lint rule to get green. Fix the root cause, or stop and report.
 
-- Check first. Before starting new work, run `git fetch --prune` and check
-  `git worktree list`, local and remote branches, and open PRs. Finish, merge,
-  or park leftover work instead of starting a parallel attempt. Squash merges
-  hide merged work from ancestry, so check PR state, not only
-  `git branch --merged`.
-- Checkpoint and hand off. Commit and push at meaningful checkpoints. Before
-  stopping, leave a short handoff note (in the PR or commit message) saying
-  what is done and what is next.
-- Keep the tree clean. Test fixtures, scratch scripts, logs, and generated
-  output go only in the designated test or temp locations or the gitignored
-  `.agent/` directory. Never leave throwaway test files elsewhere in the tree,
-  and remove scratch artifacts before finishing.
-- Keep branches short-lived. Merge promptly and delete branches after merge.
-  Keep GitHub current: push finished work, update or close PRs, and close
-  finished issues.
-- Goal state. One `main` with CI passing. Never leave `main` red or work
-  stranded on side branches.
-- Remove only with evidence. Remove a worktree or branch only once its work is
-  merged, contained in `main`, or pushed to the remote. Never use `--force` to
-  remove one; report anything uncertain instead of deleting it. Run
-  `git worktree prune` for entries whose directories are gone.
-- Ask when unclear. If it is unclear whether leftover work should be finished,
-  kept, or removed, or what the intended state is, stop and ask instead of
-  guessing.
+### Stay current
+- Use the latest stable release of dependencies, toolchains, actions and base images. Pins and lockfiles exist for reproducibility and are bumped by automation; they are never a reason to stay on an old version.
+- Never downgrade or pin back to make CI pass. A hold needs a reason, a linked upstream issue and an expiry date, and is tracked as debt.
+- Fix security advisories by updating.
 
-- Follow the core operating loop: orient in the working tree and tests, research
-  current external reality, bound the task, implement through canonical seams,
-  verify mechanically, inspect failures honestly, fix root causes, adversarially
-  self-review, prove behavior with evidence, and update durable project state.
-- Bound the change by its outcome and acceptance evidence. Do not make
-  verification pass by weakening the mechanism that found a problem: avoid broad
-  `# type: ignore` directives, vague escape-hatch types (`Any`), unsafe casts,
-  disabled linter rules, swallowed exceptions, weakened `@deal` contracts, or
-  lowered coverage thresholds. Fix the underlying code or types instead.
-- If you change code or docs, run the relevant quality gate before handing off.
-  Check `uv lock --check`, sync with `uv sync --frozen`, then run:
+### Privacy, spend and CI
+- Privacy first: no telemetry, analytics or phone-home code. Network calls only for the product's stated purpose.
+- No paid service calls, cloud resources or new spend without the owner's explicit approval. Add a dependency only with a stated need.
+- Private repositories run CI only on the self-hosted runners, with no hosted fallback. Public repositories never use self-hosted runners.
+- Never cancel CI runs, and never set `cancel-in-progress: true`.
 
-  ```text
-  uv run --frozen ruff check .
-  uv run --frozen ruff format --check .
-  uv run --frozen pyright --warnings distill/
-  uv run --frozen lint-imports
-  uv run --frozen pytest -q --cov=distill --cov-fail-under=95
-  ```
+### Writing and attribution
+- No AI or tool attribution anywhere: no `Co-authored-by` trailer naming a tool, model or bot, no "Generated with" lines, and no tool names as credit in commits, PRs, issues, release notes, comments or docs.
+- No em dashes, en dashes or emoji in anything written to the repository or forge.
+- Instruction files name no individuals. Say "the owner" or "the maintainer".
+<!-- end agent-baseline v1 -->
 
-  The 1.0 floor is 95% branch-only coverage. The command above currently
-  enforces 95% combined statement/branch coverage with branch measurement
-  enabled; report the separate branch-only result honestly and close that
-  remaining target without lowering either bar. Preserve package/module
-  strictness ratchets; Pyright warnings also fail the gate. The remaining
-  security, contract, distribution, build, and platform checks are in
-  [CONTRIBUTING.md](docs/CONTRIBUTING.md#quality-gates) and
-  [CI](.github/workflows/ci.yml). Local hooks cover only a subset.
-- Default tests must not spend or depend on developer services. Preserve the
-  credential and socket guards in `tests/conftest.py`; mock local model and
-  hardware probes unless that boundary is the subject of the test. Live
-  journeys need explicit cost authority and separate receipts.
-- Treat generated corpus files as outputs. Fix the pipeline or rerun the
-  command instead of hand-editing generated `_Insights.md`, syntheses,
-  `CLAUDE.md`, or generated topic `AGENTS.md` files.
-- Regenerate agent distributions from their canonical skills and scripts;
-  use [interoperability.md](docs/interoperability.md) for the package boundary.
-  After meaningful changes, update affected docs, `Unreleased`, roadmap
-  evidence, and applicable snapshots. Record unresolved work outside chat.
-- Publishing, sending, deployment, and irreversible writes require the user's
-  applicable authority. Instruction maintenance alone does not authorize
-  commits, pushes, or releases. Markdown instructions cannot enforce a spend
-  cap or substitute for runtime authorization gates.
+## Verify
 
-## Issue closure
+Run the repository quality gates (matching `.github/workflows/ci.yml`):
+
+```text
+uv lock --check
+uv sync --frozen
+uv run --frozen ruff check .
+uv run --frozen ruff format --check .
+uv run --frozen pyright --warnings distill/
+uv run --frozen lint-imports
+uv run --frozen bandit -r distill/ -c pyproject.toml --severity-level medium
+uv run --frozen pip-audit --skip-editable
+uv run --frozen pytest -q --cov=distill --cov-report=term-missing --cov-fail-under=95
+uv run --frozen python scripts/agent_skill_distributions.py --check
+uv run --frozen python -m scripts.editorial_skill_distributions --check
+```
+
+Toolchain: Python version is pinned in `.python-version`, dependencies and
+supported ranges live in `pyproject.toml` and `uv.lock`, and the CI `uv`
+version lives in `.github/workflows/ci.yml`. Do not restate toolchain versions
+here.
+
+The 1.0 target is 95% branch-only coverage. The pytest gate enforces 95%
+combined statement and branch coverage with branch measurement enabled; report
+the separate branch-only figure honestly and preserve all Pyright strictness
+ratchets without broad `# type: ignore`, vague `Any`, unsafe casts, or weakened
+`@deal` contracts.
+
+## Repository gates
+
+- **Offline test boundaries.** Default tests must not spend or depend on
+  developer services. Preserve credential and socket guards in
+  `tests/conftest.py`; mock local model and hardware probes unless that
+  boundary is under test. Live journeys need explicit cost authority and
+  separate receipts.
+- **Generated files and distributions.** Treat generated corpus files
+  (`_Insights.md`, syntheses, corpus `CLAUDE.md` and `AGENTS.md`) as outputs;
+  fix the pipeline or rerun the command rather than hand-editing them.
+  Regenerate agent distributions from canonical skills and scripts; update
+  affected docs, `docs/CHANGELOG.md` (`Unreleased`), roadmap evidence, and
+  applicable snapshots.
+- **Responsibility to the evidence.** Keep source identity, dates, extraction,
+  and interpretation distinct. Preserve material qualifications, uncertainty,
+  meaningful disagreement, and collection boundaries. Never silently erase
+  history on correction or claim unimplemented selective revision as shipped.
+  Use the doctrine's
+  [correction and disagreement episode](docs/design/research-desk-doctrine.md#correction-and-disagreement-episode)
+  as acceptance evidence.
+- **Provider truth.** Local routes (`ollama`, `lmstudio`) still fetch current
+  public sources and analyze receipts locally. Implemented cloud routes are
+  xAI, Gemini, and opt-in metered Anthropic and OpenRouter; OpenAI is reserved.
+  Never claim a route is no-metered without proof (loopback alone is not
+  proof); in `no-metered` mode fail closed on ambiguous billing. Plan-quota
+  CLIs stay external candidates until billing proof, ledger, and eval gates
+  exist; treat Copilot CLI as credit-metered unless proven otherwise.
+- **Agentic balance.** Use deterministic rules only for structure and ground
+  truth (schemas, URL/path safety, exact receipts, cost refusal, action ids,
+  approval classes, verifier stop conditions). Use model judgment for semantic
+  questions; for irreversible actions let models return per-criterion verdicts
+  and let Python aggregate, record, and gate them.
+- **Authority.** Publishing, sending, deployment, and irreversible writes
+  require the owner's authority. Markdown instructions never enforce spend caps
+  or substitute for runtime gates.
+
+### Issue closure
 
 Before closing an issue by hand, or merging a change whose closing keywords
-will close it, comment on that issue. State what changed, the code, commit, or
-pull request that did it, the checks that actually ran and their results, and
-the user-visible outcome against the issue's acceptance criteria. Link a longer
-receipt instead of pasting logs. Name skipped checks and material limits. A
-merge does not by itself prove release, deployment, or live acceptance.
+will close it, comment on that issue with: what changed, the commit or PR, the
+checks that actually ran and their results, any skipped checks or material
+limits, and the user-visible outcome against acceptance criteria. Leave the
+issue open if acceptance criteria remain unmet. Keep combined coverage distinct
+from branch-only coverage, offline checks distinct from research-quality eval,
+and shipped behavior distinct from live validation.
 
-If acceptance criteria remain unmet, leave the issue open, or record the agreed
-scope change and link the durable follow-up. Duplicate and not-planned closures
-need a short reason and the canonical issue or decision.
+## Deeper docs
 
-Keep the roadmap sequence. Keep combined coverage distinct from the branch-only
-target, offline checks distinct from research-quality evaluation, and shipped
-behavior distinct from live validation.
-
-## Responsibility to the evidence
-
-- Treat the collection as knowledge held with responsibilities. Optimize for
-  dependable understanding of the reader's question, preserving context and
-  representing sources fairly.
-- Require source-faithful summaries and explicit uncertainty. Keep source
-  identity, publication or revision date, capture date, extraction, and authored
-  interpretation distinguishable. A synthesis is an interpretation; do not
-  present its wording as the source speaking directly.
-- Preserve qualifications that materially affect meaning, including population,
-  conditions, method, time, and uncertainty. Do not turn a scoped or tentative
-  finding into a universal or certain claim during extraction or compression.
-- Preserve meaningful disagreement. Explain each side's evidence and scope;
-  leave unresolved conflicts visible instead of manufacturing consensus.
-- Make refresh selective and useful: name what changed, which prior conclusions
-  depend on it, and how it affects the reader's question. For corrections or
-  withdrawals, retain appropriate earlier provenance, flag affected synthesis,
-  and revise only affected conclusions. Do not silently erase history or
-  present obsolete conclusions as current. If the pipeline cannot yet do this,
-  record the limitation and required work rather than claiming it is handled.
-- Disclose collection boundaries: known omissions and selection reasons,
-  inaccessible material, language limits, and incomplete discovery. Missing
-  evidence is uncertainty, not evidence of absence.
-- Reuse existing capture, verification, claim history, audit, and refresh paths
-  before adding infrastructure. Use the doctrine's
-  [correction and disagreement episode](docs/design/research-desk-doctrine.md#correction-and-disagreement-episode)
-  as acceptance evidence; keep offline structural tests distinct from semantic
-  judgments and live validation.
-
-## Canonical implementation paths
-
-- Keep CLI and MCP entry points thin. Reuse `distill/pipeline/` and the
-  `claims`, `concepts`, and `library` domain owners; preserve the dependency
-  directions enforced by import-linter in `pyproject.toml`.
-- Use `distill/config.py` for application configuration and `distill/llm/`
-  for routing, call execution, retry, pricing, and cost policy. Run accounting
-  belongs in `distill/pipeline/costs.py`; do not create off-ledger calls or a
-  second provider fallback ladder.
-- Preserve confined filesystem operations in `distill/library/`, durable
-  append rules in `distill/jsonl.py`, and child-process controls in
-  `distill/process_security.py`. Validate untrusted input at boundaries and
-  retain atomic publication, exact identity, and complete-history semantics.
-  Follow [SECURITY.md](docs/SECURITY.md) for fetching and credential boundaries.
-- Inspect existing callers before adding shared infrastructure. Preserve lazy
-  CLI imports and source-specific capture. Report sections and artifact
-  publication remain sequential; bounded paper-analysis workers are a
-  deliberate exception, not a general concurrency policy.
-- Keep dependencies minimal and intentional. Check whether the standard
-  library, locked dependencies, or a few clear lines of local code solve the
-  need before proposing new packages. Avoid duplicate HTTP, parsing, or CLI
-  stacks.
-- When an error class recurs, fix the system (types, contracts, schemas,
-  static analysis, tests, or docs) so the entire failure class becomes harder
-  to repeat.
-
-## Provider truth
-
-- Local mode still uses current sources. `DISTILL_PROVIDER=ollama` or
-  `DISTILL_PROVIDER=lmstudio` changes the model that analyzes fetched receipts;
-  it does not turn Distill into an offline answer from model memory. Discovery
-  and ingest still fetch current public sources such as arXiv, YouTube, feeds,
-  sites, repos, and local files.
-- Implemented analysis routes today are xAI and Gemini cloud routes, explicit
-  opt-in Anthropic and OpenRouter API routes, and local Ollama or LM Studio
-  routes. Anthropic and OpenRouter are metered and are not calibrated defaults;
-  OpenAI remains a reserved route. Plan-quota CLIs are candidate external
-  workers, not live Distill providers until an adapter doctor, support
-  statement, usage ledger, scratch manifest, and eval gate exist.
-- GitHub Copilot CLI is a possible future external worker, but treat it as
-  credit-metered unless a support statement proves no incremental cost. Do not
-  put it in the no-metered default route ladder.
-- Never claim a route is no-metered unless Distill can prove it. Proven
-  on-device inference is no-metered; a loopback endpoint alone is insufficient
-  because a local daemon can forward cloud models. Subscription or plan-quota
-  CLI usage is no-metered only after adapter preflight proves included-plan
-  auth rather than API billing.
-- Metered APIs are allowed only when the user, config, or cost mode permits
-  them. In no-metered mode, fail closed on ambiguous billing.
-
-## Agentic balance
-
-- Use deterministic rules only for structure or ground truth: schema parsing,
-  URL and path safety, exact receipt checks, cost refusal, action ids, approval
-  classes, and verifier stop conditions.
-- Use model judgment for semantic questions: source fit, novelty, quality,
-  faithfulness, rumor likelihood, synthesis planning, and contradiction
-  interpretation.
-- For irreversible actions, let models produce per-criterion verdicts and let
-  Python aggregate, record, and gate the decision.
+- [README.md](README.md) and [ROADMAP.md](ROADMAP.md)
+- [Research-desk doctrine](docs/design/research-desk-doctrine.md) and
+  [architecture](docs/architecture.md)
+- [Contributing and quality gates](docs/CONTRIBUTING.md#quality-gates)
+- [Security](docs/SECURITY.md) and [interoperability](docs/interoperability.md)
