@@ -230,7 +230,8 @@ def provider_set_cmd(
     os.environ["DISTILL_MODEL"] = chosen_model
 
     price = _catalog_price(chosen_provider, chosen_model)
-    payload = {
+    unknown_warning = _unknown_cloud_model_warning(chosen_provider, chosen_model)
+    payload: dict[str, object] = {
         "provider": chosen_provider,
         "model": chosen_model,
         "price": price,
@@ -238,6 +239,9 @@ def provider_set_cmd(
         "env_file": str(env_path),
         "provider_help": PROVIDER_HELP[chosen_provider],
     }
+    if unknown_warning:
+        payload["catalog_known"] = False
+        payload["warning"] = unknown_warning
 
     if json_mode_active():
         emit_json(payload)
@@ -248,6 +252,8 @@ def provider_set_cmd(
         f"DISTILL_MODEL={escape(chosen_model)}"
     )
     console.print(f"  [dim]Wrote[/dim] {escape(str(env_path))}")
+    if unknown_warning:
+        console.print(f"  [yellow]Warning[/yellow] {escape(unknown_warning)}")
     if price:
         console.print(f"  [dim]Pricing[/dim] {escape(price)}")
         audit = pricing_audit_for_provider(chosen_provider)
@@ -271,6 +277,22 @@ def _catalog_price(provider: str, model_id: str) -> str:
     if has_known_pricing(model_id):
         return price_summary(model_id)
     return ""
+
+
+def _unknown_cloud_model_warning(provider: str, model_id: str) -> str:
+    if provider not in {"xai", "gemini", "anthropic"}:
+        return ""
+    if model_id.strip().lower() in {item.lower() for item in known_models_for_provider(provider)}:
+        return ""
+    from distill.llm.cost import has_known_pricing
+
+    if has_known_pricing(model_id):
+        return ""
+    return (
+        f"Model '{model_id}' is not in Distill's known catalog for '{provider}'. "
+        f"Check for typos or run 'distill provider list {provider}'; "
+        "unrecognized ids fail at call time and fall back to default cost estimates."
+    )
 
 
 def _current_route_payload() -> dict[str, object]:

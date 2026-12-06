@@ -49,7 +49,7 @@ def test_provider_show_json(isolated_cwd: Path) -> None:
     assert payload["status"] == "ok"
     assert payload["data"]["provider"] == "xai"
     assert payload["data"]["model"] == "grok-4.6"
-    assert payload["data"]["pricing_audit"]["verified_on"] == "2026-10-06"
+    assert payload["data"]["pricing_audit"]["verified_on"] == "2026-12-06"
     assert payload["data"]["pricing_audit"]["source"] == "https://docs.x.ai/developers/models"
 
 
@@ -82,7 +82,7 @@ def test_provider_list_gemini_json(isolated_cwd: Path) -> None:
     assert "gemini-4-carbon" in model_ids
     assert "gemini-4-argon" not in model_ids
     assert "gemini-3.5-flash-lite" in model_ids
-    assert payload["data"]["pricing_audit"]["verified_on"] == "2026-10-17"
+    assert payload["data"]["pricing_audit"]["verified_on"] == "2026-12-06"
     assert payload["data"]["pricing_audit"]["source"].startswith("https://ai.google.dev/")
 
 
@@ -135,6 +135,28 @@ def test_provider_set_rejects_cross_family(isolated_cwd: Path) -> None:
     result = runner.invoke(cli.app, ["provider", "set", "xai", "gemini-3.6-flash"])
     assert result.exit_code == 2
     assert "belongs to provider" in result.output
+
+
+def test_provider_set_warns_on_unknown_cloud_model_id(isolated_cwd: Path) -> None:
+    result = runner.invoke(cli.app, ["provider", "set", "anthropic", "claude-nope-9"])
+    assert result.exit_code == 0, result.output
+    assert "Warning" in result.output
+    assert "claude-nope-9" in result.output
+    assert "distill provider list anthropic" in result.output
+
+    json_result = runner.invoke(
+        cli.app, ["--json", "provider", "set", "anthropic", "claude-nope-9"]
+    )
+    assert json_result.exit_code == 0, json_result.output
+    payload = json.loads(json_result.stdout)
+    assert payload["data"]["catalog_known"] is False
+    assert "claude-nope-9" in payload["data"]["warning"]
+
+
+def test_provider_set_refuses_retired_claude_id(isolated_cwd: Path) -> None:
+    result = runner.invoke(cli.app, ["provider", "set", "anthropic", "claude-opus-4"])
+    assert result.exit_code == 2
+    assert "retired on the Claude API" in result.output
 
 
 def test_provider_set_requires_args_without_tty(isolated_cwd: Path) -> None:
