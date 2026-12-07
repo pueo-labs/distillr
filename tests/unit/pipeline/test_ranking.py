@@ -213,7 +213,8 @@ def test_rerank_videos_falls_back_when_llm_errors(tmp_path, monkeypatch):
 
     ranked = rerank_videos("Microsoft Fabric architecture", videos, config)
 
-    assert ranked[0].selected_by == "heuristic"
+    assert ranked[0].selected_by == "rerank-failed"
+    assert "boom" in ranked[0].rerank_failure_reason
 
 
 def test_rerank_videos_reraises_budget_exceeded(tmp_path, monkeypatch):
@@ -386,7 +387,8 @@ def test_rerank_videos_handles_empty_inputs_and_empty_llm_results(tmp_path, monk
     assert rerank_videos("query", [], config) == []
     ranked = rerank_videos("query", videos, config)
 
-    assert ranked[0].selected_by == "heuristic"
+    assert ranked[0].selected_by == "rerank-failed"
+    assert ranked[0].rerank_failure_reason
 
 
 def test_llm_rerank_ignores_unknown_ids_and_tracks_usage(tmp_path, monkeypatch):
@@ -583,7 +585,8 @@ def test_rerank_papers_handles_empty_llm_results_and_supplement_duplicates(
 
     monkeypatch.setattr("distill.pipeline.ranking._llm_rerank_papers", lambda *args: [])
     fallback = rerank_papers("symbolic music transformer", papers, config, top_n=2)
-    assert fallback[0].selected_by == "heuristic"
+    assert fallback[0].selected_by == "rerank-failed"
+    assert fallback[0].rerank_failure_reason
 
     monkeypatch.setattr(
         "distill.pipeline.ranking._llm_rerank_papers",
@@ -631,7 +634,8 @@ def test_rerank_papers_falls_back_when_llm_errors(tmp_path, monkeypatch):
     ranked = rerank_papers("symbolic music transformer", papers, config, top_n=1, use_llm=True)
 
     assert [item.paper.paper_id for item in ranked] == ["p1"]
-    assert ranked[0].selected_by == "heuristic"
+    assert ranked[0].selected_by == "rerank-failed"
+    assert "LLM down" in ranked[0].rerank_failure_reason
 
 
 def test_rerank_papers_reraises_budget_exceeded(tmp_path, monkeypatch):
@@ -806,3 +810,130 @@ def test_chronological_rank_records_selected_by_chronological():
     ranked = chronological_rank([_video("v", _date_ago(3))], top_n=1)
     assert ranked[0].selected_by == "chronological"
     assert "upload date" in ranked[0].rationale
+
+
+def test_rerank_videos_skips_one_malformed_row_and_keeps_valid_model_rows(tmp_path, monkeypatch):
+    from distill.llm.router import LLM_Response
+
+    config = DistillConfig(xai_api_key="test-key", distill_output_dir=tmp_path / "library")
+    videos = [
+        VideoInfo("v1", "One", _recent(3), 1200, "https://youtube.com/watch?v=v1", "A"),
+        VideoInfo("v2", "Two", _recent(4), 1200, "https://youtube.com/watch?v=v2", "B"),
+        VideoInfo("v3", "Three", _recent(5), 1200, "https://youtube.com/watch?v=v3", "C"),
+    ]
+    monkeypatch.setattr(
+        "distill.pipeline.ranking.llm_call",
+        lambda rc, workload_tag, prompt, **kwargs: LLM_Response(
+            text=(
+                '{"ranked_videos": ['
+                '{"video_id": "v2", "final_score": 0.91, "depth_score": 0.8, "rationale": "good"},'
+                '{"video_id": "v1", "final_score": 0.75, "depth_score": "high", "rationale": "bad"}'
+                "]}"
+            ),
+            input_tokens=10,
+            output_tokens=10,
+            model="grok-4.3",
+        ),
+    )
+
+    ranked = rerank_videos("query", videos, config, top_n=3, use_llm=True)
+
+    assert ranked[0].video.video_id == "v2"
+    assert ranked[0].selected_by == "llm"
+    assert len({item.video.video_id for item in ranked}) == 3
+
+
+def test_rerank_videos_marks_rerank_failed_when_all_rows_malformed(tmp_path, monkeypatch):
+    from distill.llm.router import LLM_Response
+
+    config = DistillConfig(xai_api_key="test-key", distill_output_dir=tmp_path / "library")
+    videos = [VideoInfo("v1", "One", _recent(3), 1200, "https://youtube.com/watch?v=v1", "A")]
+    monkeypatch.setattr(
+        "distill.pipeline.ranking.llm_call",
+        lambda rc, workload_tag, prompt, **kwargs: LLM_Response(
+            text='{"ranked_videos": [{"video_id": "v1", "depth_score": "high"}]}',
+            input_tokens=10,
+            output_tokens=10,
+            model="grok-4.3",
+        ),
+    )
+
+    ranked = rerank_videos("query", videos, config, top_n=1, use_llm=True)
+
+    assert len(ranked) == 1
+    assert ranked[0].selected_by == "rerank-failed"
+    assert ranked[0].rerank_failure_reason
+
+
+def test_rerank_videos_deduplicates_model_ids(tmp_path, monkeypatch):
+    from distill.llm.router import LLM_Response
+
+    config = DistillConfig(xai_api_key="test-key", distill_output_dir=tmp_path / "library")
+    videos = [
+        VideoInfo("v1", "One", _recent(3), 1200, "https://youtube.com/watch?v=v1", "A"),
+        VideoInfo("v2", "Two", _recent(4), 1200, "https://youtube.com/watch?v=v2", "B"),
+    ]
+    monkeypatch.setattr(
+        "distill.pipeline.ranking.llm_call",
+        lambda rc, workload_tag, prompt, **kwargs: LLM_Response(
+            text=(
+                '{"ranked_videos": ['
+                '{"video_id": "v2", "final_score": 0.9, "rationale": "first"},'
+                '{"video_id": "v2", "final_score": 0.7, "rationale": "dup"}'
+                "]}"
+            ),
+            input_tokens=10,
+            output_tokens=10,
+            model="grok-4.3",
+        ),
+    )
+
+    ranked = rerank_videos("query", videos, config, top_n=2, use_llm=True)
+
+    assert [item.video.video_id for item in ranked] == ["v2", "v1"]
+    assert ranked[0].final_score == 0.9
+    assert ranked[0].rationale == "first"
+
+
+def test_rerank_papers_skips_malformed_row_all_malformed_and_deduplicates(tmp_path, monkeypatch):
+    from distill.llm.router import LLM_Response
+    from distill.pipeline.ranking import rerank_papers
+
+    config = DistillConfig(xai_api_key="test-key", distill_output_dir=tmp_path / "library")
+    papers = [_paper("p1", "One"), _paper("p2", "Two"), _paper("p3", "Three")]
+
+    # One malformed row + duplicate valid id -> keeps first valid p2, skips malformed p1
+    monkeypatch.setattr(
+        "distill.pipeline.ranking.llm_call",
+        lambda rc, workload_tag, prompt, **kwargs: LLM_Response(
+            text=(
+                '{"ranked_papers": ['
+                '{"paper_id": "p2", "final_score": 0.88, "rationale": "first"},'
+                '{"paper_id": "p2", "final_score": 0.40, "rationale": "dup"},'
+                '{"paper_id": "p1", "final_score": 0.70, "depth_score": "invalid"}'
+                "]}"
+            ),
+            input_tokens=10,
+            output_tokens=10,
+            model="grok-4.3",
+        ),
+    )
+    ranked = rerank_papers("query", papers, config, top_n=3, use_llm=True)
+    assert ranked[0].paper.paper_id == "p2"
+    assert ranked[0].selected_by == "llm"
+    assert ranked[0].final_score == 0.88
+    assert len({item.paper.paper_id for item in ranked}) == 3
+
+    # All rows malformed -> rerank-failed
+    monkeypatch.setattr(
+        "distill.pipeline.ranking.llm_call",
+        lambda rc, workload_tag, prompt, **kwargs: LLM_Response(
+            text='{"ranked_papers": [{"paper_id": "p1", "final_score": "nan"}]}',
+            input_tokens=10,
+            output_tokens=10,
+            model="grok-4.3",
+        ),
+    )
+    failed = rerank_papers("query", papers, config, top_n=2, use_llm=True)
+    assert all(item.selected_by == "rerank-failed" for item in failed)
+    assert all(item.rerank_failure_reason for item in failed)

@@ -352,3 +352,70 @@ def test_topic_create_drives_real_discover_wiring(mock_config, monkeypatch):
     # The real discover() ran (no from_preview guard misfire) and reached ingestion
     # through the topic_create -> _invoke_command -> discover wiring.
     assert captured["topic_name"] == "wired"
+
+
+def test_discover_preview_retains_curated_fallback_seed_under_balanced_and_honest_gap_text(
+    mock_config, monkeypatch, tmp_path
+):
+    from distill.ingestors.sites.scraper import SiteSeed
+    from distill.pipeline.preview_cache import load_preview
+
+    seed_file = tmp_path / "seeds.txt"
+    seed_file.write_text("https://a.example/docs\nhttps://b.example/docs\n", encoding="utf-8")
+    seed_a = SiteSeed(url="https://a.example/docs", topic="cmp")
+    seed_b = SiteSeed(url="https://b.example/docs", topic="cmp")
+    ranked = [
+        RankedDiscoverItem(
+            kind="site",
+            identifier=seed_a.url,
+            title="A Docs",
+            subtitle="a.example",
+            date="-",
+            final_score=0.82,
+            goal_fit=0.82,
+            depth_score=0.8,
+            complementarity_score=0.7,
+            rationale="fits",
+            site_seed=seed_a,
+        ),
+        RankedDiscoverItem(
+            kind="site",
+            identifier=seed_b.url,
+            title="B Docs",
+            subtitle="b.example",
+            date="-",
+            final_score=0.4,
+            goal_fit=0.0,
+            depth_score=0.0,
+            complementarity_score=0.0,
+            rationale="Curated seed retained (omitted by rerank; user-provided).",
+            site_seed=seed_b,
+            curated_fallback=True,
+        ),
+    ]
+    monkeypatch.setattr(_discover, "_discover_generate_queries", lambda *a, **k: (["q"], []))
+    monkeypatch.setattr(_discover, "search_arxiv_multi", lambda *a, **k: [])
+    monkeypatch.setattr(_discover, "_discover_rerank", lambda *a, **k: ranked)
+
+    # Default --rigor balanced (0.5) must still keep the re-attached curated seed
+    result = runner.invoke(
+        cli.app,
+        [
+            "discover",
+            "compare a and b",
+            "--topic",
+            "cmp",
+            "--site-seeds",
+            str(seed_file),
+            "--preview",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "clearly-excellent" not in result.output.lower()
+    assert "largest score gap (0.42)" in result.output
+
+    cache_files = list(preview_cache_dir(mock_config.library_dir).glob("*.json"))
+    assert len(cache_files) == 1
+    snapshot = load_preview(preview_cache_dir(mock_config.library_dir), cache_files[0].stem)
+    assert [it.identifier for it in snapshot.items] == [seed_a.url, seed_b.url]
+    assert snapshot.items[1].curated_fallback is True

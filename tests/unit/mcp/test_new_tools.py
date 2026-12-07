@@ -1704,6 +1704,25 @@ class TestDiscoverTool:
         assert result["results"][0]["ranked_by"] == "no-model"
         assert "deterministic fallback" in result["notice"]
 
+    def test_search_videos_labels_rerank_failed(self, mock_config, monkeypatch):
+        from distill.mcp.tools import discover as discover_tool
+
+        video = _mcp_video()
+        failed_item = _ranked_mcp_video(video, selected_by="rerank-failed")
+        failed_item.rerank_failure_reason = "provider timeout"
+
+        monkeypatch.setattr(discover_tool, "_search_candidates", lambda *a, **k: [video])
+        monkeypatch.setattr(discover_tool, "_rank_candidates", lambda *a, **k: [failed_item])
+        monkeypatch.setattr(discover_tool, "cost_summary", lambda tracker: _FAKE_COST)
+
+        with patch("distill.mcp.server._config", return_value=mock_config):
+            result = json.loads(discover_tool.search_videos("agent memory", limit=2))
+
+        assert result["ranked_by"] == "rerank-failed"
+        assert result["results"][0]["ranked_by"] == "rerank-failed"
+        assert "Model rerank failed" in result["notice"]
+        assert "provider timeout" in result["notice"]
+
     def test_learn_one_channel_records_failed_rows_and_synthesis_warning(self, mock_config, caplog):
         from distill.mcp.tools.discover import _learn_one_channel
         from distill.pipeline.summary import RunSummary

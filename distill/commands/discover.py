@@ -84,9 +84,10 @@ from distill.pipeline.costs import (
 )
 from distill.pipeline.discovery import (
     RIGOR_LEVELS,
-    detect_score_cliff,
+    detect_score_gap,
     filter_ingested_candidates,
     format_video_content_stats,
+    passes_discover_rigor,
     rigor_threshold,
     summarize_video_content,
 )
@@ -843,9 +844,10 @@ def discover(  # noqa: C901 — legacy, will refactor
         )
         return None
 
-    # --rigor: drop candidates below the level's rerank-score (final_score) threshold.
+    # --rigor: drop candidates below the level's rerank-score (final_score) threshold,
+    # while preserving re-attached curated site seeds as explicit operator intent.
     threshold = rigor_threshold(rigor)
-    kept = [r for r in ranked if r.final_score >= threshold]
+    kept = [r for r in ranked if passes_discover_rigor(r, threshold)]
     if not kept:
         console.print(
             f"[yellow]No candidates clear the '{rigor}' bar (score >= {threshold:.2f}). "
@@ -872,7 +874,7 @@ def discover(  # noqa: C901 — legacy, will refactor
     _display_ranked_discover(shortlist, title=f"Goal-Ranked Corpus Plan ({len(shortlist)} items)")
 
     # Show a self-calibrating ingest estimate before committing the shortlist.
-    cliff = detect_score_cliff([r.final_score for r in shortlist])
+    cliff, gap = detect_score_gap([r.final_score for r in shortlist])
     calibration = load_cost_calibration(config.library_dir)
     estimate = estimate_discover_items(
         papers=len(ranked_papers),
@@ -881,10 +883,13 @@ def discover(  # noqa: C901 — legacy, will refactor
         calibration=calibration,
         router_config=RouterConfig(),
     )
-    console.print(
-        f"  [dim]Top {cliff} sit above the score cliff (the clearly-excellent set). "
-        f"Estimated ingest cost: {estimate.format()}.[/dim]"
-    )
+    if cliff < len(shortlist):
+        gap_note = f"Top {cliff} are above the largest score gap ({gap:.2f}). "
+    elif len(shortlist) >= 2:
+        gap_note = f"All {len(shortlist)} sit within a flat score range (max gap {gap:.2f}). "
+    else:
+        gap_note = ""
+    console.print(f"  [dim]{gap_note}Estimated ingest cost: {estimate.format()}.[/dim]")
     # Preserve the shown estimate for estimator accuracy reporting.
     summary.estimated_cost = estimate.expected
 

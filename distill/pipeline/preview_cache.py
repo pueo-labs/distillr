@@ -93,7 +93,7 @@ def compute_preview_id(
 
 
 def _item_to_dict(item: RankedDiscoverItem) -> dict[str, Any]:
-    return {
+    payload: dict[str, Any] = {
         "kind": item.kind,
         "identifier": item.identifier,
         "title": item.title,
@@ -108,12 +108,18 @@ def _item_to_dict(item: RankedDiscoverItem) -> dict[str, Any]:
         "video": asdict(item.video) if item.video is not None else None,
         "site_seed": asdict(item.site_seed) if item.site_seed is not None else None,
     }
+    if item.curated_fallback:
+        payload["curated_fallback"] = True
+    return payload
 
 
 def _item_from_dict(d: dict[str, Any]) -> RankedDiscoverItem:
     paper = _optional_object_or_none(d, "paper")
     video = _optional_object_or_none(d, "video")
     site = _optional_object_or_none(d, "site_seed")
+    curated_raw = d.get("curated_fallback", False)
+    if not isinstance(curated_raw, bool):
+        raise TypeError("curated_fallback must be a boolean")
     return RankedDiscoverItem(
         kind=_required_text(d, "kind"),
         identifier=_required_text(d, "identifier"),
@@ -128,6 +134,7 @@ def _item_from_dict(d: dict[str, Any]) -> RankedDiscoverItem:
         paper=_paper_from_payload(paper),
         video=_video_from_payload(video),
         site_seed=_site_seed_from_payload(site),
+        curated_fallback=curated_raw,
     )
 
 

@@ -56,6 +56,8 @@ __all__ = [
     "SizingOption",
     "VideoContentStats",
     "build_sizing_options",
+    "detect_score_cliff",
+    "detect_score_gap",
     "discover_fetch_videos",
     "discover_generate_queries",
     "discover_rerank",
@@ -63,6 +65,7 @@ __all__ = [
     "filter_ingested_candidates",
     "format_video_content_stats",
     "is_youtube_short",
+    "passes_discover_rigor",
     "summarize_video_content",
 ]
 
@@ -82,6 +85,7 @@ class RankedDiscoverItem:
     paper: PaperRecord | None = None
     video: VideoInfo | None = None
     site_seed: SiteSeed | None = None
+    curated_fallback: bool = False
 
 
 @dataclass(frozen=True)
@@ -469,6 +473,8 @@ def discover_rerank(  # noqa: C901 — legacy, will refactor
         return []
 
     ranked: list[RankedDiscoverItem] = []
+    seen_keys: set[tuple[str, str]] = set()
+    duplicate_rows = 0
     for entry in items:
         # The LLM can return non-dict entries (e.g. [null] or bare strings);
         # skip them rather than crashing on entry.get.
@@ -477,10 +483,15 @@ def discover_rerank(  # noqa: C901 — legacy, will refactor
             continue
         kind = _row_string(row, "kind")
         identifier = _row_string(row, "identifier")
+        item_key = (kind, identifier)
+        if item_key in seen_keys:
+            duplicate_rows += 1
+            continue
         if kind == "paper":
             paper = paper_by_id.get(identifier)
             if not paper:
                 continue
+            seen_keys.add(item_key)
             ranked.append(
                 RankedDiscoverItem(
                     kind="paper",
@@ -500,6 +511,7 @@ def discover_rerank(  # noqa: C901 — legacy, will refactor
             video = video_by_id.get(identifier)
             if not video:
                 continue
+            seen_keys.add(item_key)
             ranked.append(
                 RankedDiscoverItem(
                     kind="video",
@@ -519,6 +531,7 @@ def discover_rerank(  # noqa: C901 — legacy, will refactor
             seed = site_by_id.get(identifier)
             if not seed:
                 continue
+            seen_keys.add(item_key)
             ranked.append(
                 RankedDiscoverItem(
                     kind="site",
@@ -534,12 +547,17 @@ def discover_rerank(  # noqa: C901 — legacy, will refactor
                     site_seed=seed,
                 )
             )
+    if duplicate_rows:
+        logger.warning(
+            "Discover rerank returned %d duplicate candidate row(s); kept first occurrence",
+            duplicate_rows,
+        )
     # Curated site seeds are a user-provided signal of intent. The LLM rerank can
     # silently omit them from ranked_items -- e.g. when the goal is phrased around
     # one vendor, curated competitor seeds for a comparison get dropped entirely.
-    # Re-attach any curated seed the rerank left out with a floor score so it
-    # stays eligible for the per-source --site-limit slice instead of vanishing
-    # without trace. The caller still caps the count via --site-limit.
+    # Re-attach any curated seed the rerank left out and mark it ``curated_fallback``
+    # so it stays exempt from the model-score rigor cut while remaining subject to
+    # the per-source ``--site-limit`` cap and honestly labeled in output.
     ranked_site_urls = {r.identifier for r in ranked if r.kind == "site"}
     for seed in sites:
         if seed.url in ranked_site_urls:
@@ -557,6 +575,7 @@ def discover_rerank(  # noqa: C901 — legacy, will refactor
                 complementarity_score=0.0,
                 rationale="Curated seed retained (omitted by rerank; user-provided).",
                 site_seed=seed,
+                curated_fallback=True,
             )
         )
     return sorted(ranked, key=lambda x: x.final_score, reverse=True)
@@ -661,18 +680,27 @@ def source_rigor_threshold(source: str, rigor: str) -> float:
     return table.get(rigor, table["balanced"])
 
 
-def detect_score_cliff(scores: list[float], *, min_drop: float = 0.08) -> int:
-    """Return how many top items sit above the largest rerank-score "cliff".
+def passes_discover_rigor(item: RankedDiscoverItem, threshold: float) -> bool:
+    """Return whether a discover candidate clears the rigor filter.
 
-    Given final scores, find the biggest gap between consecutive scores (sorted
-    high to low) and return the count of items before it -- the "obviously
-    excellent" set. A drop must exceed ``min_drop`` to count as a cliff;
-    otherwise (a flat distribution) every item is returned. Pure and
-    order-independent (it sorts internally).
+    Re-attached curated site seeds reflect explicit operator intent rather than
+    model judgment, so they are exempt from the score threshold while remaining
+    capped by ``--site-limit`` and labeled as omitted by rerank.
+    """
+    return item.curated_fallback or item.final_score >= threshold
+
+
+def detect_score_gap(scores: list[float], *, min_drop: float = 0.08) -> tuple[int, float]:
+    """Return ``(count_above_gap, largest_drop)`` for consecutive sorted rerank scores.
+
+    Finds the biggest drop between consecutive scores (sorted high to low).
+    A drop must strictly exceed ``min_drop`` (within floating-point tolerance) to
+    split the list; otherwise (a flat distribution) every item is returned. Pure
+    and order-independent.
     """
     ordered = sorted(scores, reverse=True)
     if len(ordered) < 2:
-        return len(ordered)
+        return len(ordered), 0.0
     biggest_drop = 0.0
     cliff_at = len(ordered)
     for i in range(1, len(ordered)):
@@ -680,7 +708,19 @@ def detect_score_cliff(scores: list[float], *, min_drop: float = 0.08) -> int:
         if drop > biggest_drop:
             biggest_drop = drop
             cliff_at = i
-    return cliff_at if biggest_drop >= min_drop else len(ordered)
+    if biggest_drop > min_drop + 1e-9:
+        return cliff_at, biggest_drop
+    return len(ordered), biggest_drop
+
+
+def detect_score_cliff(scores: list[float], *, min_drop: float = 0.08) -> int:
+    """Return how many top items sit above the largest rerank-score gap.
+
+    A drop must strictly exceed ``min_drop`` to split the list; otherwise every
+    item is returned. Pure and order-independent (it sorts internally).
+    """
+    count, _ = detect_score_gap(scores, min_drop=min_drop)
+    return count
 
 
 @dataclass(frozen=True)
@@ -715,26 +755,32 @@ def build_sizing_options(
     calibration: CostCalibration | None = None,
     router_config: RouterConfig | None = None,
 ) -> list[SizingOption]:
-    """Derive nested "excellent / good / everything" ingest sizes from a reranked set.
+    """Derive nested ingest sizes from a reranked set.
 
-    Each option applies a quality cut (the score cliff, then the balanced and loose
-    rigor thresholds), caps by the per-source limits, and attaches a metadata-aware
-    spend estimate. Options that resolve to the same item set are de-duplicated, and
-    the result is sorted smallest-first so the menu reads as a ladder. Pure: no IO.
+    Each option applies a score cut (the largest score gap, then the balanced and
+    loose rigor thresholds), caps by the per-source limits, and attaches a
+    metadata-aware spend estimate. Re-attached curated site seeds stay eligible
+    under balanced and loose rigor cuts. Options that resolve to the same item
+    set are de-duplicated, and the result is sorted smallest-first so the menu
+    reads as a ladder. Pure: no IO.
     """
     ordered = sorted(ranked, key=lambda r: r.final_score, reverse=True)
-    cliff = detect_score_cliff([r.final_score for r in ordered])
+    cliff, gap = detect_score_gap([r.final_score for r in ordered])
+    if cliff < len(ordered):
+        gap_basis = f"top {cliff} above largest score gap ({gap:.2f})"
+    else:
+        gap_basis = f"all {cliff} (no score gap > 0.08; max {gap:.2f})"
     cuts = [
-        ("Excellent", f"top {cliff} above the score cliff", ordered[:cliff]),
+        ("Top score group", gap_basis, ordered[:cliff]),
         (
             "Including good",
             f"score >= {RIGOR_THRESHOLDS['balanced']:.2f}",
-            [r for r in ordered if r.final_score >= RIGOR_THRESHOLDS["balanced"]],
+            [r for r in ordered if passes_discover_rigor(r, RIGOR_THRESHOLDS["balanced"])],
         ),
         (
             "Everything worthwhile",
             f"score >= {RIGOR_THRESHOLDS['loose']:.2f}",
-            [r for r in ordered if r.final_score >= RIGOR_THRESHOLDS["loose"]],
+            [r for r in ordered if passes_discover_rigor(r, RIGOR_THRESHOLDS["loose"])],
         ),
     ]
     options: list[SizingOption] = []

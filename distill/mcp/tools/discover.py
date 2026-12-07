@@ -291,6 +291,13 @@ def search_videos(query: str, days: int = 60, limit: int = 5) -> str:
             "No model configured -- results are a deterministic fallback order, not model-ranked. "
             "Set a cloud key or DISTILL_PROVIDER=ollama for model reranking."
         )
+    elif ranked_by == "rerank-failed":
+        reason = ranked[0].rerank_failure_reason if ranked else ""
+        detail = f" ({reason})" if reason else ""
+        payload["notice"] = (
+            f"Model rerank failed{detail} -- results are a deterministic fallback order, "
+            "not model-ranked."
+        )
     return json.dumps(payload, indent=2)
 
 

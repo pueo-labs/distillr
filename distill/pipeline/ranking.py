@@ -3,8 +3,9 @@
 
 from __future__ import annotations
 
+import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol, cast
@@ -18,6 +19,8 @@ from distill.llm.router import RouterConfig
 from distill.pipeline.costs import BudgetExceededError, CostTracker, TokenUsage
 from distill.prompts.discover import paper_rerank_prompt, search_rerank_prompt
 
+logger = logging.getLogger(__name__)
+
 __all__ = [
     "RankedPaper",
     "RankedVideo",
@@ -29,6 +32,7 @@ __all__ = [
 
 class _SelectableRanked(Protocol):
     selected_by: str
+    rerank_failure_reason: str
 
 
 def _rerank_model_available() -> bool:
@@ -61,6 +65,21 @@ def _mark_no_model[RankedT: _SelectableRanked](ranked: list[RankedT]) -> list[Ra
     return ranked
 
 
+def _mark_rerank_failed[RankedT: _SelectableRanked](
+    ranked: list[RankedT], reason: str
+) -> list[RankedT]:
+    """Relabel a deterministic order when a model rerank fails or returns no valid rows.
+
+    Keeps ``"rerank-failed"`` distinct from ``"heuristic"`` (``--no-rerank``) and
+    ``"no-model"`` (no model configured), and records why the rerank failed.
+    """
+    cleaned = reason.strip() or "model rerank failed"
+    for item in ranked:
+        item.selected_by = "rerank-failed"
+        item.rerank_failure_reason = cleaned
+    return ranked
+
+
 @dataclass
 class RankedVideo:
     video: VideoInfo
@@ -72,6 +91,29 @@ class RankedVideo:
     credibility_score: float
     rationale: str
     selected_by: str = "heuristic"
+    rerank_failure_reason: str = ""
+
+
+def _supplement_deduped[ItemT](
+    primary: list[ItemT],
+    baseline: list[ItemT],
+    *,
+    key_fn: Callable[[ItemT], str],
+    top_n: int,
+) -> list[ItemT]:
+    """Keep unique ``primary`` items first, then fill up to ``top_n`` from ``baseline``."""
+    seen: set[str] = set()
+    merged: list[ItemT] = []
+    for source in (primary, baseline):
+        for item in source:
+            item_id = key_fn(item)
+            if item_id in seen:
+                continue
+            merged.append(item)
+            seen.add(item_id)
+            if len(merged) >= top_n:
+                return merged
+    return merged
 
 
 def rerank_videos(
@@ -104,21 +146,38 @@ def rerank_videos(
         raise
     except Exception as e:
         console.print(f"  [yellow]Rerank fallback: {e}[/yellow]")
-        return baseline[:top_n]
+        return _mark_rerank_failed(baseline[:top_n], str(e))
 
     if not llm_ranked:
-        return baseline[:top_n]
+        return _mark_rerank_failed(
+            baseline[:top_n],
+            "model rerank returned no valid candidates",
+        )
 
-    seen = {item.video.video_id for item in llm_ranked}
-    supplemented = list(llm_ranked)
-    for item in baseline:
-        if item.video.video_id in seen:
-            continue
-        supplemented.append(item)
-        seen.add(item.video.video_id)
-        if len(supplemented) >= top_n:
-            break
-    return supplemented[:top_n]
+    return _supplement_deduped(
+        llm_ranked,
+        baseline,
+        key_fn=lambda item: item.video.video_id,
+        top_n=top_n,
+    )
+
+
+def _parse_video_row(item: Mapping[str, object], video: VideoInfo) -> RankedVideo | None:
+    try:
+        return RankedVideo(
+            video=video,
+            final_score=_float_field(item, "final_score"),
+            relevance_score=_float_field(item, "relevance_score"),
+            depth_score=_float_field(item, "depth_score"),
+            practicality_score=_float_field(item, "practicality_score"),
+            freshness_score=_float_field(item, "freshness_score"),
+            credibility_score=_float_field(item, "credibility_score"),
+            rationale=_string_field(item, "rationale").strip()
+            or "Best-fit candidate for the query.",
+            selected_by="llm",
+        )
+    except TypeError:
+        return None
 
 
 def _llm_rerank(
@@ -149,25 +208,30 @@ def _llm_rerank(
 
     by_id = {video.video_id: video for video in videos}
     ranked: list[RankedVideo] = []
+    seen_ids: set[str] = set()
+    skipped_malformed = 0
+    duplicate_rows = 0
     for item in parsed:
-        video = by_id.get(_text_field(item, "video_id"))
+        video_id = _text_field(item, "video_id")
+        if video_id in seen_ids:
+            duplicate_rows += 1
+            continue
+        video = by_id.get(video_id)
         if not video:
             continue
-        ranked.append(
-            RankedVideo(
-                video=video,
-                final_score=_float_field(item, "final_score"),
-                relevance_score=_float_field(item, "relevance_score"),
-                depth_score=_float_field(item, "depth_score"),
-                practicality_score=_float_field(item, "practicality_score"),
-                freshness_score=_float_field(item, "freshness_score"),
-                credibility_score=_float_field(item, "credibility_score"),
-                rationale=_string_field(item, "rationale").strip()
-                or "Best-fit candidate for the query.",
-                selected_by="llm",
-            )
-        )
+        parsed_row = _parse_video_row(item, video)
+        if parsed_row is None:
+            skipped_malformed += 1
+            continue
+        seen_ids.add(video_id)
+        ranked.append(parsed_row)
 
+    if skipped_malformed or duplicate_rows:
+        logger.warning(
+            "Video rerank skipped %d malformed row(s) and %d duplicate id(s)",
+            skipped_malformed,
+            duplicate_rows,
+        )
     return sorted(ranked, key=lambda item: item.final_score, reverse=True)
 
 
@@ -542,6 +606,7 @@ class RankedPaper:
     credibility_score: float
     rationale: str
     selected_by: str = "heuristic"
+    rerank_failure_reason: str = ""
 
 
 def rerank_papers(
@@ -567,21 +632,37 @@ def rerank_papers(
         raise
     except Exception as e:
         console.print(f"  [yellow]Paper rerank fallback: {e}[/yellow]")
-        return baseline[:top_n]
+        return _mark_rerank_failed(baseline[:top_n], str(e))
 
     if not llm_ranked:
-        return baseline[:top_n]
+        return _mark_rerank_failed(
+            baseline[:top_n],
+            "model rerank returned no valid candidates",
+        )
 
-    seen = {item.paper.paper_id for item in llm_ranked}
-    supplemented = list(llm_ranked)
-    for item in baseline:
-        if item.paper.paper_id in seen:
-            continue
-        supplemented.append(item)
-        seen.add(item.paper.paper_id)
-        if len(supplemented) >= top_n:
-            break
-    return supplemented[:top_n]
+    return _supplement_deduped(
+        llm_ranked,
+        baseline,
+        key_fn=lambda item: item.paper.paper_id,
+        top_n=top_n,
+    )
+
+
+def _parse_paper_row(item: Mapping[str, object], paper: PaperRecord) -> RankedPaper | None:
+    try:
+        return RankedPaper(
+            paper=paper,
+            final_score=_float_field(item, "final_score"),
+            relevance_score=_float_field(item, "relevance_score"),
+            depth_score=_float_field(item, "depth_score"),
+            novelty_score=_float_field(item, "novelty_score"),
+            credibility_score=_float_field(item, "credibility_score"),
+            rationale=_string_field(item, "rationale").strip()
+            or "Best-fit candidate for the query.",
+            selected_by="llm",
+        )
+    except TypeError:
+        return None
 
 
 def _llm_rerank_papers(
@@ -611,22 +692,29 @@ def _llm_rerank_papers(
 
     by_id = {paper.paper_id: paper for paper in papers}
     ranked: list[RankedPaper] = []
+    seen_ids: set[str] = set()
+    skipped_malformed = 0
+    duplicate_rows = 0
     for item in parsed:
-        paper = by_id.get(_text_field(item, "paper_id"))
+        paper_id = _text_field(item, "paper_id")
+        if paper_id in seen_ids:
+            duplicate_rows += 1
+            continue
+        paper = by_id.get(paper_id)
         if not paper:
             continue
-        ranked.append(
-            RankedPaper(
-                paper=paper,
-                final_score=_float_field(item, "final_score"),
-                relevance_score=_float_field(item, "relevance_score"),
-                depth_score=_float_field(item, "depth_score"),
-                novelty_score=_float_field(item, "novelty_score"),
-                credibility_score=_float_field(item, "credibility_score"),
-                rationale=_string_field(item, "rationale").strip()
-                or "Best-fit candidate for the query.",
-                selected_by="llm",
-            )
+        parsed_row = _parse_paper_row(item, paper)
+        if parsed_row is None:
+            skipped_malformed += 1
+            continue
+        seen_ids.add(paper_id)
+        ranked.append(parsed_row)
+
+    if skipped_malformed or duplicate_rows:
+        logger.warning(
+            "Paper rerank skipped %d malformed row(s) and %d duplicate id(s)",
+            skipped_malformed,
+            duplicate_rows,
         )
     return sorted(ranked, key=lambda item: item.final_score, reverse=True)
 

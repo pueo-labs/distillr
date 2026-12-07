@@ -260,6 +260,65 @@ class TestPlanBuilder:
         assert mode == "positional_order"
         assert len(selected) == 1
 
+    @patch("distill.pipeline.analysis.chunk_selection.model_available", return_value=False)
+    def test_positional_selection_monotonic_for_counts_1_to_12(self, _model_available) -> None:
+        previous_count = 0
+        for total in range(1, 13):
+            chunks = [_chunk(f"chunk {i} " * 20, index=i, total=total) for i in range(total)]
+            selected, mode = select_chunks_for_category(
+                chunks,
+                "Summary",
+                100_000,
+                RouterConfig(xai_api_key="t"),
+            )
+            assert mode == "positional_order"
+            assert len(selected) == total
+            assert len(selected) >= previous_count
+            indices = [sc.chunk.index for sc in selected]
+            assert indices[0] == 0
+            assert indices[-1] == total - 1
+            previous_count = len(selected)
+
+    @patch("distill.pipeline.analysis.chunk_selection.model_available", return_value=False)
+    def test_positional_selection_fills_large_and_tight_budgets(self, _model_available) -> None:
+        from distill.pipeline.analysis.chunking import estimate_tokens
+
+        # 100 chunks (~500 tokens each) under a 200k-token budget: all 100 fit
+        chunks = [_chunk("word " * 400, index=i, total=100) for i in range(100)]
+        selected_all, mode = select_chunks_for_category(
+            chunks,
+            "Summary",
+            200_000,
+            RouterConfig(xai_api_key="t"),
+        )
+        assert mode == "positional_order"
+        assert len(selected_all) == 100
+
+        # Tight budget holding ~10 chunks: evenly spaced, includes first & last, within budget
+        per_chunk = estimate_tokens(chunks[0].text)
+        budget = per_chunk * 10
+        selected_tight, mode = select_chunks_for_category(
+            chunks,
+            "Summary",
+            budget,
+            RouterConfig(xai_api_key="t"),
+        )
+        assert mode == "positional_order"
+        assert len(selected_tight) == 10
+        indices = [sc.chunk.index for sc in selected_tight]
+        assert indices[0] == 0
+        assert indices[-1] == 99
+        assert sum(estimate_tokens(sc.chunk.text) for sc in selected_tight) <= budget
+
+    def test_positional_spread_edge_cases(self) -> None:
+        from distill.pipeline.analysis.chunk_selection import _positional_spread
+
+        chunks = [_chunk("x" * 200, index=i, total=4) for i in range(4)]
+        assert _positional_spread([], context_window=100) == []
+        assert _positional_spread(chunks, context_window=0) == []
+        assert _positional_spread(chunks, context_window=None) == chunks
+        assert _positional_spread(chunks, context_window=1) == []
+
 
 class TestBatchModelSelection:
     @patch("distill.pipeline.analysis.chunk_selection.model_available", return_value=True)
