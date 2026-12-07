@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -1259,3 +1261,353 @@ class TestOkfExportStaleness:
             os.utime(path, (now, now))
 
         assert detect_okf_export_staleness(library, "ai") is None
+
+
+class TestOkfBranchBoundaries:
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"max_entries": 0},
+            {"max_files": -1},
+            {"max_file_bytes": True},
+            {"max_tree_depth": 0},
+        ],
+    )
+    def test_validation_limits_reject_non_positive_integer_limits(
+        self, kwargs: dict[str, object]
+    ) -> None:
+        with pytest.raises(ValueError, match="positive integers"):
+            OkfValidationLimits(**kwargs)  # type: ignore[arg-type] - runtime validation test
+
+    def test_validate_rejects_symlink_or_junction_root(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        bundle = tmp_path / "bundle"
+        bundle.mkdir()
+        real_lstat = Path.lstat
+
+        def symlink_root_lstat(path: Path) -> object:
+            if path == bundle:
+                return SimpleNamespace(st_mode=stat.S_IFLNK)
+            return real_lstat(path)
+
+        monkeypatch.setattr(Path, "lstat", symlink_root_lstat)
+
+        result = validate_okf_bundle(bundle)
+
+        assert not result.ok
+        assert result.files_checked == 0
+        assert any("symbolic link" in issue.message for issue in result.errors)
+
+    def test_validate_enforces_issue_limit_without_links(self, tmp_path: Path) -> None:
+        bundle = tmp_path / "bundle"
+        _write(bundle / "a.md", "# Missing frontmatter a\n")
+        _write(bundle / "b.md", "# Missing frontmatter b\n")
+
+        # Missing index.md + log.md gives 2 warnings before the first file adds 1 error.
+        result = validate_okf_bundle(bundle, limits=OkfValidationLimits(max_issues=2))
+
+        assert not result.ok
+        assert result.files_checked == 1
+        assert any("issue limit exceeded" in issue.message for issue in result.errors)
+
+    def test_bounded_walk_covers_entry_deadline_symlinks_unsafe_dir_and_special_files(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        bundle = tmp_path / "bundle"
+        bundle.mkdir()
+
+        class FakeEntry:
+            def __init__(
+                self,
+                name: str,
+                *,
+                symlink: bool = False,
+                directory: bool = False,
+                mode: int = stat.S_IFREG,
+                size: int = 10,
+                stat_error: bool = False,
+            ) -> None:
+                self.name = name
+                self._symlink = symlink
+                self._directory = directory
+                self._mode = mode
+                self._size = size
+                self._stat_error = stat_error
+
+            def is_symlink(self) -> bool:
+                return self._symlink
+
+            def is_dir(self, *, follow_symlinks: bool = True) -> bool:
+                return self._directory
+
+            def stat(self, *, follow_symlinks: bool = True) -> object:
+                if self._stat_error:
+                    raise OSError("stat failed")
+                return SimpleNamespace(st_mode=self._mode, st_size=self._size)
+
+        def fake_scandir_of(entries: list[FakeEntry]):
+            class _Ctx:
+                def __enter__(self) -> list[FakeEntry]:
+                    return entries
+
+                def __exit__(self, *_args: object) -> None:
+                    return None
+
+            return lambda _path: _Ctx()
+
+        # Deadline expires during per-entry loop
+        monkeypatch.setattr(okf_module.os, "scandir", fake_scandir_of([FakeEntry("a.md")]))
+        ticks = iter((0.0, 2.0))
+        monkeypatch.setattr(okf_module.time, "monotonic", lambda: next(ticks, 2.0))
+        _, err = okf_module._bounded_okf_markdown_files(bundle, OkfValidationLimits(), deadline=1.0)
+        assert err == "OKF validation deadline exceeded"
+
+        monkeypatch.setattr(okf_module.time, "monotonic", lambda: 0.0)
+
+        # Non-markdown symlink encountered
+        monkeypatch.setattr(
+            okf_module.os,
+            "scandir",
+            fake_scandir_of([FakeEntry("escape.txt", symlink=True)]),
+        )
+        _, err = okf_module._bounded_okf_markdown_files(
+            bundle, OkfValidationLimits(), deadline=10.0
+        )
+        assert err is not None and "Symbolic link encountered" in err
+
+        # Markdown symlink hitting max_files limit
+        monkeypatch.setattr(
+            okf_module.os,
+            "scandir",
+            fake_scandir_of(
+                [
+                    FakeEntry("a.md", symlink=True),
+                    FakeEntry("b.md", symlink=True),
+                ]
+            ),
+        )
+        _, err = okf_module._bounded_okf_markdown_files(
+            bundle, OkfValidationLimits(max_files=1), deadline=10.0
+        )
+        assert err is not None and "file limit exceeded" in err
+
+        # Unsafe subdirectory rejected by validate_confined_path
+        monkeypatch.setattr(
+            okf_module.os,
+            "scandir",
+            fake_scandir_of([FakeEntry("sub", directory=True)]),
+        )
+        monkeypatch.setattr(okf_module, "validate_confined_path", lambda *_a, **_k: None)
+        _, err = okf_module._bounded_okf_markdown_files(
+            bundle, OkfValidationLimits(), deadline=10.0
+        )
+        assert err is not None and "Unsafe bundle directory" in err
+
+        # OSError from entry.stat
+        monkeypatch.setattr(
+            okf_module.os,
+            "scandir",
+            fake_scandir_of([FakeEntry("broken.md", stat_error=True)]),
+        )
+        _, err = okf_module._bounded_okf_markdown_files(
+            bundle, OkfValidationLimits(), deadline=10.0
+        )
+        assert err is not None and "Cannot inspect bundle entry" in err
+
+        # Non-regular markdown path (e.g. FIFO mode)
+        monkeypatch.setattr(
+            okf_module.os,
+            "scandir",
+            fake_scandir_of([FakeEntry("pipe.md", mode=stat.S_IFIFO)]),
+        )
+        _, err = okf_module._bounded_okf_markdown_files(
+            bundle, OkfValidationLimits(), deadline=10.0
+        )
+        assert err is not None and "not a regular file" in err
+
+    def test_export_reports_staged_validation_failure_and_handles_missing_staging_on_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        config = DistillConfig(distill_output_dir=tmp_path / "library")
+        _write(config.topic_dir("ai") / "a.md", "# A\n")
+
+        failed_validation = okf_module.OkfValidationResult(
+            root=tmp_path,
+            files_checked=1,
+            errors=(okf_v02_module.OkfIssue("error", "a.md", "broken bundle"),),
+            warnings=(),
+        )
+        monkeypatch.setattr(okf_module, "validate_okf_bundle", lambda *_a, **_k: failed_validation)
+        with pytest.raises(
+            ValueError, match="Generated OKF bundle failed validation: broken bundle"
+        ):
+            export_okf_bundle(config, "ai")
+        assert not list((tmp_path / "output").glob(".okf-ai.staging-*"))
+
+        monkeypatch.undo()
+
+        def vanish_then_fail(_cfg: DistillConfig, staging: Path, _out: Path) -> None:
+            for item in sorted(staging.rglob("*"), reverse=True):
+                if item.is_file():
+                    item.unlink()
+                else:
+                    item.rmdir()
+            staging.rmdir()
+            raise OSError("post-move failure")
+
+        monkeypatch.setattr(okf_module, "_publish_staged_output", vanish_then_fail)
+        with pytest.raises(OSError, match="post-move failure"):
+            export_okf_bundle(config, "ai")
+
+    def test_resolve_markdown_link_rejects_drive_prefix_and_outside_source(
+        self, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "bundle"
+        root.mkdir()
+        inside = root / "concept.md"
+        outside = tmp_path / "outside" / "concept.md"
+
+        assert okf_module._resolve_markdown_link(root, inside, "C:/outside.md") == "escape"
+        assert okf_module._resolve_markdown_link(root, outside, "sibling.md") == "escape"
+
+    def test_log_history_skips_unrelated_topics_and_malformed_entries(self, tmp_path: Path) -> None:
+        config = DistillConfig(distill_output_dir=tmp_path / "library")
+        _write(config.topic_dir("ai") / "ai_Topic_Synthesis.md", "# AI\n")
+
+        other_profile = config.library_dir / ".distill" / "profiles" / "other-profile"
+        _write(
+            other_profile / "run_state.json",
+            json.dumps({"profile": "other-profile", "topic": "security", "attempts": []}),
+        )
+        matching_profile = config.library_dir / ".distill" / "profiles" / "ai-profile"
+        _write(
+            matching_profile / "run_state.json",
+            json.dumps(
+                {
+                    "profile": "ai-profile",
+                    "topic": "ai",
+                    "attempts": [
+                        "not-a-dict",
+                        {"attempted_at": "   ", "status": "skipped", "title": "Blank time"},
+                        {
+                            "attempted_at": "2026-06-18T12:00:00Z",
+                            "status": "succeeded",
+                            "key": "item:1",
+                        },
+                    ],
+                }
+            ),
+        )
+        _write(
+            config.library_dir / ".distill" / "cost_log.jsonl",
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "timestamp": "2026-06-18T11:00:00Z",
+                            "command": "ingest security",
+                            "topic": "security",
+                        }
+                    ),
+                    json.dumps({"command": "ingest ai", "topic": "ai"}),
+                    json.dumps(
+                        {
+                            "started_at": "2026-06-18T13:00:00Z",
+                            "command": "ingest ai",
+                            "topic": "ai",
+                        }
+                    ),
+                ]
+            ),
+        )
+
+        result = export_okf_bundle(config, "ai")
+        log_text = (result.output_dir / "log.md").read_text(encoding="utf-8")
+        assert "Profile `ai-profile`: succeeded `item:1`" in log_text
+        assert "Blank time" not in log_text
+        assert "Cost log: ingest ai" in log_text
+        assert "ingest security" not in log_text
+
+    def test_replace_and_publish_output_handle_backup_and_unsafe_paths(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        config = DistillConfig(distill_output_dir=tmp_path / "library")
+        output = okf_bundle_output_dir(config.library_dir, "ai")
+        output.parent.mkdir(parents=True, exist_ok=True)
+
+        # _replace_output_dir rejects a regular file at output_root
+        output.write_text("not a dir", encoding="utf-8")
+        with pytest.raises(ValueError, match="Refusing unsafe output directory"):
+            _replace_output_dir(config, output)
+        output.unlink()
+
+        # _publish_staged_output rejects a regular file at backup_root
+        staging = output.with_name(".okf-ai.staging-1")
+        backup = output.with_name(".okf-ai.previous")
+        _write(staging / "a.txt", "a")
+        backup.write_text("bad backup", encoding="utf-8")
+        with pytest.raises(ValueError, match="Refusing unsafe backup directory"):
+            _publish_staged_output(config, staging, output)
+        backup.unlink()
+
+        # _publish_staged_output cleans stale backup when output_root also exists
+        _write(backup / "stale.txt", "stale")
+        _write(output / "old.txt", "old")
+        _publish_staged_output(config, staging, output)
+        assert (output / "a.txt").read_text(encoding="utf-8") == "a"
+        assert not backup.exists()
+
+        # _publish_staged_output recovers backup when output_root is missing
+        staging2 = output.with_name(".okf-ai.staging-2")
+        _write(staging2 / "b.txt", "b")
+        output.rename(backup)
+        _publish_staged_output(config, staging2, output)
+        assert (output / "b.txt").read_text(encoding="utf-8") == "b"
+        assert not backup.exists()
+
+        # _publish_staged_output rejects a regular file at output_root
+        staging3 = output.with_name(".okf-ai.staging-3")
+        _write(staging3 / "c.txt", "c")
+        for child in output.iterdir():
+            child.unlink()
+        output.rmdir()
+        output.write_text("file not dir", encoding="utf-8")
+        with pytest.raises(ValueError, match="Refusing unsafe output directory"):
+            _publish_staged_output(config, staging3, output)
+        output.unlink()
+
+        # _publish_staged_output propagates rename error cleanly when no prior backup exists
+        original_rename = Path.rename
+
+        def fail_staging_rename(path: Path, target: Path) -> Path:
+            if path == staging3:
+                raise OSError("rename failed")
+            return original_rename(path, target)
+
+        monkeypatch.setattr(Path, "rename", fail_staging_rename)
+        with pytest.raises(OSError, match="rename failed"):
+            _publish_staged_output(config, staging3, output)
+        assert not output.exists()
+        assert not backup.exists()
+
+    def test_tags_for_skips_empty_bracketed_entries(self) -> None:
+        tags = _tags_for("ai", {"tags": '["alpha", "", , "beta"]'}, "Concept")
+        assert tags == ["distill", "concept", "topic:ai", "alpha", "beta"]
+
+    def test_newest_markdown_mtime_ignores_md_directory_and_tracks_maximum(
+        self, tmp_path: Path
+    ) -> None:
+        topic_dir = tmp_path / "topic"
+        (topic_dir / "not_a_file.md").mkdir(parents=True)
+        newer = topic_dir / "a_newer.md"
+        older = topic_dir / "z_older.md"
+        _write(newer, "# newer\n")
+        _write(older, "# older\n")
+        base_time = time.time() - 50
+        os.utime(newer, (base_time + 20, base_time + 20))
+        os.utime(older, (base_time, base_time))
+
+        latest = okf_module._newest_markdown_mtime(topic_dir)
+        assert latest is not None
+        assert abs(latest - (base_time + 20)) < 1.0

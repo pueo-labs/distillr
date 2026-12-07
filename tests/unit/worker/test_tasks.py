@@ -842,3 +842,192 @@ def test_result_at_exactly_the_task_limit_is_refused_not_wedged() -> None:
     )
     assert len(published) == limit
     assert published.endswith(b"\n")
+
+
+def test_pending_and_work_root_safety_guards(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ops_dir = tmp_path / "file-pending" / ".distill"
+    (ops_dir / "tasks").mkdir(parents=True)
+    (ops_dir / "tasks" / "pending").write_text("not a directory", encoding="utf-8")
+    queue = _queue(ops_dir)
+    assert queue._pending_root(create=False) is None
+
+    create_ops = tmp_path / "create-pending" / ".distill"
+    create_queue = _queue(create_ops)
+    bound = create_queue._pending_root(create=True)
+    assert bound is not None
+    assert bound.path.is_dir()
+
+    monkeypatch.setattr(worker_tasks, "validated_task_root", lambda _path: None)
+    with pytest.raises(WorkerTaskInvalid, match="pending task directory is not safe"):
+        create_queue._pending_root(create=True)
+    with pytest.raises(WorkerTaskInvalid, match="worker scratch directory is not safe"):
+        create_queue._work_root()
+
+
+def test_task_enumeration_and_load_reject_os_and_root_swap_errors(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ops_dir = tmp_path / ".distill"
+    _task_id, task_path, _provider = _seed_task(ops_dir)
+    queue = _queue(ops_dir)
+    root = queue._required_pending_root()
+
+    monkeypatch.setattr(
+        worker_tasks.os,
+        "scandir",
+        lambda _path: (_ for _ in ()).throw(OSError("scan failed")),
+    )
+    with pytest.raises(WorkerTaskInvalid, match="could not be enumerated"):
+        queue._task_paths(root)
+
+    monkeypatch.undo()
+    monkeypatch.setattr(worker_tasks, "task_root_is_unchanged", lambda *_args: False)
+    with pytest.raises(WorkerTaskInvalid, match="changed during enumeration"):
+        queue._task_paths(root)
+
+    monkeypatch.undo()
+    monkeypatch.setattr(worker_tasks, "read_task_text", lambda *_args, **_kwargs: None)
+    with pytest.raises(WorkerTaskInvalid, match="unsafe or unreadable task file"):
+        queue._load_task(task_path, root)
+
+
+def test_find_task_skips_non_matching_valid_tasks(tmp_path: Path) -> None:
+    ops_dir = tmp_path / ".distill"
+    first_id, _first_path, _provider = _seed_task(ops_dir, prompt="First prompt.")
+    second_id, _second_path, _provider = _seed_task(ops_dir, prompt="Second prompt.")
+    assert first_id != second_id
+
+    second_token = "second-task-claim-token-value-123456"
+    queue = _queue(ops_dir, tokens=[TOKEN, second_token])
+    first_claim = queue.claim(host="codex")
+    second_claim = queue.claim(host="codex")
+    assert first_claim is not None and second_claim is not None
+
+    target = second_claim if second_claim["task_id"] == second_id else first_claim
+    Path(target["result_path"]).write_text("Second answer.", encoding="utf-8")
+    submitted = queue.submit(target["task_id"], claim_token=target["claim_token"])
+    assert submitted["submitted"] is True
+    assert submitted["task_id"] == target["task_id"]
+
+
+def test_claim_rollback_removes_claim_when_workspace_creation_fails_before_staging(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ops_dir = tmp_path / ".distill"
+    _task_id, task_path, _provider = _seed_task(ops_dir)
+    queue = _queue(ops_dir)
+    monkeypatch.setattr(
+        worker_tasks,
+        "create_task_directory",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("mkdir failed")),
+    )
+
+    with pytest.raises(OSError, match="mkdir failed"):
+        queue.claim(host="codex")
+
+    assert not task_path.with_suffix(".claim").exists()
+
+
+def test_sidecar_and_result_lstat_and_read_errors_fail_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ops_dir = tmp_path / ".distill"
+    task_id, task_path, _provider = _seed_task(ops_dir)
+    queue = _queue(ops_dir)
+    claim = queue.claim(host="codex")
+    assert claim is not None
+    root = queue._required_pending_root()
+    task = queue._find_task(task_id, root)
+    claim_path = task_path.with_suffix(".claim")
+
+    real_lstat = Path.lstat
+
+    def fail_lstat(candidate: Path):
+        if candidate in {claim_path, task.result_path}:
+            raise PermissionError("blocked lstat")
+        return real_lstat(candidate)
+
+    monkeypatch.setattr(Path, "lstat", fail_lstat)
+    with pytest.raises(WorkerTaskInvalid, match="cannot be inspected"):
+        queue._read_optional_sidecar(claim_path, root, label="claim")
+    with pytest.raises(WorkerTaskInvalid, match="result cannot be inspected"):
+        queue._read_result(task, root)
+
+    monkeypatch.undo()
+    monkeypatch.setattr(worker_tasks, "read_task_text", lambda *_args, **_kwargs: None)
+    with pytest.raises(WorkerTaskInvalid, match="is unsafe or unreadable"):
+        queue._read_optional_sidecar(claim_path, root, label="claim")
+
+
+def test_workspace_validation_and_publication_authorization_detect_mutations(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ops_dir = tmp_path / ".distill"
+    task_id, task_path, _provider = _seed_task(ops_dir)
+    queue = _queue(ops_dir)
+    claim_info = queue.claim(host="codex")
+    assert claim_info is not None
+    Path(claim_info["result_path"]).write_text("Answer.", encoding="utf-8")
+
+    root = queue._required_pending_root()
+    task = queue._find_task(task_id, root)
+    claim = queue._load_claim(task, root)
+    assert claim is not None
+
+    monkeypatch.setattr(worker_tasks, "task_root_is_unchanged", lambda *_args: False)
+    with pytest.raises(WorkerTaskInvalid, match="scratch root changed during validation"):
+        queue._workspace(claim)
+
+    monkeypatch.undo()
+    workspace, workspace_root = queue._workspace(claim)
+    monkeypatch.setattr(worker_tasks, "task_root_is_unchanged", lambda *_args: False)
+    with pytest.raises(WorkerTaskInvalid, match="workspace changed during validation"):
+        queue._validated_workspace(task, claim, workspace, workspace_root)
+
+    with pytest.raises(WorkerTaskInvalid, match="workspace changed before publication"):
+        queue._assert_publication_authorized(task, root, claim, workspace, workspace_root)
+
+    monkeypatch.undo()
+    claim_path = task_path.with_suffix(".claim")
+    claim_path.write_text(claim_path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    with pytest.raises(WorkerTaskConflict, match="claim changed before terminal publication"):
+        queue._assert_publication_authorized(task, root, claim, workspace, workspace_root)
+
+
+def test_publish_receipt_and_result_handle_file_exists_races(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ops_dir = tmp_path / ".distill"
+    task_id, task_path, _provider = _seed_task(ops_dir)
+    queue = _queue(ops_dir)
+    root = queue._required_pending_root()
+    task = queue._find_task(task_id, root)
+
+    receipt_path = task_path.with_suffix(".submission")
+    receipt_bytes = b'{"ok":true}\n'
+    receipt_path.write_bytes(receipt_bytes)
+    queue._publish_receipt(receipt_path, receipt_bytes, root, receipt_name="submission")
+
+    with pytest.raises(WorkerTaskConflict, match="different submission receipt"):
+        queue._publish_receipt(receipt_path, b'{"ok":false}\n', root, receipt_name="submission")
+
+    task.result_path.write_bytes(b"published result\n")
+    with pytest.raises(WorkerTaskConflict, match="different published result"):
+        queue._publish_result(task, root, b"conflicting result\n")
+
+    monkeypatch.setattr(
+        worker_tasks,
+        "write_task_bytes",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(FileExistsError("race")),
+    )
+    monkeypatch.setattr(queue, "_read_result", lambda *_args, **_kwargs: None)
+    with pytest.raises(WorkerTaskConflict, match="different published result"):
+        queue._publish_result(task, root, b"published result\n")
