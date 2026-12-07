@@ -7,7 +7,12 @@ import json
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from distill.library.confined import read_confined_text, validate_confined_path
-from distill.library.okf import OkfValidationLimits, export_okf_bundle, validate_okf_bundle
+from distill.library.okf import (
+    OkfValidationLimits,
+    OkfValidationResult,
+    export_okf_bundle,
+    validate_okf_bundle,
+)
 from distill.mcp.server import (
     READ_TOOL_ANNOTATIONS,
     agent_visible_path,
@@ -72,6 +77,43 @@ def _resolve_okf_bundle_path(workspace: Path, path: str) -> Path | None:
     return validated[0] if validated is not None else None
 
 
+def _agent_visible_issue_path(workspace: Path, raw_path: str) -> str:
+    windows_path = PureWindowsPath(raw_path)
+    if (
+        PurePosixPath(raw_path).is_absolute()
+        or windows_path.is_absolute()
+        or windows_path.drive
+        or windows_path.root
+    ):
+        return agent_visible_path(workspace, Path(raw_path))
+    return raw_path
+
+
+def _agent_visible_validation(
+    workspace: Path, validation: OkfValidationResult
+) -> dict[str, object]:
+    """Serialize OKF validation without leaking host-absolute workspace paths."""
+    return {
+        "root": agent_visible_path(workspace, validation.root),
+        "files_checked": validation.files_checked,
+        "ok": validation.ok,
+        "errors": [
+            {
+                **issue.to_dict(),
+                "path": _agent_visible_issue_path(workspace, issue.path),
+            }
+            for issue in validation.errors
+        ],
+        "warnings": [
+            {
+                **issue.to_dict(),
+                "path": _agent_visible_issue_path(workspace, issue.path),
+            }
+            for issue in validation.warnings
+        ],
+    }
+
+
 def _bundle_preview(output_dir: Path) -> str:
     for name in ("llms.txt", "index.md"):
         path = output_dir / name
@@ -124,7 +166,7 @@ def okf_export(topic: str) -> str:
         "topic": result.topic,
         "output_dir": output_dir,
         "files_written": result.files_written,
-        "validation": result.validation.to_dict(),
+        "validation": _agent_visible_validation(workspace, result.validation),
         "index_path": agent_visible_path(workspace, result.output_dir / "index.md"),
         "log_path": agent_visible_path(workspace, result.output_dir / "log.md"),
         "llms_txt_path": agent_visible_path(workspace, result.output_dir / "llms.txt"),
@@ -156,7 +198,7 @@ def okf_validate(path: str) -> str:
     return json.dumps(
         {
             "status": "ok" if result.ok else "invalid",
-            "validation": result.to_dict(),
+            "validation": _agent_visible_validation(workspace, result),
         },
         indent=2,
     )

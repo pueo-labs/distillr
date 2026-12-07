@@ -8,10 +8,13 @@ import hashlib
 import os
 import stat
 import tempfile
+import threading
 import time
+from collections.abc import Generator
 from pathlib import Path
 
 from distill.library.confined import read_confined_bytes, validate_confined_path
+from distill.library.locking import exclusive_path_lock
 from distill.library.paths import text_write_lock
 
 FileIdentity = tuple[int, int, int, int, int, int]
@@ -20,6 +23,36 @@ _NodeIdentity = tuple[int, int]
 
 _ATOMIC_REPLACE_TIMEOUT_SECONDS = 2.0
 _ATOMIC_REPLACE_RETRY_SECONDS = 0.05
+_CONFINED_LOCK_TIMEOUT_SECONDS = 10.0
+
+
+class _HeldConfinedLocks(threading.local):
+    def __init__(self) -> None:
+        self.held: set[Path] = set()
+
+
+_HELD_CONFINED_LOCKS = _HeldConfinedLocks()
+
+
+@contextlib.contextmanager
+def _confined_write_lock(path: Path, root: Path) -> Generator[None]:
+    """Serialize confined mutations at the pinned root before locking the target."""
+
+    lock_path = confined_state_lock_path(path, root, "confined-write")
+    held = _HELD_CONFINED_LOCKS.held
+    if lock_path in held:
+        yield
+        return
+    with exclusive_path_lock(
+        lock_path,
+        timeout_seconds=_CONFINED_LOCK_TIMEOUT_SECONDS,
+        timeout_message=f"Timed out updating confined state {path}",
+    ):
+        held.add(lock_path)
+        try:
+            yield
+        finally:
+            held.remove(lock_path)
 
 
 class ConfinedStateError(ValueError):
@@ -278,15 +311,16 @@ def atomic_write_confined_bytes(
 
     if exclusive and expected is not None:
         raise ValueError("exclusive and expected identity cannot be combined")
-    ensure_confined_parent(path, root, create=True)
-    with text_write_lock(path):
-        _atomic_write_confined_bytes_unlocked(
-            path,
-            content,
-            root,
-            exclusive=exclusive,
-            expected=expected,
-        )
+    with _confined_write_lock(path, root):
+        ensure_confined_parent(path, root, create=True)
+        with text_write_lock(path):
+            _atomic_write_confined_bytes_unlocked(
+                path,
+                content,
+                root,
+                exclusive=exclusive,
+                expected=expected,
+            )
 
 
 def _atomic_write_confined_bytes_unlocked(
@@ -377,14 +411,15 @@ def atomic_write_confined_text(
 def unlink_confined_file(path: Path, root: Path, *, expected: FileIdentity) -> None:
     """Delete only the same private file identity that the caller previously read."""
 
-    if ensure_confined_parent(path, root, create=False) is None:
-        raise FileNotFoundError(path)
-    with text_write_lock(path):
-        parent = ensure_confined_parent(path, root, create=False)
-        if parent is None:
+    with _confined_write_lock(path, root):
+        if ensure_confined_parent(path, root, create=False) is None:
             raise FileNotFoundError(path)
-        identity = confined_file_identity(path, root)
-        if identity != expected:
-            raise ConfinedStateError(f"State target changed before deletion: {path}")
-        _require_parent_revision(path, root, parent[1])
-        path.unlink()
+        with text_write_lock(path):
+            parent = ensure_confined_parent(path, root, create=False)
+            if parent is None:
+                raise FileNotFoundError(path)
+            identity = confined_file_identity(path, root)
+            if identity != expected:
+                raise ConfinedStateError(f"State target changed before deletion: {path}")
+            _require_parent_revision(path, root, parent[1])
+            path.unlink()

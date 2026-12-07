@@ -8,7 +8,7 @@ from distill.eval import harness as harness_mod
 from distill.eval.fixtures import load_fixtures
 from distill.eval.harness import estimate_eval_cost, run_model_eval
 from distill.eval.judge import FaithfulnessVerdict, PairwiseResult
-from distill.pipeline.costs import CostTracker, TokenUsage
+from distill.pipeline.costs import BudgetExceededError, CostTracker, TokenUsage
 
 _OUTPUT = (
     "## Core Contribution\n- ICEWS MRR ChronoR GDELT Semantic Speed Gate.\n"
@@ -603,16 +603,16 @@ def test_analysis_uses_run_tracker_budget_for_pre_call_authorization() -> None:
         )
         raise AssertionError("authorization should have refused")
 
-    analysis = harness_mod._analyze(
-        "x-ai/grok-4.6",
-        fixture,
-        analyze,
-        run_tracker,
-        None,
-        "baseline",
-    )
+    with pytest.raises(BudgetExceededError):
+        harness_mod._analyze(
+            "x-ai/grok-4.6",
+            fixture,
+            analyze,
+            run_tracker,
+            None,
+            "baseline",
+        )
 
-    assert "BudgetExceeded" in analysis.error
     assert run_tracker.entries == []
 
 

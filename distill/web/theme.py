@@ -31,6 +31,16 @@ _REQUIRED = {
 }
 _OPTIONAL = {"surface-raised", "border", "on-accent", "focus", "rule"}
 _TEXT_ROLES = ("accent", "success", "warning", "error", "info")
+_WINDOWS_RESERVED_SLUGS = frozenset(
+    {
+        "con",
+        "prn",
+        "aux",
+        "nul",
+        *(f"com{i}" for i in range(1, 10)),
+        *(f"lpt{i}" for i in range(1, 10)),
+    }
+)
 
 
 def validate_slug(value: str) -> str:
@@ -38,6 +48,7 @@ def validate_slug(value: str) -> str:
         len(value) > 64
         or re.fullmatch(r"[a-z0-9_][a-z0-9._+\-]*", value, re.ASCII) is None
         or value in {".", ".."}
+        or value.casefold().partition(".")[0] in _WINDOWS_RESERVED_SLUGS
     ):
         raise ValueError("theme slug must use 1 to 64 ASCII letters, digits, or ._+-")
     return value
@@ -90,7 +101,11 @@ class Theme:
 def parse_theme(content: str) -> Theme:
     if len(content.encode("utf-8")) > THEME_MAX_BYTES:
         raise ValueError("theme exceeds the 16 KB limit")
-    data = _object(tomllib.loads(content))
+    try:
+        parsed_toml: object = tomllib.loads(content)
+    except RecursionError as exc:
+        raise ValueError("theme nesting exceeds safe depth") from exc
+    data = _object(parsed_toml)
     if set(data) - {"name", "slug", "variant", "author", "source", "license", "colors"}:
         raise ValueError("unknown theme fields")
     name = _text(data, "name", 64)

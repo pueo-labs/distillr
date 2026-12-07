@@ -1,15 +1,18 @@
 """Topic routes — list and detail views."""
 
 import contextlib
-import json
 from typing import cast
 
 from fastapi import APIRouter, Request
 
 from distill.config import DistillConfig
 from distill.library import Library
+from distill.library.confined import read_confined_text
 from distill.library.paths import artifact_exists, find_artifact
-from distill.parsing import LENIENT_LOCAL_JSON_ERRORS, read_local_utf8_text
+from distill.parsing import LENIENT_LOCAL_JSON_ERRORS, strict_json_loads
+
+_MAX_WEB_METADATA_BYTES = 512 * 1024
+_MAX_WEB_ARTIFACT_BYTES = 4 * 1024 * 1024
 
 router = APIRouter()
 
@@ -70,9 +73,21 @@ async def topic_detail(request: Request, topic: str):
     topic_dir = config.topic_dir(topic)
 
     synthesis = (
-        read_local_utf8_text(find_artifact(topic_dir, "topic_synthesis", identity=topic)) or ""
+        read_confined_text(
+            find_artifact(topic_dir, "topic_synthesis", identity=topic),
+            config.library_dir,
+            max_bytes=_MAX_WEB_ARTIFACT_BYTES,
+        )
+        or ""
     )
-    brief = read_local_utf8_text(find_artifact(topic_dir, "brief", identity=topic)) or ""
+    brief = (
+        read_confined_text(
+            find_artifact(topic_dir, "brief", identity=topic),
+            config.library_dir,
+            max_bytes=_MAX_WEB_ARTIFACT_BYTES,
+        )
+        or ""
+    )
 
     # Gather sites
     sites: list[dict[str, object]] = []
@@ -96,11 +111,15 @@ async def topic_detail(request: Request, topic: str):
         for paper_dir in papers_dir.iterdir():
             if not paper_dir.is_dir():
                 continue
-            meta_path = paper_dir / "metadata.json"
             meta: dict[str, object] = {}
-            with contextlib.suppress(*LENIENT_LOCAL_JSON_ERRORS):
-                if meta_path.exists():
-                    raw = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta_text = read_confined_text(
+                paper_dir / "metadata.json",
+                config.library_dir,
+                max_bytes=_MAX_WEB_METADATA_BYTES,
+            )
+            if meta_text is not None:
+                with contextlib.suppress(*LENIENT_LOCAL_JSON_ERRORS):
+                    raw = strict_json_loads(meta_text)
                     if isinstance(raw, dict):
                         meta = cast(dict[str, object], raw)
             papers.append(

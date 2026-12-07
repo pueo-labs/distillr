@@ -495,13 +495,35 @@ def test_search_arxiv_multi_dedupes_and_reports_failures(monkeypatch, caplog):
     assert "arXiv search failed (RuntimeError): network" in caplog.text
 
 
+def _patch_arxiv_pdf_session(monkeypatch, handler):
+    created_sessions = []
+
+    class FakeSession:
+        def __init__(self):
+            self.trust_env = True
+            created_sessions.append(self)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def get(self, url, **kwargs):
+            return handler(url, **kwargs)
+
+    monkeypatch.setattr("distill.ingestors.papers.arxiv.requests.Session", FakeSession)
+    monkeypatch.setattr(
+        "distill.ingestors.papers.arxiv.resolve_public_ip",
+        lambda url: "128.84.21.199",
+    )
+    return created_sessions
+
+
 def test_fetch_paper_pdf_text_reads_full_text_within_page_limit(monkeypatch):
     paper_ingest = importlib.import_module("distill.ingestors.papers.arxiv")
 
-    monkeypatch.setattr(
-        "distill.ingestors.papers.arxiv.requests.get",
-        lambda *args, **kwargs: FakePdfResponse(),
-    )
+    sessions = _patch_arxiv_pdf_session(monkeypatch, lambda *args, **kwargs: FakePdfResponse())
     monkeypatch.setattr(
         "distill.ingestors.papers.arxiv.extract_pdf_text_bounded",
         lambda path, *, max_chars, max_pages: "A" * 150004,
@@ -510,13 +532,14 @@ def test_fetch_paper_pdf_text_reads_full_text_within_page_limit(monkeypatch):
     text = paper_ingest.fetch_paper_pdf_text("https://arxiv.org/pdf/2602.12670.pdf")
 
     assert len(text) == 150004  # 3 x 50k pages joined with \n\n
+    assert sessions and sessions[0].trust_env is False
 
 
 def test_fetch_paper_pdf_text_rejects_non_arxiv_url(monkeypatch):
     paper_ingest = importlib.import_module("distill.ingestors.papers.arxiv")
     calls = []
-    monkeypatch.setattr(
-        "distill.ingestors.papers.arxiv.requests.get",
+    _patch_arxiv_pdf_session(
+        monkeypatch,
         lambda *args, **kwargs: calls.append((args, kwargs)),
     )
 
@@ -527,8 +550,8 @@ def test_fetch_paper_pdf_text_rejects_non_arxiv_url(monkeypatch):
 def test_fetch_paper_pdf_text_rejects_oversized_pdf(monkeypatch):
     paper_ingest = importlib.import_module("distill.ingestors.papers.arxiv")
 
-    monkeypatch.setattr(
-        "distill.ingestors.papers.arxiv.requests.get",
+    _patch_arxiv_pdf_session(
+        monkeypatch,
         lambda *args, **kwargs: FakePdfResponse(headers={"Content-Length": str(51 * 1024 * 1024)}),
     )
 
@@ -538,8 +561,8 @@ def test_fetch_paper_pdf_text_rejects_oversized_pdf(monkeypatch):
 @pytest.mark.parametrize("declared", ["\u00b2", "\u0661\u0662", "9" * 5000])
 def test_fetch_paper_pdf_text_ignores_invalid_content_length(monkeypatch, declared):
     paper_ingest = importlib.import_module("distill.ingestors.papers.arxiv")
-    monkeypatch.setattr(
-        "distill.ingestors.papers.arxiv.requests.get",
+    _patch_arxiv_pdf_session(
+        monkeypatch,
         lambda *args, **kwargs: FakePdfResponse(headers={"Content-Length": declared}),
     )
     monkeypatch.setattr(
@@ -558,7 +581,7 @@ def test_fetch_paper_pdf_text_revalidates_redirect(monkeypatch):
         calls.append((url, kwargs))
         return FakePdfResponse(status_code=302, headers={"Location": "https://example.com/x.pdf"})
 
-    monkeypatch.setattr("distill.ingestors.papers.arxiv.requests.get", fake_get)
+    _patch_arxiv_pdf_session(monkeypatch, fake_get)
 
     assert paper_ingest.fetch_paper_pdf_text("https://arxiv.org/pdf/2602.12670.pdf") == ""
     assert calls == [
@@ -576,9 +599,9 @@ def test_fetch_paper_pdf_text_revalidates_redirect(monkeypatch):
 
 def test_fetch_paper_pdf_text_upgrades_http_to_https(monkeypatch):
     # An http:// arXiv PDF link (arXiv's Atom feed serves some as http) must be
-    # fetched over TLS, never cleartext: the wire URL passed to requests.get is
+    # fetched over TLS, never cleartext: the wire URL passed to Session.get is
     # forced to https before the first hop so an on-path attacker cannot inject
-    # PDF bytes. The host allow-list still bounds SSRF.
+    # PDF bytes. The host allow-list and DNS pinning still bound SSRF.
     paper_ingest = importlib.import_module("distill.ingestors.papers.arxiv")
     calls = []
 
@@ -586,7 +609,7 @@ def test_fetch_paper_pdf_text_upgrades_http_to_https(monkeypatch):
         calls.append(url)
         return FakePdfResponse()
 
-    monkeypatch.setattr("distill.ingestors.papers.arxiv.requests.get", fake_get)
+    _patch_arxiv_pdf_session(monkeypatch, fake_get)
     monkeypatch.setattr(
         "distill.ingestors.papers.arxiv.extract_pdf_text_bounded",
         lambda path, *, max_chars, max_pages: "",
@@ -599,8 +622,8 @@ def test_fetch_paper_pdf_text_upgrades_http_to_https(monkeypatch):
 
 def test_fetch_paper_pdf_text_returns_empty_on_errors(monkeypatch):
     paper_ingest = importlib.import_module("distill.ingestors.papers.arxiv")
-    monkeypatch.setattr(
-        "distill.ingestors.papers.arxiv.requests.get",
+    _patch_arxiv_pdf_session(
+        monkeypatch,
         lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("boom")),
     )
 

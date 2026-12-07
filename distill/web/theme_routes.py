@@ -51,6 +51,6 @@ async def import_theme(request: Request) -> JSONResponse:
         if set(data) != {"content"} or not isinstance(data["content"], str):
             raise ValueError("Theme import requires only a text content field")
         report = install_theme_data(data["content"])
-    except (OSError, ValueError) as exc:
+    except (OSError, RecursionError, ValueError) as exc:
         raise HTTPException(422, f"Theme not loaded: {exc}") from exc
     return JSONResponse({"installed": list(report.installed)})

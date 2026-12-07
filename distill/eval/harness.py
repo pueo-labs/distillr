@@ -32,7 +32,7 @@ from distill.eval.scoring import QualityScore, score_output
 from distill.library.paths import atomic_write_json
 from distill.llm import call as llm_call
 from distill.llm.call_execution import provider_reasoning_effort as _provider_reasoning_effort
-from distill.llm.cost_policy import classify_provider, local_provider_endpoint
+from distill.llm.cost_policy import CostPolicyError, classify_provider, local_provider_endpoint
 from distill.llm.local_reasoning import (
     LocalReasoningConfigError,
     local_think_override,
@@ -40,7 +40,7 @@ from distill.llm.local_reasoning import (
 )
 from distill.llm.router import RouterConfig
 from distill.parsing import read_bounded_json_object
-from distill.pipeline.costs import CostTracker, TokenUsage
+from distill.pipeline.costs import BudgetExceededError, CostTracker, TokenUsage
 from distill.prompts.analysis import pass1_extraction_prompt, pass2_synthesis_prompt
 from distill.prompts.ask import ask_prompt
 from distill.prompts.synthesis import paper_insight_prompt, site_page_insight_prompt
@@ -290,6 +290,8 @@ def _analyze(
     # and let the run continue. Errored results are NOT cached (so a retry runs).
     try:
         output = runner(fixture, rc, row_tracker)
+    except (BudgetExceededError, CostPolicyError):
+        raise
     except Exception as exc:
         external_cost_unavailable = _normalize_eval_usage(row_tracker, provider)
         logger.warning("eval analysis failed for %s on %s: %s", model, fixture.id, exc)
@@ -358,16 +360,33 @@ def _cached_analysis(
         output_tokens = cached.get("output_tokens", 0)
         if (
             not isinstance(output, str)
+            or isinstance(cost, bool)
             or not isinstance(cost, (int, float, str))
+            or isinstance(input_tokens, bool)
             or not isinstance(input_tokens, (int, float, str))
+            or isinstance(output_tokens, bool)
             or not isinstance(output_tokens, (int, float, str))
         ):
             raise TypeError("cached analysis fields have invalid types")
+        parsed_cost = float(cost)
+        parsed_input = float(input_tokens)
+        parsed_output = float(output_tokens)
+        if (
+            not math.isfinite(parsed_cost)
+            or parsed_cost < 0
+            or not math.isfinite(parsed_input)
+            or parsed_input < 0
+            or not parsed_input.is_integer()
+            or not math.isfinite(parsed_output)
+            or parsed_output < 0
+            or not parsed_output.is_integer()
+        ):
+            raise ValueError("cached analysis numeric fields must be finite and non-negative")
         return _Analysis(
             output=output,
-            cost=float(cost),
-            input_tokens=int(input_tokens),
-            output_tokens=int(output_tokens),
+            cost=parsed_cost,
+            input_tokens=int(parsed_input),
+            output_tokens=int(parsed_output),
             cached=True,
         )
     except (KeyError, TypeError, ValueError):
@@ -491,6 +510,8 @@ def _pairwise(
             candidate_heuristics=_scores(candidate_output),
             anchor_heuristics=_scores(anchor_output),
         )
+    except (BudgetExceededError, CostPolicyError):
+        raise
     except Exception as exc:
         logger.warning("eval pairwise judge failed for %s on %s: %s", model, fixture.id, exc)
         return None, ""
@@ -544,6 +565,8 @@ def _faithfulness(
         verdict = judge_faithfulness(
             _judge_source(fixture), output, judge_model=judge_model, tracker=run_tracker
         )
+    except (BudgetExceededError, CostPolicyError):
+        raise
     except Exception as exc:
         logger.warning("eval faithfulness judge failed for %s on %s: %s", model, fixture.id, exc)
         return "", ""

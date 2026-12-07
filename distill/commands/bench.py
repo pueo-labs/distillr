@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import platform
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +26,8 @@ from distill._console import console
 from distill.commands._helpers import get_config, run_preflight
 from distill.commands._json import emit_json, json_mode_active
 from distill.jsonl import append_jsonl_lines
+from distill.llm.cost_policy import CostMode, CostPolicyError, require_route_allowed
+from distill.parsing import strict_json_loads
 from distill.pipeline.duration_estimates import (
     SpeedCalibration,
     estimate_stage_duration,
@@ -156,6 +159,21 @@ def _require_usable_measurement(rows: list[_Row]) -> None:
         raise typer.Exit(1)
 
 
+def _enforce_bench_cost_policy(cost_mode: CostMode, *, json_out: bool) -> None:
+    try:
+        require_route_allowed(
+            cost_mode=cost_mode,
+            provider="ollama",
+            workload="bench",
+        )
+    except CostPolicyError as exc:
+        if json_out or json_mode_active():
+            emit_json({"error": str(exc)}, error=str(exc))
+        else:
+            console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from exc
+
+
 def bench_cmd(
     models: str = typer.Option(
         "installed",
@@ -171,6 +189,7 @@ def bench_cmd(
     """
     run_preflight()
     config = get_config()
+    _enforce_bench_cost_policy(config.distill_cost_mode, json_out=json_out)
 
     from distill.commands.eval import _ollama_model_sizes  # pyright: ignore[reportPrivateUsage]
 
@@ -299,8 +318,8 @@ def stored_decode_rates() -> dict[str, float]:
                 if payload is None:
                     continue  # oversized row: skip rather than fail the caller
                 try:
-                    parsed: object = json.loads(payload)
-                except ValueError:
+                    parsed: object = strict_json_loads(payload.decode("utf-8"))
+                except (RecursionError, UnicodeDecodeError, ValueError):
                     continue
                 if not isinstance(parsed, dict):
                     continue
@@ -309,9 +328,10 @@ def stored_decode_rates() -> dict[str, float]:
                 rate = row.get("decode_tokens_per_second")
                 if not model or isinstance(rate, bool) or not isinstance(rate, (int, float)):
                     continue
-                if rate <= 0:
+                rate_value = float(rate)
+                if not math.isfinite(rate_value) or rate_value <= 0:
                     continue
-                rates[model] = max(rates.get(model, 0.0), float(rate))
+                rates[model] = max(rates.get(model, 0.0), rate_value)
     except OSError:
         return {}
     return rates

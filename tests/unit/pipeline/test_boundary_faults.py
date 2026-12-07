@@ -267,7 +267,11 @@ def test_malformed_llm_json_does_not_rank_or_extract_claims(tmp_path: Path) -> N
 
 def test_paper_pdf_fetch_failure_returns_empty_receipt_text(monkeypatch) -> None:
     monkeypatch.setattr(
-        "distill.ingestors.papers.arxiv.requests.get",
+        "distill.ingestors.papers.arxiv.resolve_public_ip",
+        lambda url: "128.84.21.199",
+    )
+    monkeypatch.setattr(
+        "distill.ingestors.papers.arxiv.requests.Session.get",
         lambda *args, **kwargs: (_ for _ in ()).throw(TimeoutError("deadline")),
     )
     assert fetch_paper_pdf_text("https://arxiv.org/pdf/2602.12670.pdf") == ""

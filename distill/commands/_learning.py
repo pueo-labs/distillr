@@ -570,6 +570,7 @@ def _preview_learning_selection(
     expand: bool = True,
     top_by_date: bool = False,
     rigor: str = "off",
+    max_budget_usd: float | None = None,
 ) -> tuple[DistillConfig, CostTracker, list[RankedVideo]]:
     command = _learning_command_from_header(header)
     return _learning_flow_support.preview_learning_selection(
@@ -583,7 +584,11 @@ def _preview_learning_selection(
         header=header,
         table_title=table_title,
         get_config=get_config,
-        cost_tracker_factory=lambda: budgeted_cost_tracker(get_config(), command),
+        cost_tracker_factory=lambda: budgeted_cost_tracker(
+            get_config(),
+            command,
+            max_budget_usd=max_budget_usd,
+        ),
         auto_skeptical_mode=_auto_skeptical_mode,
         window_label=_window_label,
         select_learning_videos=_select_learning_videos,
@@ -612,6 +617,7 @@ def preview_learning_selection(
     expand: bool = True,
     top_by_date: bool = False,
     rigor: str = "off",
+    max_budget_usd: float | None = None,
 ) -> tuple[DistillConfig, CostTracker, list[RankedVideo]]:
     """Public learning-preview command seam."""
     return _preview_learning_selection(
@@ -629,6 +635,7 @@ def preview_learning_selection(
         expand=expand,
         top_by_date=top_by_date,
         rigor=rigor,
+        max_budget_usd=max_budget_usd,
     )
 
 
@@ -654,6 +661,7 @@ def _run_learning_command(
     top_by_date: bool = False,
     post_ingest_callback: Callable[[str, CostTracker], None] | None = None,
     rigor: str = "off",
+    max_budget_usd: float | None = None,
 ) -> None:
     _preflight()
     command = _learning_command_from_header(header)
@@ -672,7 +680,11 @@ def _run_learning_command(
         generate_brief=generate_brief,
         header=header,
         get_config=get_config,
-        cost_tracker_factory=lambda: budgeted_cost_tracker(get_config(), command),
+        cost_tracker_factory=lambda: budgeted_cost_tracker(
+            get_config(),
+            command,
+            max_budget_usd=max_budget_usd,
+        ),
         topic_from_query=_topic_from_query,
         auto_skeptical_mode=_auto_skeptical_mode,
         default_report_focus=_default_report_focus,
@@ -692,6 +704,8 @@ def _run_learning_command(
 
 def _learning_command_from_header(header: str) -> str:
     normalized = header.strip().lower()
+    if normalized.startswith(("topic watch:", "topic watch preview:")):
+        return "topic-watch"
     return {"learning": "learn", "briefing": "brief"}.get(normalized, normalized)
 
 
@@ -717,6 +731,7 @@ def run_learning_command(
     top_by_date: bool = False,
     post_ingest_callback: Callable[[str, CostTracker], None] | None = None,
     rigor: str = "off",
+    max_budget_usd: float | None = None,
 ) -> None:
     """Public learning-ingest command seam."""
     _run_learning_command(
@@ -740,6 +755,7 @@ def run_learning_command(
         top_by_date=top_by_date,
         post_ingest_callback=post_ingest_callback,
         rigor=rigor,
+        max_budget_usd=max_budget_usd,
     )
 
 

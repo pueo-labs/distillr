@@ -38,14 +38,14 @@ def test_candidate_prefers_explicit_file_then_path(
     assert browser_mod.candidate_browser_path() == str(explicit)
 
     monkeypatch.setenv("DISTILL_BROWSER_EXECUTABLE", str(tmp_path / "missing"))
-    monkeypatch.setattr(browser_mod.shutil, "which", lambda name: None)
+    monkeypatch.setattr(browser_mod, "resolve_executable", lambda name: None)
     assert browser_mod.candidate_browser_path() is None
 
     found = tmp_path / "chromium"
     found.write_text("", encoding="utf-8")
     monkeypatch.setattr(
-        browser_mod.shutil,
-        "which",
+        browser_mod,
+        "resolve_executable",
         lambda name: str(found) if name == "chromium" else None,
     )
     assert browser_mod.candidate_browser_path() == str(found)
