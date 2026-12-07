@@ -7,8 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.10 (2026-12-06)
+
+### Added
+
+- Add a bounded offline discussion-corpus candidate discovery prototype and
+  reproducible fixture (`distill.eval.discussion_discovery`) covering URL
+  canonicalization, independent recommender deduplication, contrary mention
+  retention, separate publication/recommendation/snapshot dates, unknown upload
+  metadata, `authorship_class` marking, checkpoint/resume replay parity,
+  prompt-injection isolation, and stance precision/recall scoring.
+- Add a five-family speaker-interest disclosure evaluation harness
+  (`distill.eval.speaker_disclosures`) covering sponsor, employer,
+  unrelated-product, neutral, and prompt-injected disclosure cases with
+  separate missed and invented attribution counts and verbatim anchor checks.
+- Add whole-route local-only video evidence outbound-socket denial and
+  unlabeled visual tally / metric-scope boundary tests.
+
 ### Changed
 
+- Promote four additional subpackages (`distill/cli_support`,
+  `distill/editorial`, `distill/eval`, and `distill/web`) into central Pyright
+  `strict` mode (12 of 16 subpackages now centrally strict with zero errors or
+  warnings).
 - Adopt the shared `AGENTS.md` baseline v1 instructions and add a one-line root
   `CLAUDE.md` (`@AGENTS.md`).
 - Update CI and container `uv` pins to `0.13.13`, `uv_build` range to
@@ -18,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   (including `pypdf` 7.3.0, `openai` 3.65.0, `google-genai` 2.34.0, `typer`
   0.29.3, `fastapi` 0.165.2, `certifi` 2026.11.20, `yt-dlp` 2026.12.6, `ruff`
   0.17.6, `pyright` 1.1.414, and `pytest` 9.2.0).
+- Add daily grouped Dependabot updates and squash auto-merge automation for
+  non-major updates once required checks pass.
 - Reuse Windows file attributes during confined path checks to avoid a second
   lookup for junction detection.
 
@@ -34,20 +57,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   CLI contract.
 - Show when local setup still needs a model, and omit cloud pricing on local
   routes in the provider command.
-
 - Distinguish arXiv DNS failures from public-address policy refusals and
   report a network exit code when the search raises a network error.
-
 - Offer Gemini 4 Carbon with its published rates. Require explicit selection
   of Carbon when Google's Argon redirect takes effect on December 15, 2026.
-
 - Update selectable Gemini and Claude models and label Distill's configured
   defaults explicitly. Refuse known retired Claude API IDs while retaining
   their historical prices.
 
 ### Security
 
-- Raise the optional entailment filelock floor to 4.3.0 and refresh the
+- Raise the optional entailment `filelock` floor to 4.3.0 and refresh the
   shared lockfile to 4.3.3 for the reported upstream advisories.
 
 ## 0.20.9 (2026-12-03)
