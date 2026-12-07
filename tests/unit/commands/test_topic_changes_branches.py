@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import shutil
@@ -294,10 +295,9 @@ def test_collect_topic_change_details_handles_stat_oserrors_and_empty_baseline_s
     orig_stat = Path.stat
 
     def flaky_stat(self: Path, *args: Any, **kwargs: Any) -> os.stat_result:
-        # On Python 3.12+, Path.exists() uses os.stat directly rather than Path.stat(),
-        # so Path.stat() is called specifically by the mtime lookups under test.
-        # Keep resolve() outside the guard by comparing paths safely.
-        if self in blocked:
+        caller = inspect.currentframe()
+        caller_file = caller.f_back.f_code.co_filename if caller and caller.f_back else ""
+        if self in blocked and caller_file.endswith("_topic_changes.py"):
             raise OSError("simulated stat failure")
         return orig_stat(self, *args, **kwargs)
 
