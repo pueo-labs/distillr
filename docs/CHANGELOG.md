@@ -17,10 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Promote `distill/worker`, `distill/doctor`, and `distill/library` into central
-  Pyright `strict` mode (15 of 16 subpackages now centrally strict with zero
-  errors or warnings) and add a typed OOXML boundary (`distill/library/_docx_xml.py`)
-  for DOCX exporters.
+- Promote `distill/worker`, `distill/doctor`, `distill/library`, and
+  `distill/ingestors` into central Pyright `strict` mode (all 16 of 16
+  subpackages now centrally strict with zero errors or warnings) and add a
+  typed OOXML boundary (`distill/library/_docx_xml.py`) for DOCX exporters.
+- Replace substring corpus search scoring with whole-word BM25 (IDF and length
+  normalization), drop the multiplicative synthesis boost, cap derived syntheses
+  to at most one slot in `distill ask`, and distinguish topic syntheses from
+  per-source insights in `ask` origin labels (#104).
 
 ### Fixed
 
@@ -39,6 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `2.0x`) as a dedicated claim kind, normalize scale words/suffixes (`thousand`,
   `million`, `billion`, `trillion`, `k`, `M`, `B`, `T`) and share scales (`80%`
   versus `0.80`), and extract unseparated 5+ digit integers (#103).
+- Carry credal lower and upper bounds, neutral counts, and confirmed-versus-
+  possible disagreement status into `ContestedConcept`, `distill health`,
+  `distill audit`, and MCP `find_concepts`, aligning docstrings and headings
+  with the upper-bound contested flag (#105).
 - Keep entailment evidence windows strictly inside each source artifact across
   `ask` and synthesis verification paths, and spread lexical-overlap ties across
   distinct sources and positions instead of favoring receipt head order (#106).
@@ -48,6 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Replace `"clearly-excellent"` and `"Excellent"` score-cliff labels in
   `discover` with honest largest-score-gap wording and align `detect_score_cliff`
   strictly to `>` `min_drop` (#108).
+- Prevent `canonicalize` from merging distinct concepts by naive trailing-`s`
+  stripping (`news`/`new`, `means`/`mean`, `arms`/`ARM`, `pandas`/`panda`,
+  `-is`, `-us`, `-ics`, `-ies`, `-as`, `-os`, and invariant words) while
+  preserving common and acronym plurals (`agents`, `GPUs`, `embeddings`) (#109).
 
 ## 0.20.10 (2026-12-06)
 

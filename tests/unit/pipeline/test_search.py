@@ -552,3 +552,51 @@ class TestPreviewGeneration:
         preview = _truncate_at_word("alpha beta gamma delta", 18)
 
         assert preview == "alpha beta gamma..."
+
+
+class TestBM25RetrievalQuality:
+    def test_shipped_claim_verification_corpus_known_item_and_stopword_checks(self):
+        example_lib = Path(__file__).resolve().parents[3] / "examples" / "library"
+        cfg = DistillConfig(xai_api_key="test", distill_output_dir=example_lib)
+
+        # Short acronym must not match as substring inside "claim" or "detail".
+        assert search_corpus(cfg, "claim-verification", "ai") == []
+
+        # Known-item paper queries rank the named paper insight above the topic synthesis.
+        quantemp = search_corpus(
+            cfg,
+            "claim-verification",
+            "how does QuanTemp handle numerical claims",
+            limit=5,
+        )
+        assert quantemp
+        assert "quantemp" in quantemp[0].path.lower()
+        assert quantemp[0].artifact_type == "insights"
+
+        autogda = search_corpus(cfg, "claim-verification", "Auto-GDA domain adaptation", limit=5)
+        assert autogda and "auto_gda" in autogda[0].path.lower()
+
+        sucea = search_corpus(cfg, "claim-verification", "SUCEA adversarial fact-checking", limit=5)
+        assert sucea and "sucea" in sucea[0].path.lower()
+
+        # Stopword-only query must score far below a substantive query.
+        stopwords = search_corpus(cfg, "claim-verification", "the of and is", limit=5)
+        assert stopwords
+        assert stopwords[0].score < quantemp[0].score * 0.25
+
+    def test_ask_select_results_caps_derived_syntheses_and_labels_distinctly(self):
+        from distill.pipeline.ask import _origin_label, _select_ask_results
+
+        synth1 = SearchResult("topics/t/s1.md", "p", 5.0, "synthesis", "a", "derived")
+        synth2 = SearchResult("topics/t/s2.md", "p", 4.5, "corpus", "b", "derived")
+        ins1 = SearchResult("topics/t/p1_Insights.md", "p", 4.0, "insights", "c", "derived")
+        ins2 = SearchResult("topics/t/p2_Insights.md", "p", 3.5, "insights", "d", "derived")
+
+        picked = _select_ask_results([synth1, synth2, ins1, ins2], limit=3)
+        assert [r.path for r in picked] == [
+            "topics/t/s1.md",
+            "topics/t/p1_Insights.md",
+            "topics/t/p2_Insights.md",
+        ]
+        assert _origin_label(synth1) == "derived (topic synthesis)"
+        assert _origin_label(ins1) == "derived"

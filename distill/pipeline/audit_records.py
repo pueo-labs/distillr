@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from distill.library.freshness import SynthesisFreshness
 from distill.library.links import BrokenLink
@@ -44,6 +44,10 @@ class ContestedFinding(TypedDict):
     helpful: int
     harmful: int
     sources: int
+    helpful_lower: NotRequired[int]
+    harmful_lower: NotRequired[int]
+    neutral: NotRequired[int]
+    confirmed_disagreement: NotRequired[bool]
 
 
 def _verify_flags_factory() -> list[VerifyFlag]:

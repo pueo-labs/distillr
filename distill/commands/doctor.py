@@ -973,16 +973,14 @@ def health(  # noqa: C901 -- straight-line walk over topics + warning categories
     if contested_by_topic:
         console.print()
         console.print(
-            "  [bold]Contested concepts[/bold] (both helpful and harmful evidence present):"
+            "  [bold]Contested concepts[/bold] (confirmed or possible disagreement via upper bounds):"
         )
+        from distill.concepts.contradictions import format_contested_health_line
+
         for t, items in sorted(contested_by_topic.items()):
             console.print(f"  [dim]{t}:[/dim]")
             for c in items[:10]:  # cap per-topic to keep output readable
-                label = "entity" if c.is_entity else "concept"
-                console.print(
-                    f"    [yellow]-[/yellow] {c.name} ({label}, {c.helpful_count} helpful / "
-                    f"{c.harmful_count} harmful across {c.source_count} sources)"
-                )
+                console.print(f"    [yellow]-[/yellow] {format_contested_health_line(c)}")
             if len(items) > 10:
                 console.print(f"    [dim]... and {len(items) - 10} more[/dim]")
 
