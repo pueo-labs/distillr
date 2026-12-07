@@ -125,11 +125,12 @@ def test_default_test_selection_excludes_only_live_network_tests() -> None:
 
 
 def test_llm_package_is_centrally_strict() -> None:
-    """Every current and future LLM module must inherit strict type checking."""
+    """Every current and future distill module (including LLM) inherits strict type checking."""
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     strict_paths = pyproject["tool"]["pyright"].get("strict", [])
 
-    assert "distill/llm" in strict_paths
+    assert "distill" in strict_paths or "distill/llm" in strict_paths
+    assert "distill" in strict_paths
 
 
 def test_performance_evidence_workflow_is_manual_canonical_and_non_blocking() -> None:
