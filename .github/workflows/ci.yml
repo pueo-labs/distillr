@@ -41,9 +41,11 @@ jobs:
 
       - name: Run tests with branch coverage
         # Branch measurement is enabled. --cov-fail-under enforces the combined
-        # statement/branch total. The separate 1.0 branch-only target remains
-        # open; see docs/design/path-to-1.0.md. Ratchet this floor upward only.
-        run: uv run --frozen pytest -q --cov=distill --cov-report=term-missing --cov-fail-under=95
+        # statement/branch total, and check_branch_coverage.py enforces the
+        # separate 95.0% branch-only floor. Ratchet both floors upward only.
+        run: |
+          uv run --frozen pytest -q --cov=distill --cov-report=term-missing --cov-report=json:coverage.json --cov-fail-under=95
+          uv run --frozen python scripts/check_branch_coverage.py coverage.json --min-branch-pct 95.0
 
   test-os:
     timeout-minutes: 35

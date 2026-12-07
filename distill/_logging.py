@@ -10,6 +10,7 @@ import logging
 import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import TextIO, cast
 
 __all__ = ["configure_logging"]
 
@@ -20,7 +21,7 @@ _MAX_LOG_BYTES = 8 * 1024 * 1024
 _LOG_BACKUP_COUNT = 3
 
 
-class _LiveStderrHandler(logging.StreamHandler):
+class _LiveStderrHandler(logging.StreamHandler[TextIO]):
     """Resolve the current stream when a reused CLI process emits a record."""
 
     def emit(self, record: logging.LogRecord) -> None:
@@ -95,16 +96,17 @@ def _configure_file_handler(root: logging.Logger, *, ops_dir: Path | None) -> No
     active.setFormatter(logging.Formatter(_FORMAT))
 
 
-def _find_console_handler(root: logging.Logger) -> logging.StreamHandler | None:
+def _find_console_handler(root: logging.Logger) -> logging.StreamHandler[TextIO] | None:
     for handler in root.handlers:
         if getattr(handler, _CONSOLE_MARKER, False) and isinstance(handler, logging.StreamHandler):
-            return handler
+            return cast("logging.StreamHandler[TextIO]", handler)
     for handler in root.handlers:
         if isinstance(handler, logging.StreamHandler) and not isinstance(
             handler, logging.FileHandler
         ):
-            setattr(handler, _CONSOLE_MARKER, True)
-            return handler
+            stream_handler = cast("logging.StreamHandler[TextIO]", handler)
+            setattr(stream_handler, _CONSOLE_MARKER, True)
+            return stream_handler
     return None
 
 

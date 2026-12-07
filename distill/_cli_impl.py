@@ -5,10 +5,13 @@ module preserves the private symbols still imported by ``distill.cli`` and older
 test code while the public runtime entry stays wiring-only.
 """
 
+from __future__ import annotations
+
 import os as os  # compatibility export
+from typing import TYPE_CHECKING
 
 import distill.pipeline.discovery as _discover_support
-from distill._app import app
+from distill._app import app as app
 from distill.cli_shared import (
     resolve_video_channel_name as _shared_resolve_video_channel_name,
 )
@@ -16,35 +19,68 @@ from distill.commands import _discover_flow as _discover_flow_support
 from distill.commands import _learning as _learning_support
 from distill.commands import _topic_changes as _topic_changes_support
 from distill.commands._helpers import (
-    _apply_verify_override,  # noqa: F401 - compatibility export
-    _complete_topic_watch_names,  # noqa: F401 - compatibility export
-    _complete_topics,  # noqa: F401 - compatibility export
-    _complete_watched_channels,  # noqa: F401 - compatibility export
-    _invoke_command,  # noqa: F401 - compatibility export
-    _persist_lens,  # noqa: F401 - compatibility export
-    _preflight,  # noqa: F401 - compatibility export
-    _resolve_intent,  # noqa: F401 - compatibility export
-    _truncate_channel_list,  # noqa: F401 - compatibility export
-    get_config,  # noqa: F401 - compatibility export
+    _apply_verify_override as _apply_verify_override,
 )
 from distill.commands._helpers import (
-    process_video as _process_video,  # noqa: F401 - compatibility export
+    _complete_topic_watch_names as _complete_topic_watch_names,
 )
 from distill.commands._helpers import (
-    run_scope_report as _run_scope_report,  # noqa: F401 - compatibility export
+    _complete_topics as _complete_topics,
 )
-from distill.commands.concepts import concepts_app  # noqa: F401 - compatibility export
-from distill.commands.root import (  # noqa: F401 - compatibility exports
-    _default,
-    _version_callback,
-    console,
-    get_model_override,
-    get_provider_override,
-    show_banner,
+from distill.commands._helpers import (
+    _complete_watched_channels as _complete_watched_channels,
+)
+from distill.commands._helpers import (
+    _invoke_command as _invoke_command,  # pyright: ignore[reportPrivateUsage]
+)
+from distill.commands._helpers import (
+    _persist_lens as _persist_lens,
+)
+from distill.commands._helpers import (
+    _preflight as _preflight,  # pyright: ignore[reportPrivateUsage]
+)
+from distill.commands._helpers import (
+    _resolve_intent as _resolve_intent,  # pyright: ignore[reportPrivateUsage]
+)
+from distill.commands._helpers import (
+    _truncate_channel_list as _truncate_channel_list,
+)
+from distill.commands._helpers import (
+    get_config as get_config,
+)
+from distill.commands._helpers import (
+    process_video,
+    run_scope_report,
+)
+from distill.commands.concepts import concepts_app as concepts_app
+from distill.commands.root import (
+    _default as _default,
+)
+from distill.commands.root import (
+    _version_callback as _version_callback,
+)
+from distill.commands.root import (
+    console as console,
+)
+from distill.commands.root import (
+    get_model_override as get_model_override,
+)
+from distill.commands.root import (
+    get_provider_override as get_provider_override,
+)
+from distill.commands.root import (
+    show_banner as show_banner,
 )
 from distill.ingestors.youtube.discovery import resolve_channel_name
-from distill.library import Library  # noqa: F401 - compatibility export
+from distill.library import Library as Library
 
+if TYPE_CHECKING:
+    from distill.ingestors.youtube.discovery import VideoInfo
+
+# Intentional private compatibility re-exports for legacy test monkeypatches.
+# pyright: reportPrivateUsage=false
+_process_video = process_video
+_run_scope_report = run_scope_report
 _replace_case_insensitive = _learning_support._replace_case_insensitive
 _strip_intent_terms = _learning_support._strip_intent_terms
 _strip_noise_terms = _learning_support._strip_noise_terms
@@ -105,7 +141,7 @@ _write_topic_change_briefing = _topic_changes_support._write_topic_change_briefi
 _resolve_topic_diff_baseline = _topic_changes_support.resolve_topic_diff_baseline
 
 
-def _resolve_video_channel_name(url: str, video_info) -> str:
+def _resolve_video_channel_name(url: str, video_info: VideoInfo) -> str:  # pyright: ignore[reportUnusedFunction] -- legacy compatibility export
     return _shared_resolve_video_channel_name(url, video_info, resolve_channel_name)
 
 

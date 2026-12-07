@@ -1,0 +1,1182 @@
+{
+  "artifacts": {
+    "sdist": {
+      "bytes": 1129648,
+      "filename": "distillr-0.20.11.tar.gz",
+      "sha256": "55af5ba1658ee8cdd13c9a7be2b7d75cc80e5be31a19fa67a02c347e2eb57bcf"
+    },
+    "wheel": {
+      "bytes": 1343800,
+      "filename": "distillr-0.20.11-py3-none-any.whl",
+      "sha256": "8a5b0d6e6fb3ac01f4b77e9cb9bf589d62576b1187c1a11b895bc27f9984bb16"
+    }
+  },
+  "environment": {
+    "architecture": "x86_64",
+    "cpu_count": 4,
+    "free_threaded": false,
+    "generated_at": "2026-12-07T21:38:12.064269+00:00",
+    "installed_distill_version": "0.20.11",
+    "installed_distill_version_matches_project": true,
+    "operating_system": "Linux",
+    "platform_release": "7.0.0-1020-azure",
+    "processor": "",
+    "project_version": "0.20.11",
+    "python_implementation": "CPython",
+    "python_version": "3.15.2",
+    "source_file_count": 453,
+    "source_fingerprint_kind": "normalized-source-tree-sha256",
+    "source_fingerprint_sha256": "6b804dabea5673f14bfe3931b2d4efd6d668dce52b83954aaeb2c4de70c82392"
+  },
+  "execution": {
+    "child_refresh_interval_ms": 100,
+    "credentials": "stripped",
+    "filesystem_cache_state": "uncontrolled-host-state",
+    "first_start_policy": "first-successful-invocation-before-measured-loop",
+    "iterations": 20,
+    "p95_minimum_samples": 20,
+    "process_state": "fresh-child-per-sample",
+    "rss_sample_interval_ms": 10,
+    "timing_policy": "advisory",
+    "warmups": 1
+  },
+  "export_corpus": {
+    "after_digest": "7497f96ce5837afa6ba135f7348123d29dbb1f13c604144dc0b2db1f2e6ecebf",
+    "before_digest": "7497f96ce5837afa6ba135f7348123d29dbb1f13c604144dc0b2db1f2e6ecebf",
+    "scale": 1000,
+    "seed": 20260711,
+    "source_counts": {
+      "paper": 200,
+      "site": 300,
+      "video": 400,
+      "x": 100
+    },
+    "topic": "benchmark-scale",
+    "unchanged": true
+  },
+  "generated_at": "2026-12-07T21:38:12.036647+00:00",
+  "install": {
+    "cache_state": "disabled",
+    "dependency_index": "https://pypi.org/simple",
+    "installed_distribution_count": 73,
+    "installed_distribution_inventory_sha256": "5946a407dffa1518e618a3293ce40dc91127fed63f6a5d679b68ad1d22aa5750",
+    "installed_distributions": [
+      {
+        "name": "annotated-doc",
+        "version": "0.0.7"
+      },
+      {
+        "name": "annotated-types",
+        "version": "0.8.0"
+      },
+      {
+        "name": "anyio",
+        "version": "4.16.0"
+      },
+      {
+        "name": "attrs",
+        "version": "26.1.0"
+      },
+      {
+        "name": "certifi",
+        "version": "2026.11.20"
+      },
+      {
+        "name": "cffi",
+        "version": "2.1.1"
+      },
+      {
+        "name": "charset-normalizer",
+        "version": "3.5.3"
+      },
+      {
+        "name": "click",
+        "version": "8.5.1"
+      },
+      {
+        "name": "cryptography",
+        "version": "51.0.1"
+      },
+      {
+        "name": "deal",
+        "version": "4.24.6"
+      },
+      {
+        "name": "defusedxml",
+        "version": "0.7.1"
+      },
+      {
+        "name": "distillr",
+        "version": "0.20.11"
+      },
+      {
+        "name": "distro",
+        "version": "1.9.0"
+      },
+      {
+        "name": "fastapi",
+        "version": "0.165.2"
+      },
+      {
+        "name": "google-auth",
+        "version": "2.63.3"
+      },
+      {
+        "name": "google-genai",
+        "version": "2.34.0"
+      },
+      {
+        "name": "greenlet",
+        "version": "3.5.6"
+      },
+      {
+        "name": "h11",
+        "version": "0.16.0"
+      },
+      {
+        "name": "httpcore",
+        "version": "1.0.9"
+      },
+      {
+        "name": "httpcore2",
+        "version": "2.18.1"
+      },
+      {
+        "name": "httptools",
+        "version": "0.9.0"
+      },
+      {
+        "name": "httpx",
+        "version": "0.29.0"
+      },
+      {
+        "name": "httpx2",
+        "version": "2.18.1"
+      },
+      {
+        "name": "idna",
+        "version": "3.21"
+      },
+      {
+        "name": "Jinja2",
+        "version": "3.1.6"
+      },
+      {
+        "name": "jiter",
+        "version": "0.19.0"
+      },
+      {
+        "name": "jsonschema",
+        "version": "4.26.0"
+      },
+      {
+        "name": "jsonschema-specifications",
+        "version": "2025.9.1"
+      },
+      {
+        "name": "lxml",
+        "version": "6.2.1"
+      },
+      {
+        "name": "Markdown",
+        "version": "3.11.4"
+      },
+      {
+        "name": "markdown-it-py",
+        "version": "4.3.0"
+      },
+      {
+        "name": "MarkupSafe",
+        "version": "3.0.4"
+      },
+      {
+        "name": "mcp",
+        "version": "2.3.0"
+      },
+      {
+        "name": "mcp-types",
+        "version": "2.3.0"
+      },
+      {
+        "name": "mdurl",
+        "version": "0.1.2"
+      },
+      {
+        "name": "nh3",
+        "version": "0.3.8"
+      },
+      {
+        "name": "openai",
+        "version": "3.66.0"
+      },
+      {
+        "name": "opentelemetry-api",
+        "version": "1.46.1"
+      },
+      {
+        "name": "packaging",
+        "version": "26.4"
+      },
+      {
+        "name": "playwright",
+        "version": "1.65.3"
+      },
+      {
+        "name": "psutil",
+        "version": "7.2.2"
+      },
+      {
+        "name": "pyasn1",
+        "version": "0.6.5"
+      },
+      {
+        "name": "pyasn1_modules",
+        "version": "0.4.2"
+      },
+      {
+        "name": "pycparser",
+        "version": "3.12"
+      },
+      {
+        "name": "pydantic",
+        "version": "2.14.4"
+      },
+      {
+        "name": "pydantic-settings",
+        "version": "2.16.4"
+      },
+      {
+        "name": "pydantic_core",
+        "version": "2.50.5"
+      },
+      {
+        "name": "Pygments",
+        "version": "2.21.0"
+      },
+      {
+        "name": "PyJWT",
+        "version": "2.15.1"
+      },
+      {
+        "name": "pypdf",
+        "version": "7.3.0"
+      },
+      {
+        "name": "python-docx",
+        "version": "1.2.0"
+      },
+      {
+        "name": "python-dotenv",
+        "version": "1.2.4"
+      },
+      {
+        "name": "python-multipart",
+        "version": "0.0.34"
+      },
+      {
+        "name": "PyYAML",
+        "version": "6.0.4"
+      },
+      {
+        "name": "referencing",
+        "version": "0.37.0"
+      },
+      {
+        "name": "requests",
+        "version": "2.34.2"
+      },
+      {
+        "name": "rich",
+        "version": "15.0.0"
+      },
+      {
+        "name": "rpds-py",
+        "version": "2026.9.1"
+      },
+      {
+        "name": "shellingham",
+        "version": "1.5.4"
+      },
+      {
+        "name": "sniffio",
+        "version": "1.3.1"
+      },
+      {
+        "name": "sse-starlette",
+        "version": "3.7.1"
+      },
+      {
+        "name": "starlette",
+        "version": "1.10.0"
+      },
+      {
+        "name": "tenacity",
+        "version": "9.1.4"
+      },
+      {
+        "name": "truststore",
+        "version": "0.10.5"
+      },
+      {
+        "name": "typer",
+        "version": "0.29.3"
+      },
+      {
+        "name": "typing-inspection",
+        "version": "0.4.5"
+      },
+      {
+        "name": "typing_extensions",
+        "version": "4.16.0"
+      },
+      {
+        "name": "urllib3",
+        "version": "2.8.0"
+      },
+      {
+        "name": "uvicorn",
+        "version": "0.56.0"
+      },
+      {
+        "name": "uvloop",
+        "version": "0.23.0"
+      },
+      {
+        "name": "watchfiles",
+        "version": "1.3.0"
+      },
+      {
+        "name": "websockets",
+        "version": "17.4"
+      },
+      {
+        "name": "yt-dlp",
+        "version": "2026.12.06"
+      }
+    ],
+    "installed_environment_bytes": 393903801,
+    "installed_version": "0.20.11",
+    "installed_version_matches_project": true,
+    "network": "pypi-dependency-resolution",
+    "package_install": {
+      "cpu_ns": 1900000000,
+      "peak_rss_bytes": 156774400,
+      "result_count": 0,
+      "result_digest": "c6a2e296dbff33bcd79bd3ec37e67268f36e838dfe5b8589fc3ea1dc990f7787",
+      "returncode": 0,
+      "wall_ns": 1383364206
+    },
+    "source": "local-wheel",
+    "status": "ok",
+    "total_wall_ns": 1396022879,
+    "venv_create": {
+      "cpu_ns": 0,
+      "peak_rss_bytes": 8736768,
+      "result_count": 0,
+      "result_digest": "7f7df79404f5b95798a55236af6c5731915a819e4d19eb9d30232c53bc09f95e",
+      "returncode": 0,
+      "wall_ns": 12658673
+    }
+  },
+  "operations": [
+    {
+      "first_start_sample": {
+        "cpu_ns": 1620000000,
+        "peak_rss_bytes": 87199744,
+        "result_count": 1,
+        "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+        "returncode": 0,
+        "wall_ns": 1634363829
+      },
+      "name": "cli_version",
+      "network": "fail-closed",
+      "result_digests_stable": true,
+      "samples": [
+        {
+          "cpu_ns": 530000000,
+          "peak_rss_bytes": 82399232,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 548436805
+        },
+        {
+          "cpu_ns": 530000000,
+          "peak_rss_bytes": 82345984,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 548258468
+        },
+        {
+          "cpu_ns": 520000000,
+          "peak_rss_bytes": 82337792,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 547518889
+        },
+        {
+          "cpu_ns": 540000000,
+          "peak_rss_bytes": 82382848,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 559116341
+        },
+        {
+          "cpu_ns": 540000000,
+          "peak_rss_bytes": 82399232,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 558864752
+        },
+        {
+          "cpu_ns": 540000000,
+          "peak_rss_bytes": 82391040,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 558469651
+        },
+        {
+          "cpu_ns": 560000000,
+          "peak_rss_bytes": 82386944,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 589193891
+        },
+        {
+          "cpu_ns": 540000000,
+          "peak_rss_bytes": 82345984,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 558062312
+        },
+        {
+          "cpu_ns": 530000000,
+          "peak_rss_bytes": 82300928,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 554508136
+        },
+        {
+          "cpu_ns": 540000000,
+          "peak_rss_bytes": 82407424,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 569786282
+        },
+        {
+          "cpu_ns": 530000000,
+          "peak_rss_bytes": 82399232,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 548373514
+        },
+        {
+          "cpu_ns": 520000000,
+          "peak_rss_bytes": 82382848,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 547839425
+        },
+        {
+          "cpu_ns": 660000000,
+          "peak_rss_bytes": 82288640,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 689923241
+        },
+        {
+          "cpu_ns": 540000000,
+          "peak_rss_bytes": 82374656,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 558083230
+        },
+        {
+          "cpu_ns": 550000000,
+          "peak_rss_bytes": 82337792,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 568091850
+        },
+        {
+          "cpu_ns": 540000000,
+          "peak_rss_bytes": 82296832,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 568403214
+        },
+        {
+          "cpu_ns": 530000000,
+          "peak_rss_bytes": 82444288,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 549273264
+        },
+        {
+          "cpu_ns": 540000000,
+          "peak_rss_bytes": 82345984,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 558949337
+        },
+        {
+          "cpu_ns": 540000000,
+          "peak_rss_bytes": 82378752,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 558530540
+        },
+        {
+          "cpu_ns": 520000000,
+          "peak_rss_bytes": 82378752,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 548141676
+        }
+      ],
+      "status": "ok",
+      "summary": {
+        "max_peak_rss_bytes": 82444288,
+        "max_wall_ns": 689923241,
+        "min_wall_ns": 547518889,
+        "p50_cpu_ns": 540000000,
+        "p50_wall_ns": 558083230,
+        "p95_wall_ns": 589193891,
+        "sample_count": 20
+      },
+      "warmup_samples": [
+        {
+          "cpu_ns": 1620000000,
+          "peak_rss_bytes": 87199744,
+          "result_count": 1,
+          "result_digest": "a0ab2cc97846ed10b475a7093c6f7dfffc36b2ef18a017f264f544f35a103422",
+          "returncode": 0,
+          "wall_ns": 1634363829
+        }
+      ]
+    },
+    {
+      "first_start_sample": {
+        "cpu_ns": 520000000,
+        "peak_rss_bytes": 81559552,
+        "result_count": 1,
+        "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+        "returncode": 0,
+        "wall_ns": 548159747
+      },
+      "name": "cli_help",
+      "network": "fail-closed",
+      "result_digests_stable": true,
+      "samples": [
+        {
+          "cpu_ns": 520000000,
+          "peak_rss_bytes": 81395712,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 548674985
+        },
+        {
+          "cpu_ns": 520000000,
+          "peak_rss_bytes": 81485824,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 548709056
+        },
+        {
+          "cpu_ns": 530000000,
+          "peak_rss_bytes": 81391616,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 548570579
+        },
+        {
+          "cpu_ns": 530000000,
+          "peak_rss_bytes": 81395712,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 547858695
+        },
+        {
+          "cpu_ns": 540000000,
+          "peak_rss_bytes": 81510400,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 558451593
+        },
+        {
+          "cpu_ns": 530000000,
+          "peak_rss_bytes": 81383424,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 548855957
+        },
+        {
+          "cpu_ns": 530000000,
+          "peak_rss_bytes": 81428480,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 548355193
+        },
+        {
+          "cpu_ns": 530000000,
+          "peak_rss_bytes": 81338368,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 550112933
+        },
+        {
+          "cpu_ns": 530000000,
+          "peak_rss_bytes": 81444864,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 547603176
+        },
+        {
+          "cpu_ns": 530000000,
+          "peak_rss_bytes": 81391616,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 558041312
+        },
+        {
+          "cpu_ns": 540000000,
+          "peak_rss_bytes": 81338368,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 558416102
+        },
+        {
+          "cpu_ns": 540000000,
+          "peak_rss_bytes": 81391616,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 558847271
+        },
+        {
+          "cpu_ns": 530000000,
+          "peak_rss_bytes": 81428480,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 548459124
+        },
+        {
+          "cpu_ns": 530000000,
+          "peak_rss_bytes": 81436672,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 548397417
+        },
+        {
+          "cpu_ns": 530000000,
+          "peak_rss_bytes": 81485824,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 558467067
+        },
+        {
+          "cpu_ns": 550000000,
+          "peak_rss_bytes": 81457152,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 568762754
+        },
+        {
+          "cpu_ns": 550000000,
+          "peak_rss_bytes": 81481728,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 568596397
+        },
+        {
+          "cpu_ns": 540000000,
+          "peak_rss_bytes": 81444864,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 558653688
+        },
+        {
+          "cpu_ns": 550000000,
+          "peak_rss_bytes": 81387520,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 569213238
+        },
+        {
+          "cpu_ns": 530000000,
+          "peak_rss_bytes": 81432576,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 558551990
+        }
+      ],
+      "status": "ok",
+      "summary": {
+        "max_peak_rss_bytes": 81510400,
+        "max_wall_ns": 569213238,
+        "min_wall_ns": 547603176,
+        "p50_cpu_ns": 530000000,
+        "p50_wall_ns": 550112933,
+        "p95_wall_ns": 568762754,
+        "sample_count": 20
+      },
+      "warmup_samples": [
+        {
+          "cpu_ns": 520000000,
+          "peak_rss_bytes": 81559552,
+          "result_count": 1,
+          "result_digest": "3d96209fa27982e4ff7363250a612567a651bc9311ca6055bc764a3de9e8a622",
+          "returncode": 0,
+          "wall_ns": 548159747
+        }
+      ]
+    },
+    {
+      "first_start_sample": {
+        "cpu_ns": 1170000000,
+        "peak_rss_bytes": 104607744,
+        "result_count": 4004,
+        "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+        "returncode": 0,
+        "wall_ns": 1186117171
+      },
+      "name": "export_bundle",
+      "network": "fail-closed",
+      "result_digests_stable": true,
+      "samples": [
+        {
+          "cpu_ns": 1150000000,
+          "peak_rss_bytes": 103284736,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1166802813
+        },
+        {
+          "cpu_ns": 1150000000,
+          "peak_rss_bytes": 102903808,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1168773068
+        },
+        {
+          "cpu_ns": 1170000000,
+          "peak_rss_bytes": 103006208,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1262981018
+        },
+        {
+          "cpu_ns": 1160000000,
+          "peak_rss_bytes": 103051264,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1199837409
+        },
+        {
+          "cpu_ns": 1150000000,
+          "peak_rss_bytes": 102961152,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1209189233
+        },
+        {
+          "cpu_ns": 1130000000,
+          "peak_rss_bytes": 102834176,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1156042107
+        },
+        {
+          "cpu_ns": 1109999999,
+          "peak_rss_bytes": 102932480,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1134030771
+        },
+        {
+          "cpu_ns": 1130000000,
+          "peak_rss_bytes": 103227392,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1156815995
+        },
+        {
+          "cpu_ns": 1140000000,
+          "peak_rss_bytes": 102961152,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1166419654
+        },
+        {
+          "cpu_ns": 1120000000,
+          "peak_rss_bytes": 102961152,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1146556011
+        },
+        {
+          "cpu_ns": 1150000000,
+          "peak_rss_bytes": 102862848,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1166524152
+        },
+        {
+          "cpu_ns": 1130000000,
+          "peak_rss_bytes": 102899712,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1156576818
+        },
+        {
+          "cpu_ns": 1130000000,
+          "peak_rss_bytes": 102912000,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1145912840
+        },
+        {
+          "cpu_ns": 1130000000,
+          "peak_rss_bytes": 102993920,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1156030086
+        },
+        {
+          "cpu_ns": 1120000000,
+          "peak_rss_bytes": 102912000,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1144310093
+        },
+        {
+          "cpu_ns": 1120000000,
+          "peak_rss_bytes": 103186432,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1144753335
+        },
+        {
+          "cpu_ns": 1140000000,
+          "peak_rss_bytes": 102961152,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1161386397
+        },
+        {
+          "cpu_ns": 1130000000,
+          "peak_rss_bytes": 102940672,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1149075335
+        },
+        {
+          "cpu_ns": 1110000000,
+          "peak_rss_bytes": 103018496,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1132938915
+        },
+        {
+          "cpu_ns": 1120000000,
+          "peak_rss_bytes": 102998016,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1147008358
+        }
+      ],
+      "status": "ok",
+      "summary": {
+        "max_peak_rss_bytes": 103284736,
+        "max_wall_ns": 1262981018,
+        "min_wall_ns": 1132938915,
+        "p50_cpu_ns": 1130000000,
+        "p50_wall_ns": 1156042107,
+        "p95_wall_ns": 1209189233,
+        "sample_count": 20
+      },
+      "warmup_samples": [
+        {
+          "cpu_ns": 1170000000,
+          "peak_rss_bytes": 104607744,
+          "result_count": 4004,
+          "result_digest": "55bcc18387b139182d6e56f73128ff03e245e20b4e42c76c7067101c983d872b",
+          "returncode": 0,
+          "wall_ns": 1186117171
+        }
+      ]
+    },
+    {
+      "first_start_sample": {
+        "cpu_ns": 4099999999,
+        "peak_rss_bytes": 93868032,
+        "result_count": 3212,
+        "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+        "returncode": 0,
+        "wall_ns": 4968240003
+      },
+      "name": "export_okf",
+      "network": "fail-closed",
+      "result_digests_stable": true,
+      "samples": [
+        {
+          "cpu_ns": 4200000000,
+          "peak_rss_bytes": 93863936,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5371509819
+        },
+        {
+          "cpu_ns": 4130000000,
+          "peak_rss_bytes": 93945856,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5330796474
+        },
+        {
+          "cpu_ns": 4179999999,
+          "peak_rss_bytes": 93794304,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5286486778
+        },
+        {
+          "cpu_ns": 4160000000,
+          "peak_rss_bytes": 94097408,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5265514194
+        },
+        {
+          "cpu_ns": 4139999999,
+          "peak_rss_bytes": 93765632,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5173254839
+        },
+        {
+          "cpu_ns": 4130000000,
+          "peak_rss_bytes": 94117888,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5094133279
+        },
+        {
+          "cpu_ns": 4139999999,
+          "peak_rss_bytes": 93802496,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5215475797
+        },
+        {
+          "cpu_ns": 4300000000,
+          "peak_rss_bytes": 94003200,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5434140225
+        },
+        {
+          "cpu_ns": 4220000000,
+          "peak_rss_bytes": 93769728,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5276317495
+        },
+        {
+          "cpu_ns": 4190000000,
+          "peak_rss_bytes": 93818880,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5271487584
+        },
+        {
+          "cpu_ns": 4179999999,
+          "peak_rss_bytes": 94167040,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5114182263
+        },
+        {
+          "cpu_ns": 4139999999,
+          "peak_rss_bytes": 93777920,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5186196887
+        },
+        {
+          "cpu_ns": 4179999999,
+          "peak_rss_bytes": 94343168,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5252730358
+        },
+        {
+          "cpu_ns": 4170000000,
+          "peak_rss_bytes": 93835264,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5228821869
+        },
+        {
+          "cpu_ns": 4190000000,
+          "peak_rss_bytes": 93798400,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5235454201
+        },
+        {
+          "cpu_ns": 4160000000,
+          "peak_rss_bytes": 93728768,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5243594430
+        },
+        {
+          "cpu_ns": 4130000000,
+          "peak_rss_bytes": 93937664,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5043918545
+        },
+        {
+          "cpu_ns": 4150000000,
+          "peak_rss_bytes": 93720576,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5202877252
+        },
+        {
+          "cpu_ns": 4149999999,
+          "peak_rss_bytes": 93724672,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5225813089
+        },
+        {
+          "cpu_ns": 4189999999,
+          "peak_rss_bytes": 93810688,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 5236751749
+        }
+      ],
+      "status": "ok",
+      "summary": {
+        "max_peak_rss_bytes": 94343168,
+        "max_wall_ns": 5434140225,
+        "min_wall_ns": 5043918545,
+        "p50_cpu_ns": 4160000000,
+        "p50_wall_ns": 5235454201,
+        "p95_wall_ns": 5371509819,
+        "sample_count": 20
+      },
+      "warmup_samples": [
+        {
+          "cpu_ns": 4099999999,
+          "peak_rss_bytes": 93868032,
+          "result_count": 3212,
+          "result_digest": "d705f6493b98f1c7c56b654a3652f485faee680aae0b16f5c66306acfca48911",
+          "returncode": 0,
+          "wall_ns": 4968240003
+        }
+      ]
+    }
+  ],
+  "schema_version": "user-experience-result.v1",
+  "source_integrity": {
+    "after_digest": "6b804dabea5673f14bfe3931b2d4efd6d668dce52b83954aaeb2c4de70c82392",
+    "before_digest": "6b804dabea5673f14bfe3931b2d4efd6d668dce52b83954aaeb2c4de70c82392",
+    "unchanged": true
+  },
+  "suite": "user-experience",
+  "uninstall": {
+    "dependencies_retained": true,
+    "sample": {
+      "cpu_ns": 10000000,
+      "peak_rss_bytes": 26456064,
+      "result_count": 0,
+      "result_digest": "bbc8a102224d148cfd4fb14fcedefd6c41abf636599045333096b2dc445be601",
+      "returncode": 0,
+      "wall_ns": 166821320
+    },
+    "status": "ok"
+  }
+}

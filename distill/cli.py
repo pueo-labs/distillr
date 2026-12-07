@@ -16,67 +16,163 @@ the test suite patches the canonical module paths directly.
 
 from __future__ import annotations
 
-import distill._bootstrap  # noqa: F401 - UTF-8 stdio side-effect
+# Intentional private compatibility re-exports for legacy test monkeypatches.
+# pyright: reportPrivateUsage=false
+from distill import _bootstrap as _bootstrap
 
 # Re-export everything from _cli_impl so tests that monkeypatch
 # attributes on ``distill.cli`` keep working.
 from distill._cli_impl import *  # noqa: F403
-from distill._cli_impl import (  # noqa: F401 - private names needed by tests
-    _append_topic_change_history,
-    _apply_ranked_channel_cap,
-    _auto_skeptical_mode,
-    _collect_topic_change_details,
-    _dedupe_candidates,
-    _dedupe_query_strings,
-    _default_report_focus,
-    _discover_fetch_videos,
-    _discover_generate_queries,
-    _discover_rerank,
-    _display_ranked_discover,
-    _effective_days,
-    _expand_learning_queries,
-    _expand_paper_queries,
-    _filter_recent_candidates,
-    _format_metric,
-    _generate_and_export_topic_brief,
-    _heuristic_learning_queries,
-    _llm_expand_learning_queries,
-    _llm_expand_paper_queries,
-    _load_topic_change_history,
-    _preflight,
-    _preview_learning_selection,
-    _process_learning_selection,
-    _process_video,
-    _RankedDiscoverItem,
-    _read_json_file,
-    _render_topic_diff_markdown,
-    _render_topic_trends_markdown,
-    _replace_case_insensitive,
-    _resolve_topic_diff_baseline,
-    _run_learning_command,
-    _run_scope_report,
-    _select_learning_videos,
-    _strip_intent_terms,
-    _strip_noise_terms,
-    _topic_diff_output_path,
-    _topic_trend_direction,
-    _topic_trends_output_path,
-    _topic_watch_alert_lines,
-    _truncate_channel_list,
-    _watch_alerts_output_path,
-    _window_label,
-    _write_topic_change_briefing,
-    _write_watch_alert_digest,
-    app,
-    console,
-    get_config,
+from distill._cli_impl import (
+    _append_topic_change_history as _append_topic_change_history,
 )
-from distill.cli_shared import format_date as _format_date  # noqa: F401
+from distill._cli_impl import (
+    _apply_ranked_channel_cap as _apply_ranked_channel_cap,
+)
+from distill._cli_impl import (
+    _auto_skeptical_mode as _auto_skeptical_mode,
+)
+from distill._cli_impl import (
+    _collect_topic_change_details as _collect_topic_change_details,
+)
+from distill._cli_impl import (
+    _dedupe_candidates as _dedupe_candidates,
+)
+from distill._cli_impl import (
+    _dedupe_query_strings as _dedupe_query_strings,
+)
+from distill._cli_impl import (
+    _default_report_focus as _default_report_focus,
+)
+from distill._cli_impl import (
+    _discover_fetch_videos as _discover_fetch_videos,
+)
+from distill._cli_impl import (
+    _discover_generate_queries as _discover_generate_queries,
+)
+from distill._cli_impl import (
+    _discover_rerank as _discover_rerank,
+)
+from distill._cli_impl import (
+    _display_ranked_discover as _display_ranked_discover,
+)
+from distill._cli_impl import (
+    _effective_days as _effective_days,
+)
+from distill._cli_impl import (
+    _expand_learning_queries as _expand_learning_queries,
+)
+from distill._cli_impl import (
+    _expand_paper_queries as _expand_paper_queries,
+)
+from distill._cli_impl import (
+    _filter_recent_candidates as _filter_recent_candidates,
+)
+from distill._cli_impl import (
+    _format_metric as _format_metric,
+)
+from distill._cli_impl import (
+    _generate_and_export_topic_brief as _generate_and_export_topic_brief,
+)
+from distill._cli_impl import (
+    _heuristic_learning_queries as _heuristic_learning_queries,
+)
+from distill._cli_impl import (
+    _llm_expand_learning_queries as _llm_expand_learning_queries,
+)
+from distill._cli_impl import (
+    _llm_expand_paper_queries as _llm_expand_paper_queries,
+)
+from distill._cli_impl import (
+    _load_topic_change_history as _load_topic_change_history,
+)
+from distill._cli_impl import (
+    _preflight as _preflight,
+)
+from distill._cli_impl import (
+    _preview_learning_selection as _preview_learning_selection,
+)
+from distill._cli_impl import (
+    _process_learning_selection as _process_learning_selection,
+)
+from distill._cli_impl import (
+    _process_video as _process_video,
+)
+from distill._cli_impl import (
+    _RankedDiscoverItem as _RankedDiscoverItem,
+)
+from distill._cli_impl import (
+    _read_json_file as _read_json_file,
+)
+from distill._cli_impl import (
+    _render_topic_diff_markdown as _render_topic_diff_markdown,
+)
+from distill._cli_impl import (
+    _render_topic_trends_markdown as _render_topic_trends_markdown,
+)
+from distill._cli_impl import (
+    _replace_case_insensitive as _replace_case_insensitive,
+)
+from distill._cli_impl import (
+    _resolve_topic_diff_baseline as _resolve_topic_diff_baseline,
+)
+from distill._cli_impl import (
+    _run_learning_command as _run_learning_command,
+)
+from distill._cli_impl import (
+    _run_scope_report as _run_scope_report,
+)
+from distill._cli_impl import (
+    _select_learning_videos as _select_learning_videos,
+)
+from distill._cli_impl import (
+    _strip_intent_terms as _strip_intent_terms,
+)
+from distill._cli_impl import (
+    _strip_noise_terms as _strip_noise_terms,
+)
+from distill._cli_impl import (
+    _topic_diff_output_path as _topic_diff_output_path,
+)
+from distill._cli_impl import (
+    _topic_trend_direction as _topic_trend_direction,
+)
+from distill._cli_impl import (
+    _topic_trends_output_path as _topic_trends_output_path,
+)
+from distill._cli_impl import (
+    _topic_watch_alert_lines as _topic_watch_alert_lines,
+)
+from distill._cli_impl import (
+    _truncate_channel_list as _truncate_channel_list,
+)
+from distill._cli_impl import (
+    _watch_alerts_output_path as _watch_alerts_output_path,
+)
+from distill._cli_impl import (
+    _window_label as _window_label,
+)
+from distill._cli_impl import (
+    _write_topic_change_briefing as _write_topic_change_briefing,
+)
+from distill._cli_impl import (
+    _write_watch_alert_digest as _write_watch_alert_digest,
+)
+from distill._cli_impl import (
+    app as app,
+)
+from distill._cli_impl import (
+    console as console,
+)
+from distill._cli_impl import (
+    get_config as get_config,
+)
+from distill.cli_shared import format_date as _shared_format_date
 from distill.commands import _site_ingest as _site_ingest_support
 
 # _file_link's canonical home is _helpers; _logic no longer imports it, so
 # re-export from the source to preserve cli._file_link for tests.
-from distill.commands._helpers import _file_link  # noqa: F401
+from distill.commands._helpers import _file_link as _file_link
 
 # Register commands defined in dedicated modules. The import side-effect
 # attaches each command to ``app``.
@@ -89,7 +185,7 @@ from distill.commands.concepts import register as _register_concepts_recovery
 
 # Home-screen/dashboard renderers moved to commands/dashboard.py; re-export
 # _show_dashboard so tests patching cli._show_dashboard keep working.
-from distill.commands.dashboard import _show_dashboard  # noqa: F401
+from distill.commands.dashboard import _show_dashboard as _show_dashboard
 from distill.commands.discover import register as _register_discover
 from distill.commands.doctor import register as _register_doctor
 from distill.commands.editorial import register as _register_editorial
@@ -99,11 +195,11 @@ from distill.commands.init import register as _register_init
 from distill.commands.intent import register as _register_intent
 from distill.commands.learn import register as _register_learn
 from distill.commands.maintain import register as _register_maintain
-from distill.commands.okf import okf_app  # noqa: F401
+from distill.commands.okf import okf_app as okf_app
 from distill.commands.okf import register as _register_okf
 from distill.commands.papers import register as _register_papers
 from distill.commands.process import register as _register_process
-from distill.commands.profile import profile_app  # noqa: F401
+from distill.commands.profile import profile_app as profile_app
 from distill.commands.profile import register as _register_profile
 from distill.commands.provider import register as _register_provider
 from distill.commands.reports import register as _register_reports
@@ -111,30 +207,51 @@ from distill.commands.reprocess import register as _register_reprocess
 from distill.commands.roles import register as _register_roles
 from distill.commands.skill import skill_app
 from distill.commands.theme import theme_app
-from distill.commands.topic import (  # noqa: F401
-    _collect_topic_bundle_files,
-    _export_topic_bundle,
-    _load_topic_profile,
-    _render_topic_summary,
-    _resolve_topic_workflow_config,
-    _run_topic_workflow,
-    _save_topic_profile,
-    _topic_bundle_manifest,
-    _topic_exists,
-    _topic_profile_path,
-    topic_app,
+from distill.commands.topic import (
+    _collect_topic_bundle_files as _collect_topic_bundle_files,
+)
+from distill.commands.topic import (
+    _export_topic_bundle as _export_topic_bundle,
+)
+from distill.commands.topic import (
+    _load_topic_profile as _load_topic_profile,
+)
+from distill.commands.topic import (
+    _render_topic_summary as _render_topic_summary,
+)
+from distill.commands.topic import (
+    _resolve_topic_workflow_config as _resolve_topic_workflow_config,
+)
+from distill.commands.topic import (
+    _run_topic_workflow as _run_topic_workflow,
+)
+from distill.commands.topic import (
+    _save_topic_profile as _save_topic_profile,
+)
+from distill.commands.topic import (
+    _topic_bundle_manifest as _topic_bundle_manifest,
+)
+from distill.commands.topic import (
+    _topic_exists as _topic_exists,
+)
+from distill.commands.topic import (
+    _topic_profile_path as _topic_profile_path,
 )
 from distill.commands.topic import (
     register as _register_topic,
 )
+from distill.commands.topic import (
+    topic_app as topic_app,
+)
 from distill.commands.topic_watch import register as _register_topic_watch
-from distill.commands.topic_watch import topic_watch_app  # noqa: F401
+from distill.commands.topic_watch import topic_watch_app as topic_watch_app
 from distill.commands.update import register as _register_update
 from distill.commands.view import register as _register_view
 from distill.commands.watch import register as _register_watch
 from distill.commands.worker import worker_app
-from distill.pipeline.costs import CostTracker  # noqa: F401
+from distill.pipeline.costs import CostTracker as CostTracker
 
+_format_date = _shared_format_date
 _content_hash = _site_ingest_support.content_hash
 _process_site_seed = _site_ingest_support.process_site_seed
 _site_section_change_summary = _site_ingest_support.site_section_change_summary

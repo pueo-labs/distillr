@@ -33,6 +33,13 @@ the comparison. Treat the timings as directional pending a hosted candidate
 run. A real Windows junction was refused both as a directory and in the
 middle of a path to a file.
 
+The [0.20.11 operator run](https://github.com/pueo-labs/distillr/actions/runs/47924547855)
+re-measured all three hosted platforms at 1,000 generated sources and 20
+samples per operation (`docs/performance/user-experience-0.20.11.md`): median
+OKF export dropped to `29.96 s` on Windows (`-13.1%` vs `34.47 s` in `0.20.9`),
+`5.24 s` on Linux, and `5.17 s` on macOS, with stable output digests across all
+samples and byte-identical Linux/macOS receipts.
+
 Repeat the first-run journey with no local model selected and the network
 unavailable. Verify that setup, provider display, and doctor agree about
 the missing model, that local routes show no cloud rates, and that arXiv

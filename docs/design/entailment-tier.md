@@ -124,6 +124,42 @@ set), site (per-page insights), and site-topic (site syntheses) - via a shared
 single-pass write, and `distill audit` counts synthesis sidecars separately
 from insight sidecars.
 
+## Calibration receipt (2026-12-07, free local CPU)
+
+The deterministic labeled calibration dataset and opt-in runner
+(`distill.eval.entailment_calibration`) were executed locally on CPU against
+`examples/library/topics/claim-verification` (82 cases: 30 supported, 30
+wrong-paper, 22 numeric/polarity-perturbed) using pinned HHEM-2.1-Open
+(`de9a5e6ba9ba49531a022dba17e35ffeb2a6fad8`, foundation `google/flan-t5-base`
+`7bcac572ce56db69c1ea7c8af255c5d7c9672fc2`) on Python 3.14.7 with
+`torch 2.14.1+cpu` and `transformers 5.27.0` (`$0.00` API spend). Full receipt:
+[`../research/evidence/2026-12-07/entailment-calibration.json`](../research/evidence/2026-12-07/entailment-calibration.json).
+
+| Threshold | Precision | Recall | F1 | Wrong-paper FP | Perturbed FP | False-flag rate |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0.30 | 0.5918 | 0.9667 | 0.7342 | 0/30 | 20/22 | 3.33% |
+| **0.50 (default)** | **0.6744** | **0.9667** | **0.7945** | **0/30** | **14/22** | **3.33%** |
+| 0.70 | 0.7250 | 0.9667 | 0.8286 | 0/30 | 11/22 | 3.33% |
+| 0.80 | 0.8788 | 0.9667 | 0.9206 | 0/30 | 4/22 | 3.33% |
+| 0.90 | 0.9655 | 0.9333 | 0.9492 | 0/30 | 1/22 | 6.67% |
+
+Decision: retain `DISTILL_ENTAILMENT_THRESHOLD=0.5` as the default.
+
+- Wrong-paper attribution swaps already reach `0/30` false passes by `0.30`,
+  and `0.50` preserves `29/30` (`96.67%`) recall on supported claims.
+- The `14/22` perturbed false passes at `0.50` come from near-verbatim sentences
+  with one perturbed number or polarity word, which is why the deterministic
+  numeric verifier runs first and owns numeric grounding.
+- Raising the default to `0.80` or `0.90` on a self-entailment fixture would
+  overfit verbatim overlap and risk false-flagging legitimately paraphrased
+  claims in live `ask` and synthesis outputs. Operators who want stricter prose
+  gating can override `DISTILL_ENTAILMENT_THRESHOLD` explicitly.
+
+Windows runtime note (2026-12-07): on Windows with `torch 2.14.1+cpu` and
+`transformers 5.27.0`, Python 3.15.2 hit a native access violation
+(`0xC0000005 <freed thread state>`) inside `from_pretrained`, while Python
+3.14.7 with the exact same package versions loaded and scored cleanly.
+
 ## Validation plan (free)
 
 - Frozen fixtures: hand-labelled supported/unsupported prose claims over the
