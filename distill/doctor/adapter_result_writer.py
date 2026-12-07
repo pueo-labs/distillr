@@ -32,6 +32,10 @@ _ADAPTER_INPUT_TOTAL_MAX_BYTES = 256 * 1024 * 1024
 _ADAPTER_MANIFEST_MAX_BYTES = 1024 * 1024
 
 
+def _empty_native_dict() -> dict[str, Any]:
+    return {}
+
+
 @dataclass(frozen=True)
 class AdapterResultWriteSpec:
     """Inputs needed to write an `adapter-result.v1` manifest after a CLI run."""
@@ -56,7 +60,7 @@ class AdapterResultWriteSpec:
     output: dict[str, Any] | str | None = None
     citations: tuple[str, ...] = ()
     receipts: tuple[str, ...] = ()
-    native: dict[str, Any] = field(default_factory=dict)
+    native: dict[str, Any] = field(default_factory=_empty_native_dict)
 
 
 def write_adapter_result_manifest(spec: AdapterResultWriteSpec) -> AdapterResultManifest:

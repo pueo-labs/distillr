@@ -6,7 +6,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from distill.doctor.adapter_workload import AdapterWorkloadPackage
 from distill.doctor.adapters import AdapterProbe
@@ -25,6 +25,10 @@ class AdapterCommandError(ValueError):
     """Raised when a command plan cannot be materialized safely."""
 
 
+def _empty_reasons() -> list[str]:
+    return []
+
+
 @dataclass(frozen=True)
 class AdapterCommandPlan:
     """Exact argv shape plus blockers for a future adapter workload run."""
@@ -37,7 +41,7 @@ class AdapterCommandPlan:
     result_text_path: str = ""
     native_usage_path: str = ""
     allowed_new_files: tuple[str, ...] = ()
-    blocked_reasons: list[str] = field(default_factory=list)
+    blocked_reasons: list[str] = field(default_factory=_empty_reasons)
 
     @property
     def ok(self) -> bool:
@@ -354,7 +358,7 @@ def _load_schema_payload(root: Path, schema_path: Path) -> Mapping[str, Any]:
         raise AdapterCommandError(f"adapter command schema is invalid JSON: {schema_path}") from exc
     if not isinstance(payload, Mapping):
         raise AdapterCommandError(f"adapter command schema must be a JSON object: {schema_path}")
-    return payload
+    return cast("Mapping[str, Any]", payload)
 
 
 def _resolve_scratch_file(root: Path, path: Path) -> Path:

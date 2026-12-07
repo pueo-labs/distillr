@@ -316,6 +316,24 @@ def _normalized_result_bytes(result: str, *, task_max_result_bytes: int | None =
     return content
 
 
+claim_token_hash = _claim_token_hash
+json_bytes = _json_bytes
+json_mapping = _json_mapping
+normalized_result_bytes = _normalized_result_bytes
+optional_creation_timestamp = _optional_creation_timestamp
+read_workspace_files = _read_workspace_files
+required_positive_int = _required_positive_int
 required_text = _required_text
 required_timestamp = _required_timestamp
+sha256 = _sha256
+staged_prompt_bytes = _staged_prompt_bytes
+validate_declared_result_limit = _validate_declared_result_limit
+validate_existing_submission = _validate_existing_submission
+validate_usage = _validate_usage
+validate_workspace_names = _validate_workspace_names
 validated_label = _validated_label
+validated_model = _validated_model
+validated_reason = _validated_reason
+validated_task_id = _validated_task_id
+validated_task_identity = _validated_task_identity
+validated_workload_filter = _validated_workload_filter

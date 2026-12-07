@@ -8,10 +8,12 @@ from typing import cast
 from docx import Document as new_document
 from docx.document import Document as DocxDocument
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 from docx.styles.style import ParagraphStyle
+from docx.text.paragraph import Paragraph
+
+from distill.library._docx_xml import oxml_element, run_xml
 
 __all__ = [
     "export_report",
@@ -120,7 +122,7 @@ def _parse_markdown(doc: DocxDocument, content: str):  # noqa: C901 - single-pas
     lines = content.split("\n")
     i = 0
     in_code_block = False
-    code_buffer = []
+    code_buffer: list[str] = []
 
     while i < len(lines):
         line = lines[i]
@@ -220,7 +222,7 @@ def _parse_markdown(doc: DocxDocument, content: str):  # noqa: C901 - single-pas
         i += 1
 
 
-def _add_formatted_text(para, text: str):
+def _add_formatted_text(para: Paragraph, text: str) -> None:
     """Add text with inline markdown formatting (bold, italic, code, confidence badges)."""
     # Pattern: **bold**, *italic*, `code`, [text](url), [Confirmed], [Reported], etc.
     pattern = re.compile(
@@ -358,7 +360,7 @@ def _add_cover_page(doc: DocxDocument, title: str, content: str):
     line_para.paragraph_format.space_after = Pt(16)
 
     # Extract metadata from content (the italic lines after H1)
-    meta_lines = []
+    meta_lines: list[str] = []
     for line in content.split("\n"):
         stripped = line.strip()
         if stripped.startswith("*") and stripped.endswith("*") and not stripped.startswith("**"):
@@ -400,7 +402,7 @@ def _add_toc(doc: DocxDocument, content: str):
     doc.add_heading("Table of Contents", level=1)
 
     # Extract H2 headings from the markdown
-    sections = []
+    sections: list[str] = []
     for line in content.split("\n"):
         stripped = line.strip()
         if stripped.startswith("## ") and not stripped.startswith("###"):
@@ -425,7 +427,7 @@ def _add_toc(doc: DocxDocument, content: str):
 def _strip_front_matter(content: str) -> str:
     """Strip the H1 title, metadata lines, and TOC section from content."""
     lines = content.split("\n")
-    result = []
+    result: list[str] = []
     skip_toc = False
     skipped_title = False
 
@@ -475,18 +477,19 @@ def _add_page_numbers(doc: DocxDocument):
 
         # Add page number field
         run = para.add_run()
-        fldChar1 = OxmlElement("w:fldChar")
+        r_xml = run_xml(run)
+        fldChar1 = oxml_element("w:fldChar")
         fldChar1.set(qn("w:fldCharType"), "begin")
-        run._r.append(fldChar1)
+        r_xml.append(fldChar1)
 
-        instrText = OxmlElement("w:instrText")
+        instrText = oxml_element("w:instrText")
         instrText.set(qn("xml:space"), "preserve")
         instrText.text = " PAGE "
-        run._r.append(instrText)
+        r_xml.append(instrText)
 
-        fldChar2 = OxmlElement("w:fldChar")
+        fldChar2 = oxml_element("w:fldChar")
         fldChar2.set(qn("w:fldCharType"), "end")
-        run._r.append(fldChar2)
+        r_xml.append(fldChar2)
 
         run.font.size = Pt(9)
         run.font.color.rgb = RGBColor(0x99, 0x99, 0x99)

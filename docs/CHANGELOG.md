@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Promote `distill/worker`, `distill/doctor`, and `distill/library` into central
+  Pyright `strict` mode (15 of 16 subpackages now centrally strict with zero
+  errors or warnings) and add a typed OOXML boundary (`distill/library/_docx_xml.py`)
+  for DOCX exporters.
+
 ## 0.20.10 (2026-12-06)
 
 ### Added

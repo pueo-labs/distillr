@@ -40,33 +40,35 @@ from distill.worker._contracts import (
     WorkerTaskError,
     WorkerTaskInvalid,
     WorkerTaskNotFound,
-    _claim_token_hash,
-    _json_bytes,
-    _json_mapping,
-    _normalized_result_bytes,
-    _optional_creation_timestamp,
-    _read_workspace_files,
-    _required_positive_int,
-    _sha256,
-    _staged_prompt_bytes,
-    _validate_declared_result_limit,
-    _validate_existing_submission,
-    _validate_usage,
-    _validate_workspace_names,
-    _validated_label,
-    _validated_model,
-    _validated_reason,
-    _validated_task_id,
-    _validated_task_identity,
-    _validated_workload_filter,
+    required_text,
 )
+from distill.worker._contracts import claim_token_hash as _claim_token_hash
+from distill.worker._contracts import json_bytes as _json_bytes
+from distill.worker._contracts import json_mapping as _json_mapping
+from distill.worker._contracts import normalized_result_bytes as _normalized_result_bytes
+from distill.worker._contracts import optional_creation_timestamp as _optional_creation_timestamp
+from distill.worker._contracts import read_workspace_files as _read_workspace_files
+from distill.worker._contracts import required_positive_int as _required_positive_int
+from distill.worker._contracts import sha256 as _sha256
+from distill.worker._contracts import staged_prompt_bytes as _staged_prompt_bytes
 from distill.worker._contracts import (
-    _required_text as _required_text,
+    validate_declared_result_limit as _validate_declared_result_limit,
 )
+from distill.worker._contracts import validate_existing_submission as _validate_existing_submission
+from distill.worker._contracts import validate_usage as _validate_usage
+from distill.worker._contracts import validate_workspace_names as _validate_workspace_names
+from distill.worker._contracts import validated_label as _validated_label
+from distill.worker._contracts import validated_model as _validated_model
+from distill.worker._contracts import validated_reason as _validated_reason
+from distill.worker._contracts import validated_task_id as _validated_task_id
+from distill.worker._contracts import validated_task_identity as _validated_task_identity
+from distill.worker._contracts import validated_workload_filter as _validated_workload_filter
 from distill.worker._models import BoundRoot as _BoundRoot
 from distill.worker._models import Claim as _Claim
 from distill.worker._models import PendingTask as _PendingTask
 from distill.worker._transition import serialized_transition
+
+_required_text = required_text
 
 
 class AgentTaskQueue:
@@ -366,10 +368,10 @@ class AgentTaskQueue:
 
     def _pending_root(self, *, create: bool) -> _BoundRoot | None:
         if create:
-            self._provider._ensure_task_dir(self._pending_dir, "pending")
+            self._provider.ensure_task_dir(self._pending_dir, "pending")
         elif not self._pending_dir.exists():
             return None
-        path = self._provider._task_root(self._pending_dir, "pending")
+        path = self._provider.task_root(self._pending_dir, "pending")
         validated = None if path is None else validated_task_root(path)
         if validated is None:
             if create:
@@ -384,8 +386,8 @@ class AgentTaskQueue:
         return root
 
     def _work_root(self) -> _BoundRoot:
-        self._provider._ensure_task_dir(self._work_dir, "work")
-        path = self._provider._task_root(self._work_dir, "work")
+        self._provider.ensure_task_dir(self._work_dir, "work")
+        path = self._provider.task_root(self._work_dir, "work")
         validated = None if path is None else validated_task_root(path)
         if validated is None:
             raise WorkerTaskInvalid("worker scratch directory is not safe")
@@ -458,7 +460,7 @@ class AgentTaskQueue:
         result_value = payload.get("result_path")
         if not isinstance(result_value, str):
             raise WorkerTaskInvalid(f"task {path.name} has no valid result path")
-        result_path = self._provider._direct_pending_result_path(
+        result_path = self._provider.direct_pending_result_path(
             Path(result_value),
             root.path,
             root.identity,
