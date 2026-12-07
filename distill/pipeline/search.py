@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -40,17 +41,9 @@ MAX_SEARCH_QUERY_TERMS = 128
 MAX_SEARCH_RESULTS = 50
 _MAX_CORPUS_ARTIFACT_BYTES = 4 * 1024 * 1024
 
-# Artifact types and their score boosts
-_TYPE_BOOST: dict[str, float] = {
-    "synthesis": 1.5,
-    "corpus": 1.5,
-    "topic_synthesis": 1.5,
-    "corpus_synthesis": 1.5,
-    "paper_synthesis": 1.5,
-    "site_synthesis": 1.5,
-}
-
-_HEADING_BOOST = 2.0
+_BM25_K1 = 1.2
+_BM25_B = 0.75
+_HEADING_TF_BONUS = 2
 
 # Patterns for detecting artifact types from file paths/names
 _ARTIFACT_TYPE_PATTERNS: list[tuple[str, str]] = [
@@ -137,23 +130,26 @@ def _validated_terms(query: str, limit: int) -> list[str]:
     return terms
 
 
-def search_corpus(
+@dataclass(frozen=True, slots=True)
+class _IndexedDoc:
+    """One searchable topic artifact prepared for corpus-level BM25 scoring."""
+
+    rel_path: str
+    body: str
+    artifact_type: str
+    content_sha256: str
+    origin: Literal["source", "derived", "unknown"]
+    term_counts: Counter[str]
+    heading_terms: frozenset[str]
+    doc_len: int
+
+
+def _collect_searchable_docs(
     config: DistillConfig,
-    topic: str,
-    query: str,
-    *,
-    limit: int = 10,
-) -> list[SearchResult]:
-    """Search all artifacts in a topic, return ranked results."""
-    terms = _validated_terms(query, limit)
-    if not terms:
-        return []
-
-    topic_dir = config.topic_dir(topic)
-    if not topic_dir.exists():
-        return []
-
-    results: list[SearchResult] = []
+    topic_dir: Path,
+) -> list[_IndexedDoc]:
+    """Read and tokenize all valid searchable artifacts in ``topic_dir``."""
+    docs: list[_IndexedDoc] = []
     library_root = config.library_dir
     trusted_insights = {
         ref.path: ref for ref in discover_insights(topic_dir, confinement_root=library_root)
@@ -185,24 +181,65 @@ def search_corpus(
         if not body.strip():
             continue
 
-        rel_path_obj = md_file.relative_to(library_root)
-        artifact_type = _detect_artifact_type(md_file, rel_path_obj)
-        score = _score_document(body, terms, artifact_type)
-
-        if score <= 0:
+        tokens = _tokenize_doc(body)
+        if not tokens:
             continue
-
-        preview = _generate_preview(body, terms)
-        rel_path = rel_path_obj.as_posix()
-
-        results.append(
-            SearchResult(
-                path=rel_path,
-                preview=preview,
-                score=score,
-                artifact_type=artifact_type,
+        rel_path_obj = md_file.relative_to(library_root)
+        docs.append(
+            _IndexedDoc(
+                rel_path=rel_path_obj.as_posix(),
+                body=body,
+                artifact_type=_detect_artifact_type(md_file, rel_path_obj),
                 content_sha256=insight_content_sha256(content),
                 origin=_artifact_origin(md_file, frontmatter),
+                term_counts=Counter(tokens),
+                heading_terms=_extract_heading_terms(body),
+                doc_len=len(tokens),
+            )
+        )
+    return docs
+
+
+def search_corpus(
+    config: DistillConfig,
+    topic: str,
+    query: str,
+    *,
+    limit: int = 10,
+) -> list[SearchResult]:
+    """Search all artifacts in a topic with whole-word BM25 ranking."""
+    terms = _validated_terms(query, limit)
+    if not terms:
+        return []
+
+    topic_dir = config.topic_dir(topic)
+    if not topic_dir.exists():
+        return []
+
+    docs = _collect_searchable_docs(config, topic_dir)
+    if not docs:
+        return []
+
+    doc_count = len(docs)
+    avg_dl = sum(doc.doc_len for doc in docs) / doc_count
+    doc_freq = {term: sum(1 for doc in docs if doc.term_counts.get(term, 0) > 0) for term in terms}
+    idfs = {
+        term: math.log(1.0 + (doc_count - df + 0.5) / (df + 0.5)) for term, df in doc_freq.items()
+    }
+
+    results: list[SearchResult] = []
+    for doc in docs:
+        score = _score_bm25(doc, terms, idfs, avg_dl=avg_dl)
+        if score <= 0.0:
+            continue
+        results.append(
+            SearchResult(
+                path=doc.rel_path,
+                preview=_generate_preview(doc.body, terms),
+                score=score,
+                artifact_type=doc.artifact_type,
+                content_sha256=doc.content_sha256,
+                origin=doc.origin,
             )
         )
 
@@ -283,9 +320,24 @@ def extract_section(content: str, section_name: str) -> tuple[str, bool]:
     return ("\n".join(section_lines).strip(), True)
 
 
+def _tokenize_doc(text: str) -> list[str]:
+    """Tokenize text into whole-word lowercase terms, preserving multiplicities."""
+    return [t for t in re.split(r"[\s\W]+", text.lower()) if t]
+
+
 def _tokenize(text: str) -> list[str]:
     """Tokenize text into unique lowercase terms while preserving order."""
-    return list(dict.fromkeys(t for t in re.split(r"[\s\W]+", text.lower()) if t))
+    return list(dict.fromkeys(_tokenize_doc(text)))
+
+
+def _extract_heading_terms(body: str) -> frozenset[str]:
+    """Return unique whole-word terms appearing in markdown headings."""
+    terms: set[str] = set()
+    for line in body.split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            terms.update(_tokenize_doc(stripped))
+    return frozenset(terms)
 
 
 def _detect_artifact_type(path: Path, relative_path: Path) -> str:
@@ -310,44 +362,32 @@ def _detect_artifact_type(path: Path, relative_path: Path) -> str:
     return "insights"
 
 
-def _score_document(body: str, terms: list[str], artifact_type: str) -> float:
-    """Score a document against query terms."""
-    body_lower = body.lower()
-    lines = body_lower.split("\n")
-
-    matched_terms = 0
-    total_hits = 0
-
+def _score_bm25(
+    doc: _IndexedDoc,
+    terms: list[str],
+    idfs: dict[str, float],
+    *,
+    avg_dl: float,
+) -> float:
+    """Score one document with whole-word BM25 (IDF + length normalization, no type boost)."""
+    score = 0.0
+    norm = 1.0 - _BM25_B + _BM25_B * (doc.doc_len / max(avg_dl, 1.0))
     for term in terms:
-        count = body_lower.count(term)
-        if count > 0:
-            matched_terms += 1
-            total_hits += count
-
-            # Check for heading boost
-            for line in lines:
-                stripped = line.strip()
-                if stripped.startswith("#") and term in stripped:
-                    total_hits += int(_HEADING_BOOST)
-                    break
-
-    if matched_terms == 0:
-        return 0.0
-
-    # Base score: fraction of query terms matched x log-scaled hit count
-    base = (matched_terms / len(terms)) * (1 + math.log(max(total_hits, 1)))
-
-    # Type boost for higher-level artifacts
-    type_boost = _TYPE_BOOST.get(artifact_type, 1.0)
-
-    return base * type_boost
+        tf = doc.term_counts.get(term, 0)
+        if tf <= 0:
+            continue
+        effective_tf = tf + (_HEADING_TF_BONUS if term in doc.heading_terms else 0)
+        denom = effective_tf + _BM25_K1 * norm
+        score += idfs[term] * (effective_tf * (_BM25_K1 + 1.0)) / denom
+    return score
 
 
 def _generate_preview(body: str, terms: list[str]) -> str:
-    """Generate a single-line preview ≤120 chars from artifact content."""
+    """Generate a single-line preview <=120 chars from artifact content."""
     lines = body.split("\n")
+    term_set = set(terms)
 
-    # Find first line containing a query term match
+    # Find first line containing a whole-word query term match
     best_line = ""
     for line in lines:
         stripped = line.strip()
@@ -356,8 +396,7 @@ def _generate_preview(body: str, terms: list[str]) -> str:
         # Skip pure heading markers
         if re.match(r"^#{1,6}\s*$", stripped):
             continue
-        line_lower = stripped.lower()
-        if any(term in line_lower for term in terms):
+        if term_set & set(_tokenize_doc(stripped)):
             best_line = stripped
             break
 

@@ -1,15 +1,11 @@
-"""Surface contested concepts for ``distill health``.
+"""Surface contested concepts for ``distill health`` and ``distill audit``.
 
-A contested concept is one where the corpus has at least one source on
-each side -- both helpful and harmful evidence are present. The merge
-layer sets ``MergedConcept.contested`` to True under this condition;
-this module is the read path that finds them by walking a topic dir's
-``concepts.jsonl`` and ``entities.jsonl`` exports.
-
-We read from the JSONL exports rather than parsing every concept .md
-file: the JSONL files are written by the merge step and are guaranteed
-in sync with the per-concept notes. Reading JSONL is also cheaper and
-gives us scalar fields directly.
+A concept is flagged ``contested`` when both credal upper bounds are positive
+(``helpful_evidence.upper > 0 and harmful_evidence.upper > 0``). That includes
+both confirmed disagreement (both lower bounds >= 1) and possible disagreement
+arising from neutral/ambiguous mentions. This module reads ``concepts.jsonl``
+and ``entities.jsonl`` and preserves both lower and upper bounds so downstream
+surfaces can separate confirmed disagreement from neutral-only ambiguity.
 """
 
 # pyright: strict
@@ -28,7 +24,7 @@ __all__ = ["ContestedConcept", "find_contested"]
 
 @dataclass(frozen=True, slots=True)
 class ContestedConcept:
-    """Lightweight view of a contested concept for surfacing in health output."""
+    """View of a contested concept carrying both credal bounds for health and audit."""
 
     name: str
     slug: str
@@ -37,10 +33,28 @@ class ContestedConcept:
     source_count: int
     helpful_count: int
     harmful_count: int
+    helpful_lower: int = 0
+    harmful_lower: int = 0
+    neutral_count: int = 0
 
     @property
     def is_entity(self) -> bool:
         return self.kind in {"person", "organization", "vendor"}
+
+    @property
+    def confirmed_disagreement(self) -> bool:
+        """True when at least one source is explicitly helpful and one explicitly harmful."""
+        return self.helpful_lower >= 1 and self.harmful_lower >= 1
+
+    def format_bounds(self) -> str:
+        """Format credal bounds honestly, naming neutral ambiguity when present."""
+        if self.helpful_lower == self.helpful_count and self.harmful_lower == self.harmful_count:
+            return f"{self.helpful_count} helpful / {self.harmful_count} harmful"
+        return (
+            f"helpful {self.helpful_lower}..{self.helpful_count}, "
+            f"harmful {self.harmful_lower}..{self.harmful_count} "
+            f"({self.neutral_count} neutral)"
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -51,6 +65,10 @@ class ContestedConcept:
             "source_count": self.source_count,
             "helpful_count": self.helpful_count,
             "harmful_count": self.harmful_count,
+            "helpful_lower": self.helpful_lower,
+            "harmful_lower": self.harmful_lower,
+            "neutral_count": self.neutral_count,
+            "confirmed_disagreement": self.confirmed_disagreement,
             "is_entity": self.is_entity,
         }
 
@@ -81,30 +99,51 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def _extract_bounds(row: dict[str, Any], interval_key: str, scalar_key: str) -> tuple[int, int]:
+    """Return ``(lower, upper)`` from an interval array or legacy scalar count."""
+    upper = _as_int(row.get(scalar_key))
+    raw_interval = row.get(interval_key)
+    if isinstance(raw_interval, list):
+        items = cast("list[object]", raw_interval)
+        if len(items) == 2:
+            lower = _as_int(items[0])
+            hi = _as_int(items[1])
+            return max(0, min(lower, hi)), max(0, hi)
+    return max(0, upper), max(0, upper)
+
+
 def find_contested(topic_dir: Path) -> list[ContestedConcept]:
     """Return every contested concept and entity for the topic.
 
-    Sort order: source_count descending (most-evidence-having concepts
-    surface first), then alphabetically by slug for ties. Stable order
-    means health output diffs cleanly across runs.
+    Includes concepts where both credal upper bounds are positive (confirmed
+    disagreement and neutral/ambiguous mentions). Sort order: source_count
+    descending, then alphabetically by slug for ties.
     """
     rows = _read_jsonl(concepts_jsonl_path(topic_dir)) + _read_jsonl(entities_jsonl_path(topic_dir))
     contested = [r for r in rows if r.get("contested")]
     # Sort defensively: a malformed row with a non-numeric ``source_count`` must
     # not raise a TypeError from the unary-negate sort key.
     contested.sort(key=lambda r: (-_as_int(r.get("source_count")), str(r.get("slug", ""))))
-    return [
-        ContestedConcept(
-            name=str(r.get("name", "")),
-            slug=str(r.get("slug", "")),
-            kind=str(r.get("kind", "")),
-            topic=str(r.get("topic", "")),
-            source_count=_as_int(r.get("source_count")),
-            helpful_count=_as_int(r.get("helpful_count")),
-            harmful_count=_as_int(r.get("harmful_count")),
+    results: list[ContestedConcept] = []
+    for r in contested:
+        helpful_lower, helpful_upper = _extract_bounds(r, "helpful_evidence", "helpful_count")
+        harmful_lower, harmful_upper = _extract_bounds(r, "harmful_evidence", "harmful_count")
+        neutral_count = max(0, helpful_upper - helpful_lower, harmful_upper - harmful_lower)
+        results.append(
+            ContestedConcept(
+                name=str(r.get("name", "")),
+                slug=str(r.get("slug", "")),
+                kind=str(r.get("kind", "")),
+                topic=str(r.get("topic", "")),
+                source_count=_as_int(r.get("source_count")),
+                helpful_count=helpful_upper,
+                harmful_count=harmful_upper,
+                helpful_lower=helpful_lower,
+                harmful_lower=harmful_lower,
+                neutral_count=neutral_count,
+            )
         )
-        for r in contested
-    ]
+    return results
 
 
 def _as_int(value: object) -> int:

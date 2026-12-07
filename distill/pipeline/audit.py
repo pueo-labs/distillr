@@ -732,15 +732,32 @@ def _health_section(report: AuditReport) -> list[str]:
     return lines
 
 
+def _format_contested_finding(c: ContestedFinding) -> str:
+    helpful_hi = c["helpful"]
+    harmful_hi = c["harmful"]
+    helpful_lo = c.get("helpful_lower", helpful_hi)
+    harmful_lo = c.get("harmful_lower", harmful_hi)
+    neutral = c.get("neutral", max(0, helpful_hi - helpful_lo, harmful_hi - harmful_lo))
+    confirmed = c.get("confirmed_disagreement", helpful_lo >= 1 and harmful_lo >= 1)
+    if helpful_lo == helpful_hi and harmful_lo == harmful_hi:
+        counts = f"{helpful_hi} helpful / {harmful_hi} harmful"
+    else:
+        counts = (
+            f"helpful {helpful_lo}..{helpful_hi}, harmful {harmful_lo}..{harmful_hi} "
+            f"({neutral} neutral)"
+        )
+    status = "confirmed disagreement" if confirmed else "possible disagreement"
+    return f"- **{c['name']}** ({c['kind']}): {counts} across {c['sources']} source(s) [{status}]"
+
+
 def _contested_section(report: AuditReport) -> list[str]:
-    lines = ["## Contested concepts (incompatible evidence -- strategic signal, not noise)", ""]
+    lines = [
+        "## Contested concepts (confirmed and possible disagreement via upper bounds)",
+        "",
+    ]
     if not report.contested:
         return [*lines, "- None recorded."]
-    lines += [
-        f"- **{c['name']}** ({c['kind']}): {c['helpful']} helpful / {c['harmful']} harmful "
-        f"across {c['sources']} source(s)"
-        for c in report.contested[:15]
-    ]
+    lines += [_format_contested_finding(c) for c in report.contested[:15]]
     if len(report.contested) > 15:
         lines.append(f"- ... and {len(report.contested) - 15} more")
     return lines

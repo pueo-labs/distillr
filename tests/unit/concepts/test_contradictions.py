@@ -194,3 +194,94 @@ def test_read_jsonl_empty_lines_and_read_error(tmp_path: Path) -> None:
     # Read error
     with patch.object(Path, "read_text", side_effect=OSError("Permission denied")):
         assert _read_jsonl(p) == []
+
+
+def test_contested_bounds_separate_confirmed_disagreement_from_neutral_only(tmp_path: Path) -> None:
+    from distill.concepts.exports import concepts_jsonl_path
+    from distill.pipeline.audit import _contested_section
+    from distill.pipeline.audit_records import AuditReport, StalenessRollup, VerifyRollup
+
+    rows = [
+        {
+            "name": "All Neutral",
+            "slug": "all_neutral",
+            "kind": "technique",
+            "topic": "t",
+            "source_count": 3,
+            "helpful_evidence": [0, 3],
+            "harmful_evidence": [0, 3],
+            "helpful_count": 3,
+            "harmful_count": 3,
+            "contested": True,
+        },
+        {
+            "name": "Mostly Helpful",
+            "slug": "mostly_helpful",
+            "kind": "technique",
+            "topic": "t",
+            "source_count": 6,
+            "helpful_evidence": [5, 6],
+            "harmful_evidence": [0, 1],
+            "helpful_count": 6,
+            "harmful_count": 1,
+            "contested": True,
+        },
+        {
+            "name": "Real Split",
+            "slug": "real_split",
+            "kind": "technique",
+            "topic": "t",
+            "source_count": 3,
+            "helpful_evidence": [2, 2],
+            "harmful_evidence": [1, 1],
+            "helpful_count": 2,
+            "harmful_count": 1,
+            "contested": True,
+        },
+    ]
+    jsonl_path = concepts_jsonl_path(tmp_path)
+    jsonl_path.parent.mkdir(parents=True, exist_ok=True)
+    jsonl_path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+    found = {c.slug: c for c in find_contested(tmp_path)}
+    assert found["all_neutral"].confirmed_disagreement is False
+    assert found["all_neutral"].helpful_lower == 0
+    assert found["all_neutral"].harmful_lower == 0
+    assert found["all_neutral"].neutral_count == 3
+    assert found["all_neutral"].format_bounds() == "helpful 0..3, harmful 0..3 (3 neutral)"
+
+    assert found["mostly_helpful"].confirmed_disagreement is False
+    assert found["mostly_helpful"].neutral_count == 1
+
+    assert found["real_split"].confirmed_disagreement is True
+    assert found["real_split"].neutral_count == 0
+    assert found["real_split"].format_bounds() == "2 helpful / 1 harmful"
+
+    report = AuditReport(
+        topic="t",
+        health_warnings=[],
+        contested=[
+            {
+                "name": c.name,
+                "kind": "concept",
+                "helpful": c.helpful_count,
+                "harmful": c.harmful_count,
+                "sources": c.source_count,
+                "helpful_lower": c.helpful_lower,
+                "harmful_lower": c.harmful_lower,
+                "neutral": c.neutral_count,
+                "confirmed_disagreement": c.confirmed_disagreement,
+            }
+            for c in found.values()
+        ],
+        broken_links=[],
+        gaps=[],
+        next_actions=[],
+        verify=VerifyRollup(insights_total=0, checked=0, clean=0),
+        staleness=StalenessRollup(),
+    )
+    rendered = "\n".join(_contested_section(report))
+    assert "incompatible evidence" not in rendered
+    assert "helpful 0..3, harmful 0..3 (3 neutral)" in rendered
+    assert "[possible disagreement]" in rendered
+    assert "[confirmed disagreement]" in rendered

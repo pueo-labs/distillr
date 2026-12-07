@@ -54,17 +54,64 @@ __all__ = [
 
 DEFAULT_SOURCE_THRESHOLD = 3
 
-# Trailing plural -s only when the word is at least 4 chars AND the
-# character before the terminal -s is itself not an 's'. The 4-char floor
-# preserves short acronyms ("css", "ml", "ai"); the non-s requirement
-# preserves -ss endings ("less", "pass", "address") and -- importantly --
-# keeps the function idempotent: without it, a double-s tail like "000ss"
-# strips to "000s" and a second application strips to "000", violating
-# canonicalize(canonicalize(x)) == canonicalize(x).
-_TRAILING_PLURAL = re.compile(r"(\w{2}[^\Ws])s\b")
+# Trailing plural -s only when the word is at least 4 chars, is not an
+# invariant/protected word, and does not end in a suffix where stripping -s
+# corrupts singular English words (-ss, -is, -us, -ics, -ies, -as, -os).
+# Acronym plurals such as GPUs/CPUs/APIs/CLIs/TPUs still strip to their
+# singular form while preserving idempotence.
+_WORD_RE = re.compile(r"\w+")
+_ACRONYM_PLURAL_RE = re.compile(r"^[A-Z0-9]{2,}s$")
+_ACRONYM_PLURAL_LOWER = frozenset({"gpus", "cpus", "tpus", "npus", "apis", "clis", "guis"})
+_PROTECTED_SUFFIXES = ("ss", "is", "us", "ics", "ies", "as", "os")
+_INVARIANT_WORDS = frozenset(
+    {
+        "news",
+        "means",
+        "arms",
+        "series",
+        "species",
+        "lens",
+        "chaos",
+        "physics",
+        "bias",
+        "pandas",
+        "mathematics",
+        "statistics",
+        "economics",
+        "dynamics",
+        "ethics",
+        "analytics",
+        "logistics",
+        "semantics",
+        "mechanics",
+        "robotics",
+        "genetics",
+        "acoustics",
+        "optics",
+        "tactics",
+        "politics",
+        "graphics",
+        "linguistics",
+        "electronics",
+        "diagnostics",
+        "heuristics",
+    }
+)
 _TRAILING_PUNCT = re.compile(r"[\s\W_]+$")
 _LEADING_PUNCT = re.compile(r"^[\s\W_]+")
 _INNER_WS = re.compile(r"\s+")
+
+
+def _depluralize_match(match: re.Match[str]) -> str:
+    raw = match.group(0)
+    lower = raw.lower()
+    if len(lower) < 4 or not lower.endswith("s"):
+        return lower
+    if _ACRONYM_PLURAL_RE.fullmatch(raw) or lower in _ACRONYM_PLURAL_LOWER:
+        return lower[:-1]
+    if lower in _INVARIANT_WORDS or lower.endswith(_PROTECTED_SUFFIXES):
+        return lower
+    return lower[:-1]
 
 
 def _grouping_is_canonical(grouped: OrderedDict[str, list[ConceptMention]]) -> bool:
@@ -110,7 +157,7 @@ def _canonicalize_impl(name: str) -> str:
     """Mechanical canonical form of a concept name.
 
     Lowercase, collapse whitespace, strip trailing/leading punctuation,
-    drop trailing plural-s on words of length 4+. Idempotent:
+    drop trailing plural-s on non-invariant words of length 4+. Idempotent:
     ``canonicalize(canonicalize(x)) == canonicalize(x)``. Property tested.
 
     Returns the empty string for inputs that canonicalize to nothing
@@ -119,16 +166,15 @@ def _canonicalize_impl(name: str) -> str:
     """
     if not name:
         return ""
-    folded = name.lower()
-    folded = _LEADING_PUNCT.sub("", folded)
-    folded = _TRAILING_PUNCT.sub("", folded)
-    folded = _INNER_WS.sub(" ", folded).strip()
-    if not folded:
+    cleaned = _LEADING_PUNCT.sub("", name)
+    cleaned = _TRAILING_PUNCT.sub("", cleaned)
+    cleaned = _INNER_WS.sub(" ", cleaned).strip()
+    if not cleaned:
         return ""
     # Strip possessive apostrophe-s so "OpenAI's" matches "openai"
-    if folded.endswith("'s"):
-        folded = folded[:-2]
-    folded = _TRAILING_PLURAL.sub(r"\1", folded)
+    while cleaned.lower().endswith("'s"):
+        cleaned = cleaned[:-2]
+    folded = _WORD_RE.sub(_depluralize_match, cleaned).lower()
     folded = _TRAILING_PUNCT.sub("", folded).strip()
     return folded
 

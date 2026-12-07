@@ -93,6 +93,10 @@ def _build_report(
             "helpful": c.helpful_count,
             "harmful": c.harmful_count,
             "sources": c.source_count,
+            "helpful_lower": c.helpful_lower,
+            "harmful_lower": c.harmful_lower,
+            "neutral": c.neutral_count,
+            "confirmed_disagreement": c.confirmed_disagreement,
         }
         for c in (find_contested(topic_dir) if topic_dir.exists() else [])
     ]

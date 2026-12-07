@@ -80,6 +80,31 @@ def _stem(rel_path: str) -> str:
     return Path(rel_path).stem
 
 
+_SYNTHESIS_ARTIFACT_TYPES = frozenset({"synthesis", "corpus"})
+_MAX_SYNTHESIS_SLOTS = 1
+
+
+def _select_ask_results(results: list[SearchResult], *, limit: int) -> list[SearchResult]:
+    """Keep up to ``limit`` hits while capping derived syntheses to at most one slot."""
+    selected: list[SearchResult] = []
+    synthesis_count = 0
+    for hit in results:
+        if hit.artifact_type in _SYNTHESIS_ARTIFACT_TYPES:
+            if synthesis_count >= _MAX_SYNTHESIS_SLOTS:
+                continue
+            synthesis_count += 1
+        selected.append(hit)
+        if len(selected) >= limit:
+            break
+    return selected
+
+
+def _origin_label(result: SearchResult) -> str:
+    if result.origin == "derived" and result.artifact_type in _SYNTHESIS_ARTIFACT_TYPES:
+        return "derived (topic synthesis)"
+    return result.origin
+
+
 def _gather_sources(
     config: DistillConfig,
     topic: str,
@@ -91,7 +116,8 @@ def _gather_sources(
     source_receipts: list[tuple[str, str]] | None = None,
 ) -> tuple[list[str], str, str]:
     """Retrieve top-K artifacts; return (stems, prompt block, concatenated receipt)."""
-    results = search_corpus(config, topic, question, limit=_TOP_K)
+    raw_results = search_corpus(config, topic, question, limit=_TOP_K + 3)
+    results = _select_ask_results(raw_results, limit=_TOP_K)
     stems: list[str] = []
     blocks: list[str] = []
     receipt_parts: list[str] = []
@@ -112,7 +138,7 @@ def _gather_sources(
             snapshots.append(r)
         if source_receipts is not None:
             source_receipts.append((stem, body))
-        blocks.append(f"[{stem}]\nArtifact: {r.path}\nOrigin: {r.origin}\n{body}")
+        blocks.append(f"[{stem}]\nArtifact: {r.path}\nOrigin: {_origin_label(r)}\n{body}")
         receipt_parts.append(body)
     return stems, "\n\n---\n\n".join(blocks), "\n\n".join(receipt_parts)
 

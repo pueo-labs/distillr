@@ -70,6 +70,49 @@ class TestCanonicalize:
     def test_strips_trailing_punct(self) -> None:
         assert canonicalize("rotation!!") == "rotation"
 
+    def test_distinct_names_do_not_collide_on_trailing_s(self) -> None:
+        assert canonicalize("news") == "news"
+        assert canonicalize("new") == "new"
+        assert canonicalize("news") != canonicalize("new")
+
+        assert canonicalize("means") == "means"
+        assert canonicalize("mean") == "mean"
+        assert canonicalize("means") != canonicalize("mean")
+
+        assert canonicalize("arms") == "arms"
+        assert canonicalize("ARM") == "arm"
+        assert canonicalize("arms") != canonicalize("ARM")
+
+        assert canonicalize("pandas") == "pandas"
+        assert canonicalize("panda") == "panda"
+        assert canonicalize("pandas") != canonicalize("panda")
+
+        assert canonicalize("lens") == "lens"
+        assert canonicalize("bias") == "bias"
+        assert canonicalize("series") == "series"
+        assert canonicalize("analysis") == "analysis"
+        assert canonicalize("chaos") == "chaos"
+        assert canonicalize("physics") == "physics"
+        assert canonicalize("species") == "species"
+        assert canonicalize("corpus") == "corpus"
+
+    def test_common_and_acronym_plurals_still_merge(self) -> None:
+        assert canonicalize("agents") == "agent"
+        assert canonicalize("GPUs") == "gpu"
+        assert canonicalize("gpus") == "gpu"
+        assert canonicalize("GPU") == "gpu"
+        assert canonicalize("APIs") == "api"
+        assert canonicalize("embeddings") == "embedding"
+        groups = group_mentions(
+            [
+                _mention(source="A", name="ARM"),
+                _mention(source="B", name="arms"),
+                _mention(source="C", name="news"),
+                _mention(source="D", name="new"),
+            ]
+        )
+        assert set(groups) == {"arm", "arms", "new", "news"}
+
     @given(s=st.text(min_size=0, max_size=200))
     @settings(max_examples=200)
     # Discovered failure (0.8.1 fix): "000ss" stripped to "000s" then "000",

@@ -77,6 +77,18 @@ def _row_bool(row: ConceptJsonRow, key: str) -> bool:
     return value if isinstance(value, bool) else False
 
 
+def _row_bounds(row: ConceptJsonRow, interval_key: str, scalar_key: str) -> tuple[int, int]:
+    upper = max(0, _row_int(row, scalar_key))
+    raw = row.get(interval_key)
+    if isinstance(raw, list):
+        items = cast("list[object]", raw)
+        if len(items) == 2:
+            lo = items[0] if isinstance(items[0], int) and not isinstance(items[0], bool) else 0
+            hi = items[1] if isinstance(items[1], int) and not isinstance(items[1], bool) else upper
+            return max(0, min(lo, hi)), max(0, hi)
+    return upper, upper
+
+
 def _read_topic_note(path: Path, topic_dir: Path, library_dir: Path) -> str | None:
     """Read a regular note whose lexical path remains inside its trusted topic."""
 
@@ -240,7 +252,8 @@ def find_concepts(
         topic: Topic name to search within.
         query: Optional substring filter on concept name (case-insensitive).
         kind: Optional kind filter: technique/architecture/dataset/metric/person/organization/vendor.
-        contested_only: Restrict to concepts where both helpful and harmful evidence exist.
+        contested_only: Restrict to concepts where upper bounds on both helpful and harmful
+            evidence are positive (includes confirmed disagreement and neutral/ambiguous mentions).
         limit: Max rows to return.
     """
     config = load_config()
@@ -277,14 +290,21 @@ def find_concepts(
         is_entity = kind_value in {"person", "organization", "vendor"}
         slug = _row_str(r, "slug")
         path = f"topics/{topic}/{'entities' if is_entity else 'concepts'}/{slug}.md"
+        helpful_lo, helpful_hi = _row_bounds(r, "helpful_evidence", "helpful_count")
+        harmful_lo, harmful_hi = _row_bounds(r, "harmful_evidence", "harmful_count")
+        neutral_count = max(0, helpful_hi - helpful_lo, harmful_hi - harmful_lo)
         results.append(
             {
                 "path": path,
                 "name": _row_str(r, "name"),
                 "kind": kind_value,
                 "source_count": _row_int(r, "source_count"),
-                "helpful_count": _row_int(r, "helpful_count"),
-                "harmful_count": _row_int(r, "harmful_count"),
+                "helpful_count": helpful_hi,
+                "harmful_count": harmful_hi,
+                "helpful_lower": helpful_lo,
+                "harmful_lower": harmful_lo,
+                "neutral_count": neutral_count,
+                "confirmed_disagreement": helpful_lo >= 1 and harmful_lo >= 1,
                 "contested": _row_bool(r, "contested"),
             }
         )
