@@ -272,7 +272,7 @@ def test_papers_workers_are_strictly_bounded_by_the_cli(paper_config):
     result = _invoke_papers("--workers", "4")
 
     assert result.exit_code == 2
-    assert "not in the range 1<=x<=3" in result.output
+    assert "less than or equal to 3" in result.output or "not in the range 1<=x<=3" in result.output
 
 
 def test_completed_paper_turns_missing_results_and_write_failures_into_item_errors(

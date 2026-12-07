@@ -86,13 +86,25 @@ class TestEnvFileHelpers:
         path = tmp_path / ".env"
         path.write_text("XAI_API_KEY=old\n", encoding="utf-8")
         closed = []
+        real_fstat = os.fstat
+        real_close = os.close
         monkeypatch.setattr(init_mod.os, "open", lambda file_path, flags: 41)
         monkeypatch.setattr(
             init_mod.os,
             "fstat",
-            lambda descriptor: SimpleNamespace(st_mode=stat.S_IFDIR),
+            lambda descriptor: (
+                SimpleNamespace(st_mode=stat.S_IFDIR)
+                if descriptor == 41
+                else real_fstat(descriptor)
+            ),
         )
-        monkeypatch.setattr(init_mod.os, "close", lambda descriptor: closed.append(descriptor))
+        monkeypatch.setattr(
+            init_mod.os,
+            "close",
+            lambda descriptor: (
+                closed.append(descriptor) if descriptor == 41 else real_close(descriptor)
+            ),
+        )
 
         with pytest.raises(ValueError, match="non-file env path"):
             init_mod._open_existing_env(path)

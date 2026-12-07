@@ -769,20 +769,20 @@ class TestDoctorJsonExtras:
         def validate(provider, cfg, *, model=""):
             del cfg
             if provider == "gemini":
-                assert model == "gemini-2.5-flash"
+                assert model == "gemini-3.5-flash-lite"
                 return ("ok", model)
             return ("missing", "") if provider == "xai" else ("not_set", "")
 
         monkeypatch.setattr(doctor_mod, "_doctor_validate_key", validate)
         monkeypatch.setenv("DISTILL_PROVIDER", "gemini")
-        monkeypatch.setenv("DISTILL_MODEL", "gemini-2.5-flash")
+        monkeypatch.setenv("DISTILL_MODEL", "gemini-3.5-flash-lite")
 
         result = runner.invoke(cli.app, ["doctor", "--json"])
         data = json.loads(result.output)["data"]
 
         assert data["ready"] is True
         assert data["configured_route"]["provider"] == "gemini"
-        assert data["configured_route"]["model"] == "gemini-2.5-flash"
+        assert data["configured_route"]["model"] == "gemini-3.5-flash-lite"
         assert data["configured_route"]["ready"] is True
 
     def test_json_readiness_rejects_cloud_probe_for_a_different_model(self, tmp_path, monkeypatch):
