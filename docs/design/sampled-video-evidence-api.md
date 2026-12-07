@@ -13,13 +13,21 @@ from distill.llm.router import RouterConfig
 from distill.pipeline.analysis.video_evidence import analyze_local_video_evidence
 
 local = RouterConfig(
-    provider="ollama", model=installed_vision_model,
-    analysis_provider="ollama", cost_mode="no-metered",
-    fallback_provider="", fallback_model="",
+    provider="ollama",
+    model=installed_vision_model,
+    analysis_provider="ollama",
+    cost_mode="no-metered",
+    fallback_provider="",
+    fallback_model="",
 )
 result = analyze_local_video_evidence(
-    title, captured_text, frames, frame_root, config,
-    router_config=local, tracker=tracker,
+    title,
+    captured_text,
+    frames,
+    frame_root,
+    config,
+    router_config=local,
+    tracker=tracker,
     transcript_origin="asr",
     transcript_source_sha256=captured_text_source_sha256,
     max_tokens=4096,
@@ -40,7 +48,11 @@ For separately authorized text processing, use explicit routes:
 from distill.pipeline.analysis.video_evidence import analyze_sampled_video_evidence
 
 result = analyze_sampled_video_evidence(
-    title, captured_text, frames, frame_root, config,
+    title,
+    captured_text,
+    frames,
+    frame_root,
+    config,
     vision_router_config=local,
     text_router_config=approved_text_router,
     tracker=approved_budget_tracker,

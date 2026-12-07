@@ -9,11 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Adopt the shared `AGENTS.md` baseline v1 instructions and add a one-line root
+  `CLAUDE.md` (`@AGENTS.md`).
+- Update CI and container `uv` pins to `0.13.13`, `uv_build` range to
+  `>=0.13.9,<0.14.0`, GitHub Actions commit SHAs (`setup-uv` v10.4.2,
+  `upload-artifact` v7.0.2, `download-artifact` v8.0.2), pre-commit hooks to
+  `v6.0.0`, and refresh `uv.lock` to the latest compatible package releases
+  (including `pypdf` 7.3.0, `openai` 3.65.0, `google-genai` 2.34.0, `typer`
+  0.29.3, `fastapi` 0.165.2, `certifi` 2026.11.20, `yt-dlp` 2026.12.6, `ruff`
+  0.17.6, `pyright` 1.1.414, and `pytest` 9.2.0).
 - Reuse Windows file attributes during confined path checks to avoid a second
   lookup for junction detection.
 
 ### Fixed
 
+- Add `grok-build-0.1` pricing and context metadata, enforce scheduled
+  deprecation cutovers for `gemini-2.5-pro`, `gemini-2.5-flash` (December 1,
+  2026), and `claude-opus-4-5` (January 22, 2027) while preserving historical
+  pricing, refresh xAI/Gemini/Anthropic verification dates to December 6, 2026,
+  and warn in `distill provider set` when an unrecognized cloud model ID is
+  saved.
+- Update `scripts/public_contracts.py` to inspect Typer 0.29+ `TypeDescriptor`
+  metadata alongside legacy Click parameter types without changing the frozen
+  CLI contract.
 - Show when local setup still needs a model, and omit cloud pricing on local
   routes in the provider command.
 

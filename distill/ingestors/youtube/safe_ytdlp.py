@@ -333,7 +333,7 @@ def _resolve_public_ip_before_deadline(
             f"yt-dlp operation exceeds the {deadline.timeout_seconds:g}-second deadline"
         )
 
-    outcomes: Queue[str | None | Exception] = Queue(maxsize=1)
+    outcomes: Queue[str | Exception | None] = Queue(maxsize=1)
 
     def resolve() -> None:
         try:

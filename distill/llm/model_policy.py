@@ -33,12 +33,21 @@ ANTHROPIC_RETIRED_MODELS: dict[str, str] = {
 }
 
 
-def _anthropic_retirement_refusal(model: str) -> str:
+def _anthropic_retirement_refusal(model: str, *, today: date | None = None) -> str:
     """Explain an exact retired direct API model ID without rewriting the route."""
-    replacement = ANTHROPIC_RETIRED_MODELS.get(model.strip().lower())
-    if replacement is None:
-        return ""
-    return f"Model '{model}' is retired on the Claude API. Select '{replacement}' explicitly."
+    normalized = model.strip().lower()
+    replacement = ANTHROPIC_RETIRED_MODELS.get(normalized)
+    if replacement is not None:
+        return f"Model '{model}' is retired on the Claude API. Select '{replacement}' explicitly."
+    effective_date = today or datetime.now(UTC).date()
+    if normalized in {"claude-opus-4-5", "claude-opus-4-5-20251101"} and effective_date >= date(
+        2027, 1, 22
+    ):
+        return (
+            f"Model '{model}' reached its published retirement date, 2027-01-22, on the "
+            "Claude API. Select 'claude-opus-5-5' explicitly. Historical receipts remain readable."
+        )
+    return ""
 
 
 def scheduled_model_refusal(model: str, *, today: date | None = None) -> str:
@@ -50,6 +59,18 @@ def scheduled_model_refusal(model: str, *, today: date | None = None) -> str:
             f"Google redirects model '{model}' to gemini-4-carbon from 2026-12-15. "
             "Select gemini-4-carbon explicitly to use that route. "
             "Historical Argon receipts remain readable."
+        )
+    if normalized == "gemini-2.5-pro" and effective_date >= date(2026, 12, 1):
+        return (
+            f"Google deprecated and redirected model '{model}' from 2026-12-01. "
+            "Select gemini-3.8-flash explicitly to use that route. "
+            "Historical Gemini 2.5 receipts remain readable."
+        )
+    if normalized == "gemini-2.5-flash" and effective_date >= date(2026, 12, 1):
+        return (
+            f"Google deprecated and redirected model '{model}' from 2026-12-01. "
+            "Select gemini-3.5-flash-lite explicitly to use that route. "
+            "Historical Gemini 2.5 receipts remain readable."
         )
     if normalized == "deep-research-pro-preview-12-2025" and effective_date >= date(2026, 10, 23):
         return (

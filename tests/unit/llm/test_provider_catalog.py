@@ -78,6 +78,9 @@ def test_current_xai_and_anthropic_models_are_catalogued() -> None:
 
     assert xai_models[0] == "grok-4.6"
     assert "grok-4.7" in xai_models
+    assert "grok-build-0.1" in xai_models
+    assert compute_cost("grok-build-0.1", 100_000, 100_000) == pytest.approx(0.30)
+    assert compute_cost("grok-build-0.1", 200_000, 100_000) == pytest.approx(0.80)
     assert "grok-4.5" in xai_models
     assert "grok-4.3" in xai_models
     assert "grok-4.20-0309-non-reasoning" in xai_models
@@ -143,7 +146,8 @@ def test_price_summary_for_catalog_models() -> None:
 @pytest.mark.parametrize("provider", ["xai", "gemini", "anthropic", "openrouter"])
 def test_routable_cloud_catalogs_have_auditable_pricing_sources(provider: str) -> None:
     audit = pricing_audit_for_provider(provider)
-    assert audit["verified_on"] == ("2026-10-17" if provider == "gemini" else "2026-10-06")
+    expected_date = "2026-10-06" if provider == "openrouter" else "2026-12-06"
+    assert audit["verified_on"] == expected_date
     assert audit["source"].startswith("https://")
 
 
@@ -177,3 +181,18 @@ def test_current_claude_models_have_exact_standard_prices() -> None:
     assert compute_cost("claude-fable-5-2", 1_000_000, 1_000_000) == 48.00
     assert compute_cost("claude-haiku-5-5", 100_000, 1_000) == pytest.approx(0.0105)
     assert compute_cost("claude-haiku-5-5", 100_001, 1_000) == pytest.approx(0.0525005)
+
+
+def test_claude_opus_4_5_scheduled_retirement_preserves_historical_pricing() -> None:
+    from datetime import date
+
+    from distill.llm import model_policy
+
+    assert not model_policy._anthropic_retirement_refusal(
+        "claude-opus-4-5", today=date(2027, 1, 21)
+    )
+    refusal = model_policy._anthropic_retirement_refusal("claude-opus-4-5", today=date(2027, 1, 22))
+    assert "claude-opus-5-5" in refusal
+    assert "2027-01-22" in refusal
+    assert has_known_pricing("claude-opus-4-5")
+    assert compute_cost("claude-opus-4-5", 1_000_000, 1_000_000) == 30.00

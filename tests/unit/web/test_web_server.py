@@ -21,12 +21,24 @@ def test_markdown_filter_strips_img_beacons(config):
     assert "Lead text" in out and "trailing text" in out
 
 
+def _registered_paths(routes) -> set[str]:
+    paths: set[str] = set()
+    for route in routes:
+        path = getattr(route, "path", None)
+        if isinstance(path, str):
+            paths.add(path)
+        included = getattr(route, "original_router", None)
+        if included is not None:
+            paths.update(_registered_paths(included.routes))
+    return paths
+
+
 def test_create_app_registers_routes_and_filters(config):
     app = create_app(config)
 
     assert app.state.config is config
     assert "markdown" in app.state.templates.env.filters
-    paths = {route.path for route in app.routes}
+    paths = _registered_paths(app.routes)
     assert "/" in paths
     assert "/topics" in paths
     assert "/watchlist" in paths

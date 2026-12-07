@@ -65,17 +65,76 @@ def _type_contract(parameter_type: object) -> dict[str, object]:
     return result
 
 
+def _type_descriptor_contract(descriptor: object) -> dict[str, object]:
+    """Capture stable validation details from a Typer TypeDescriptor."""
+    info = getattr(descriptor, "parameter_info", None)
+    if bool(getattr(descriptor, "is_choice", False)):
+        choices = getattr(descriptor, "choices", None) or ()
+        return {
+            "name": "choice",
+            "choices": [str(_json_value(choice)) for choice in choices],
+            "case_sensitive": bool(getattr(descriptor, "case_sensitive", True)),
+        }
+    if bool(getattr(descriptor, "is_path", False)):
+        result: dict[str, object] = {"name": "path"}
+        for attribute in (
+            "exists",
+            "file_okay",
+            "dir_okay",
+            "writable",
+            "readable",
+            "resolve_path",
+            "allow_dash",
+        ):
+            if info is not None and hasattr(info, attribute):
+                result[attribute] = _json_value(getattr(info, attribute))
+        return result
+    annotation = getattr(descriptor, "annotation", None)
+    if bool(getattr(descriptor, "is_list", False)):
+        args = typing.get_args(annotation)
+        if args:
+            annotation = args[0]
+    base_map: dict[object, str] = {
+        str: "text",
+        bool: "boolean",
+        int: "integer",
+        float: "float",
+    }
+    base = base_map.get(
+        annotation,
+        getattr(annotation, "__name__", str(annotation)) if annotation is not None else "unknown",
+    )
+    if bool(getattr(descriptor, "is_ranged", False)):
+        return {
+            "name": f"{base} range",
+            "min": _json_value(getattr(info, "min", None)),
+            "max": _json_value(getattr(info, "max", None)),
+            "min_open": False,
+            "max_open": False,
+            "clamp": bool(getattr(info, "clamp", False)),
+        }
+    return {"name": base}
+
+
 def _parameter_contract(parameter: object) -> dict[str, object]:
-    """Capture the externally visible shape of one Click parameter."""
+    """Capture the externally visible shape of one Click/Typer parameter."""
     kind = str(getattr(parameter, "param_type_name", ""))
     if kind not in {"argument", "option"}:
         raise TypeError(f"Unsupported CLI parameter kind: {kind or type(parameter).__name__}")
+    legacy_type = getattr(parameter, "type", None)
+    if legacy_type is not None:
+        param_type = _type_contract(legacy_type)
+    else:
+        descriptor = getattr(parameter, "type_descriptor", None)
+        param_type = (
+            _type_descriptor_contract(descriptor) if descriptor is not None else {"name": "unknown"}
+        )
     contract: dict[str, object] = {
         "kind": kind,
         "name": str(getattr(parameter, "name", "")),
         "required": bool(getattr(parameter, "required", False)),
         "nargs": int(getattr(parameter, "nargs", 1)),
-        "type": _type_contract(getattr(parameter, "type", "unknown")),
+        "type": param_type,
     }
     if kind == "option":
         contract["names"] = cast("list[str]", getattr(parameter, "opts", []))

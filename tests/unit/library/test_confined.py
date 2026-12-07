@@ -331,10 +331,30 @@ def test_read_closes_descriptor_when_descriptor_setup_fails(
     root.mkdir()
     note = root / "note.md"
     note.write_text("safe", encoding="utf-8")
+    opened: set[int] = set()
     closed: list[int] = []
+    real_open = confined.os.open
+    real_fstat = confined.os.fstat
+    real_close = confined.os.close
 
-    monkeypatch.setattr(confined.os, "fstat", lambda _descriptor: (_ for _ in ()).throw(OSError()))
-    monkeypatch.setattr(confined.os, "close", closed.append)
+    def tracked_open(path: str | bytes | os.PathLike[str], flags: int, mode: int = 0o777) -> int:
+        descriptor = real_open(path, flags, mode)
+        opened.add(descriptor)
+        return descriptor
+
+    def failing_fstat(descriptor: int) -> os.stat_result:
+        if descriptor in opened:
+            raise OSError()
+        return real_fstat(descriptor)
+
+    def tracked_close(descriptor: int) -> None:
+        if descriptor in opened:
+            closed.append(descriptor)
+        real_close(descriptor)
+
+    monkeypatch.setattr(confined.os, "open", tracked_open)
+    monkeypatch.setattr(confined.os, "fstat", failing_fstat)
+    monkeypatch.setattr(confined.os, "close", tracked_close)
 
     assert confined.read_confined_text(note, root, max_bytes=100) is None
     assert len(closed) == 1

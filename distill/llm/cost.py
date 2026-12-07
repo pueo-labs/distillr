@@ -52,7 +52,11 @@ _GEMINI_ARGON_STANDARD: dict[str, float] = {"input": 4.00, "output": 20.00}
 # never scrapes vendor pages or contacts a paid API.
 # The dated audit scopes current routes; retained legacy rates are historical.
 PRICING_VERIFIED_ON: str = "2026-10-06"
-PROVIDER_PRICING_VERIFIED_ON: dict[str, str] = {"gemini": "2026-10-17"}
+PROVIDER_PRICING_VERIFIED_ON: dict[str, str] = {
+    "xai": "2026-12-06",
+    "gemini": "2026-12-06",
+    "anthropic": "2026-12-06",
+}
 PRICING_SOURCE_URLS: dict[str, str] = {
     "xai": "https://docs.x.ai/developers/models",
     "gemini": "https://ai.google.dev/gemini-api/docs/pricing",
@@ -78,6 +82,13 @@ PRICING: dict[str, dict[str, float]] = {
         "long_context_min_input": 200_000,
         "long_input": 4.00,
         "long_output": 12.00,
+    },
+    "grok-build-0.1": {
+        "input": 1.00,
+        "output": 2.00,
+        "long_context_min_input": 200_000,
+        "long_input": 2.00,
+        "long_output": 4.00,
     },
     # xAI Grok — current models
     # xAI bills the higher rates for every token in a request once its prompt
@@ -176,6 +187,15 @@ PRICING: dict[str, dict[str, float]] = {
         "long_output": 18.00,
     },
     "gemini-3.1-flash": {"input": 0.25, "output": 1.50},
+    # Historical Gemini 2.5 rates retained for past receipts after the 2026-12-01 cutover.
+    "gemini-2.5-pro": {
+        "input": 1.25,
+        "output": 10.00,
+        "long_context_min_input": 200_001,
+        "long_input": 2.50,
+        "long_output": 15.00,
+    },
+    "gemini-2.5-flash": {"input": 0.30, "output": 2.50},
     # Planning estimates for one Deep Research run. Actual Google billing is
     # based on underlying model inference and tool usage.
     GEMINI_DEEP_RESEARCH_MODEL: _GEMINI_DEEP_RESEARCH_PRICING,

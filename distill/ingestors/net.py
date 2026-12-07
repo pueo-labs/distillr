@@ -266,7 +266,7 @@ def _resolve_public_ip_before_deadline(
         return resolve_public_ip(url)
     if not _DNS_RESOLUTION_SLOTS.acquire(timeout=deadline.remaining()):
         raise deadline._error()
-    outcomes: Queue[str | None | Exception] = Queue(maxsize=1)
+    outcomes: Queue[str | Exception | None] = Queue(maxsize=1)
 
     def resolve() -> None:
         try:
