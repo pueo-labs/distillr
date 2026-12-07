@@ -13,12 +13,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from distill.pipeline.verify import (
+from distill.pipeline._verify_numeric import (
     NumericClaim,
-    _claim_dedup_key,  # pyright: ignore[reportPrivateUsage]
-    _extract_source_bank,  # pyright: ignore[reportPrivateUsage]
-    _is_supported_in_bank,  # pyright: ignore[reportPrivateUsage]
+    claim_dedup_key,
     extract_numeric_claims,
+    extract_source_bank,
+    is_supported_in_bank,
 )
 
 __all__ = [
@@ -101,7 +101,7 @@ def _distinct_claims(insight_text: str) -> list[NumericClaim]:
     seen: set[tuple[str, str, int]] = set()
     distinct: list[NumericClaim] = []
     for claim in extract_numeric_claims(insight_text):
-        key = _claim_dedup_key(claim)
+        key = claim_dedup_key(claim)
         if key in seen:
             continue
         seen.add(key)
@@ -122,7 +122,7 @@ def _finalize_kind_stats(
 def measure_chance_support(insights: Sequence[tuple[str, str]]) -> ChanceSupportReport:
     """Measure unrelated-receipt chance-support rates across a set of insights."""
     parsed = [(name, text, _distinct_claims(text)) for name, text in insights]
-    banks = [_extract_source_bank(text) for _, text, _ in parsed]
+    banks = [extract_source_bank(text) for _, text, _ in parsed]
 
     single_matched = 0
     single_total = 0
@@ -138,17 +138,17 @@ def measure_chance_support(insights: Sequence[tuple[str, str]]) -> ChanceSupport
         other_indices = [other for other in range(len(parsed)) if other != idx]
         if not other_indices or not claims:
             continue
-        pooled_bank = _extract_source_bank("\n\n".join(parsed[other][1] for other in other_indices))
+        pooled_bank = extract_source_bank("\n\n".join(parsed[other][1] for other in other_indices))
         for claim in claims:
             pooled_total += 1
             pooled_t_kind[claim.kind] = pooled_t_kind.get(claim.kind, 0) + 1
-            if _is_supported_in_bank(claim, pooled_bank):
+            if is_supported_in_bank(claim, pooled_bank):
                 pooled_matched += 1
                 pooled_m_kind[claim.kind] = pooled_m_kind.get(claim.kind, 0) + 1
             for other in other_indices:
                 single_total += 1
                 single_t_kind[claim.kind] = single_t_kind.get(claim.kind, 0) + 1
-                if _is_supported_in_bank(claim, banks[other]):
+                if is_supported_in_bank(claim, banks[other]):
                     single_matched += 1
                     single_m_kind[claim.kind] = single_m_kind.get(claim.kind, 0) + 1
 
