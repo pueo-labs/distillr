@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 from datetime import datetime, timedelta
@@ -93,7 +94,9 @@ def test_collect_corpus_health_warnings_handles_stat_error_limit_and_missing_dir
     real_stat = Path.stat
 
     def flaky_stat(self: Path, *args, **kwargs):
-        if self == broken_report:
+        caller = inspect.currentframe()
+        caller_file = caller.f_back.f_code.co_filename if caller and caller.f_back else ""
+        if self == broken_report and caller_file.endswith("dashboard_data.py"):
             raise OSError("stat failed")
         return real_stat(self, *args, **kwargs)
 
@@ -198,7 +201,9 @@ def test_collect_topic_changes_baseline_ordering_missing_dirs_old_files_and_stat
     real_stat = Path.stat
 
     def flaky_stat(self: Path, *args, **kwargs):
-        if self == broken_site_synth:
+        caller = inspect.currentframe()
+        caller_file = caller.f_back.f_code.co_filename if caller and caller.f_back else ""
+        if self == broken_site_synth and caller_file.endswith("dashboard_data.py"):
             raise OSError("cannot stat site synth")
         return real_stat(self, *args, **kwargs)
 
