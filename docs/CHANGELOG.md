@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.11 (2026-12-07)
+
 ### Added
 
 - Add offline numeric chance-support measurement (`distill.eval.verify_chance_support`)
@@ -14,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Add deterministic labeled entailment calibration dataset and opt-in threshold
   calibration runner (`distill.eval.entailment_calibration`) over the shipped
   claim-verification corpus (#106).
+- Add 364 offline, cross-platform boundary and edge-case unit tests across 27
+  core modules, lifting Linux Python 3.15 coverage to 97.19% combined and
+  95.23% branch-only (crossing the 95% branch-only 1.0 target).
 
 ### Changed
 
@@ -25,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   normalization), drop the multiplicative synthesis boost, cap derived syntheses
   to at most one slot in `distill ask`, and distinguish topic syntheses from
   per-source insights in `ask` origin labels (#104).
+- Tighten `README.md` into a concise, scannable overview with two screenshots
+  and links to dedicated guides under `docs/`, and update `ROADMAP.md` for
+  `0.20.10` shipped and `0.20.11` active.
 
 ### Fixed
 
