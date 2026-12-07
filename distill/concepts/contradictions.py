@@ -15,11 +15,11 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 from distill.concepts.exports import concepts_jsonl_path, entities_jsonl_path
 
-__all__ = ["ContestedConcept", "find_contested"]
+__all__ = ["ContestedConcept", "find_contested", "format_contested_health_line"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +71,39 @@ class ContestedConcept:
             "confirmed_disagreement": self.confirmed_disagreement,
             "is_entity": self.is_entity,
         }
+
+
+class _ContestedSummary(Protocol):
+    @property
+    def name(self) -> str: ...
+    @property
+    def is_entity(self) -> bool: ...
+    @property
+    def source_count(self) -> int: ...
+    @property
+    def helpful_count(self) -> int: ...
+    @property
+    def harmful_count(self) -> int: ...
+
+
+def format_contested_health_line(concept: _ContestedSummary) -> str:
+    """Format one contested concept line for ``distill health`` console output."""
+    label = "entity" if concept.is_entity else "concept"
+    helpful_lo = int(getattr(concept, "helpful_lower", concept.helpful_count))
+    harmful_lo = int(getattr(concept, "harmful_lower", concept.harmful_count))
+    confirmed = bool(
+        getattr(concept, "confirmed_disagreement", helpful_lo >= 1 and harmful_lo >= 1)
+    )
+    format_bounds = getattr(concept, "format_bounds", None)
+    bounds_text = (
+        str(format_bounds())
+        if callable(format_bounds)
+        else f"{concept.helpful_count} helpful / {concept.harmful_count} harmful"
+    )
+    status = "confirmed disagreement" if confirmed else "possible disagreement"
+    return (
+        f"{concept.name} ({label}, {bounds_text} across {concept.source_count} sources; {status})"
+    )
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:

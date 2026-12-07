@@ -229,7 +229,7 @@ def search_corpus(
 
     results: list[SearchResult] = []
     for doc in docs:
-        score = _score_bm25(doc, terms, idfs, avg_dl=avg_dl)
+        score = _score_document(doc, terms, idfs, avg_dl=avg_dl)
         if score <= 0.0:
             continue
         results.append(
@@ -362,7 +362,7 @@ def _detect_artifact_type(path: Path, relative_path: Path) -> str:
     return "insights"
 
 
-def _score_bm25(
+def _score_document(
     doc: _IndexedDoc,
     terms: list[str],
     idfs: dict[str, float],
