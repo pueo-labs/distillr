@@ -165,6 +165,60 @@ class TestChunking:
     def test_empty_source_no_chunks(self):
         assert chunk_evidence("   ") == []
 
+    def test_chunk_evidence_sources_never_crosses_source_boundaries(self):
+        from distill.pipeline.verify_entailment import chunk_evidence_sources
+
+        src_a = ("alpha " * 370) + "TAIL_MARKER_A"
+        src_b = "HEAD_MARKER_B " + ("beta " * 370)
+        windows = chunk_evidence_sources([("doc-a", src_a), ("doc-b", src_b)])
+        assert windows
+        for w in windows:
+            assert not ("TAIL_MARKER_A" in w.text and "HEAD_MARKER_B" in w.text)
+            if w.source_id == "doc-a":
+                assert "HEAD_MARKER_B" not in w.text
+            else:
+                assert "TAIL_MARKER_A" not in w.text
+
+    def test_evaluate_entailment_sources_prevents_cross_source_stitching(self):
+        class CrossMarkerChecker:
+            model_name = "cross-marker"
+
+            def score(self, evidence: str, claim: str) -> float:
+                return 0.95 if ("TAIL_A" in evidence and "HEAD_B" in evidence) else 0.05
+
+        src_a = ("padding " * 250) + "TAIL_A"
+        src_b = "HEAD_B " + ("padding " * 250)
+        insight = "- TAIL_A combined directly with HEAD_B proves the synthesized relationship.\n"
+
+        report = evaluate_entailment(
+            insight,
+            src_a + "\n\n" + src_b,
+            CrossMarkerChecker(),
+            sources=[("a", src_a), ("b", src_b)],
+        )
+        assert report.checked == 1
+        assert len(report.flagged) == 1
+
+    def test_tie_breaking_spreads_across_sources_and_positions(self):
+        from distill.pipeline.verify_entailment import EvidenceChunk, _top_evidence_chunks
+
+        multi = [
+            EvidenceChunk("doc-a", 0, "common token alpha0"),
+            EvidenceChunk("doc-a", 1, "common token alpha1"),
+            EvidenceChunk("doc-a", 2, "common token alpha2"),
+            EvidenceChunk("doc-b", 0, "common token beta0"),
+            EvidenceChunk("doc-c", 0, "common token gamma0"),
+        ]
+        picked_multi = _top_evidence_chunks("common token", multi, k=3)
+        assert [c.source_id for c in picked_multi] == ["doc-a", "doc-b", "doc-c"]
+
+        single = [EvidenceChunk("doc-a", i, f"common token p{i}") for i in range(6)]
+        picked_single = _top_evidence_chunks("common token", single, k=3)
+        # Spread across start, end, middle rather than [0, 1, 2].
+        assert [c.position for c in picked_single] == [0, 5, 2]
+        assert _top_evidence_chunks("!!!", single, k=2)[1].position == 5
+        assert _top_evidence_chunks("common", [], k=3) == []
+
 
 class TestEvaluate:
     def test_supported_claims_pass_unsupported_flag(self):

@@ -37,13 +37,11 @@ import json
 import re
 import threading
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-
-import deal
 
 from distill.library.confined_state import (
     ConfinedStateError,
@@ -61,10 +59,15 @@ from distill.library.paths import (
     artifact_path,
     atomic_write_text,
     render_markdown_artifact,
-    strip_frontmatter,
     write_text_artifact,
 )
 from distill.library.verify_sidecar import VERIFY_SCHEMA_VERSION, EntailmentStatus
+from distill.pipeline._verify_numeric import (
+    NumericClaim,
+    VerifyReport,
+    extract_numeric_claims,
+    verify_insight,
+)
 from distill.pipeline.verify_entailment import (
     EntailmentChecker,
     EntailmentReport,
@@ -112,233 +115,6 @@ def _entailment_checker() -> EntailmentChecker | None:
 def entailment_checker_available() -> bool:
     """Return whether the pinned local semantic checker loaded successfully."""
     return _entailment_checker() is not None
-
-
-# Claim-side token shapes, most specific first. Small bare integers (<= 3
-# digits, no decimal/percent/currency) are deliberately not claims: list
-# numbers, rankings, and "3 methods" would drown the signal.
-_CLAIM_TOKEN_RE = re.compile(
-    r"""
-    (?<![\w.])
-    (?:
-        \$\d[\d,]*(?:\.\d+)?            # money: $200, $1,250.50
-      | \d{1,3}(?:,\d{3})+(?:\.\d+)?%?  # separated integer: 15,514 / 1,000.5%
-      | \d+\.\d+%?                      # decimal: 72.6 / 0.878 / 47.33%
-      | \d+%                            # integer percent: 80%
-      | (?:19|20)\d{2}                  # year: 1998, 2026
-    )
-    (?![\w%])(?!\.\d)                   # boundary: a sentence period is fine,
-    """,  # a continued number/word is not
-    re.VERBOSE,
-)
-
-# Unit-bearing small numbers are load-bearing in hardware and deployment
-# research, even when the bare integer would be too noisy to check globally.
-_UNIT_CLAIM_TOKEN_RE = re.compile(
-    r"""
-    (?<![\w.])
-    (?P<num>\d+(?:\.\d+)?)
-    \s*
-    (?:
-        [KMGTPE]?i?B(?:/s)?        # GB, GiB, TB/s
-      | [KMGTPE]?B(?:/s)?          # MB, GB, TB, GB/s
-      | GbE|Gb/s|Gbit/s
-      | W|kW|MW
-      | PFLOPS?|TFLOPS?|TOPS|FLOPS?
-      | degrees?\s*[CF]
-      | \N{DEGREE SIGN}[CF]
-      | billion|million|trillion
-      | [BMT]
-      | parameters?
-    )
-    (?![\w%])
-    """,
-    re.IGNORECASE | re.VERBOSE,
-)
-
-# Source-side tokens are broader: any digit run (plus comma/space-separated
-# thousands) so a claim can match however the source typeset it. PDF extraction
-# often renders 15,514 as "15 514".
-_SOURCE_TOKEN_RE = re.compile(r"\d{1,3}(?:[ ,]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")
-
-# Insight tokens that look numeric but are identifiers, not claims.
-_ARXIV_ID_RE = re.compile(r"^\d{4}\.\d{4,5}$")
-
-# Strip these spans from insight lines before scanning: URLs and markdown link
-# targets carry digits (arxiv.org/abs/2604.11544) that are not prose claims.
-_URL_RE = re.compile(r"https?://\S+|\]\([^)]*\)")
-
-_FENCE_RE = re.compile(r"^\s*(```|~~~)")
-
-
-def _prose_lines(body: str) -> list[str]:
-    """Yield markdown lines that are not inside a *closed* fenced code block.
-
-    An unclosed fence is treated as prose: otherwise a missing closer would hide
-    every later numeric claim from the verify gate.
-    """
-
-    prose: list[str] = []
-    pending: list[str] = []
-    in_fence = False
-    for raw_line in body.splitlines():
-        if _FENCE_RE.match(raw_line):
-            if in_fence:
-                pending.clear()
-                in_fence = False
-            else:
-                in_fence = True
-            continue
-        if in_fence:
-            pending.append(raw_line)
-        else:
-            prose.append(raw_line)
-    if in_fence:
-        prose.extend(pending)
-    return prose
-
-
-@dataclass(frozen=True)
-class NumericClaim:
-    """One load-bearing numeric token found in an insight body."""
-
-    token: str  # as written: "72.6", "15,514", "47.33%", "$200", "2026"
-    kind: str  # "money" | "integer" | "decimal" | "percent" | "year"
-    context: str  # the (trimmed) line it appeared on
-
-
-@dataclass(frozen=True)
-class VerifyReport:
-    """Outcome of grounding one insight against its source receipt."""
-
-    checked: int
-    unsupported: tuple[NumericClaim, ...]
-    mode: str
-
-    @property
-    def supported(self) -> int:
-        return self.checked - len(self.unsupported)
-
-    @property
-    def ok(self) -> bool:
-        return not self.unsupported
-
-
-def _classify(token: str) -> str:
-    if token.startswith("$"):
-        return "money"
-    if token.endswith("%"):
-        return "percent"
-    if "." in token:
-        return "decimal"
-    if "," in token:
-        return "integer"
-    return "year" if re.fullmatch(r"(?:19|20)\d{2}", token) else "integer"
-
-
-def _canonical(token: str) -> str:
-    """Normalize a token to a bare digit string: ``$15,514.50%`` -> ``15514.50``."""
-    return token.strip("$%").replace(",", "").replace(" ", "")
-
-
-_VALID_CLAIM_KINDS = frozenset({"money", "percent", "decimal", "integer", "year"})
-
-
-def _claims_well_formed(claims: list[NumericClaim]) -> bool:
-    """Every extracted claim has a non-empty token and a known kind.
-
-    Runtime contract over extraction from untrusted markdown
-    (docs/design/verification-depth.md): a regex or classifier change that ever
-    emitted an empty token or an unknown kind is caught at the boundary.
-    """
-    return all(bool(c.token) and c.kind in _VALID_CLAIM_KINDS for c in claims)
-
-
-@deal.post(_claims_well_formed)  # pyright: ignore[reportUnknownMemberType] -- deal stubs type the validator as Unknown
-def extract_numeric_claims(insight_text: str) -> list[NumericClaim]:
-    """Pull the checkable numeric claims out of an insight's markdown body.
-
-    Frontmatter, fenced code blocks, URLs/markdown link targets, and
-    arXiv-shaped identifiers are excluded; everything else that matches the
-    claim shapes above is a claim the source must support.
-    """
-    body = strip_frontmatter(insight_text)
-    claims: list[NumericClaim] = []
-    for raw_line in _prose_lines(body):
-        line = _URL_RE.sub(" ", raw_line)
-        for match in _CLAIM_TOKEN_RE.finditer(line):
-            token = match.group(0)
-            if _ARXIV_ID_RE.fullmatch(_canonical(token)):
-                continue
-            claims.append(
-                NumericClaim(token=token, kind=_classify(token), context=raw_line.strip())
-            )
-        covered_spans = [match.span() for match in _CLAIM_TOKEN_RE.finditer(line)]
-        for match in _UNIT_CLAIM_TOKEN_RE.finditer(line):
-            if any(start <= match.start("num") < end for start, end in covered_spans):
-                continue
-            token = match.group("num")
-            if _ARXIV_ID_RE.fullmatch(_canonical(token)):
-                continue
-            claims.append(
-                NumericClaim(token=token, kind=_classify(token), context=raw_line.strip())
-            )
-    return claims
-
-
-def _source_values(source_text: str) -> tuple[set[str], list[float]]:
-    """Every numeric token in the source, as canonical strings and as floats."""
-    strings: set[str] = set()
-    values: list[float] = []
-    for match in _SOURCE_TOKEN_RE.finditer(source_text):
-        canon = _canonical(match.group(0))
-        if canon in strings:
-            continue
-        strings.add(canon)
-        try:
-            values.append(float(canon))
-        except ValueError:  # pragma: no cover - canon is digits by construction
-            continue
-    return strings, values
-
-
-def _is_supported(claim: NumericClaim, strings: set[str], values: list[float]) -> bool:
-    canon = _canonical(claim.token)
-    if canon in strings:
-        return True
-    # Rounding support: the model may legitimately round "0.878" to "0.88".
-    # A claim with d decimals is supported by any source value within half a
-    # unit in the last place. Integers/years get no tolerance: a year or count
-    # that differs is wrong, not rounded.
-    if "." not in canon:
-        return False
-    decimals = len(canon.split(".", 1)[1])
-    try:
-        target = float(canon)
-    except ValueError:  # pragma: no cover - canon is digits by construction
-        return False
-    tolerance = 0.5 * (10**-decimals) + 1e-12
-    return any(abs(value - target) <= tolerance for value in values)
-
-
-def verify_insight(insight_text: str, source_text: str, *, mode: str = "warn") -> VerifyReport:
-    """Ground every numeric claim in *insight_text* against *source_text*.
-
-    Pure: no IO. Dedups identical tokens (one flag per distinct unsupported
-    token, first context line wins) so a repeated number doesn't multi-count.
-    """
-    claims = extract_numeric_claims(insight_text)
-    strings, values = _source_values(source_text)
-    unsupported: list[NumericClaim] = []
-    seen: set[str] = set()
-    for claim in claims:
-        canon = _canonical(claim.token)
-        if canon in seen:
-            continue
-        if not _is_supported(claim, strings, values):
-            seen.add(canon)
-            unsupported.append(claim)
-    return VerifyReport(checked=len(claims), unsupported=tuple(unsupported), mode=mode)
 
 
 def resolve_verify_mode(raw: str) -> str:
@@ -419,18 +195,18 @@ class VerifyOutcome:
                     "not_required": "; semantic verification did not run",
                 }.get(self.entailment_status, "")
             return (
-                f"verify strict: refused {name} -- {n} of {total} numeric claims unsupported; "
+                f"verify strict: refused {name} -- {n} of {total} distinct numeric claims unsupported; "
                 f"{self._entailment_flags} prose claims unsupported{semantic}; see {self.sidecar.name}"
             )
         if not self.has_flags:
             if self.entailment is None:
-                return f"verify numeric-only: {total} numeric checks passed; prose not checked{coverage}"
+                return f"verify numeric-only: {total} distinct numeric checks passed; prose not checked{coverage}"
             return (
-                f"verify numeric + prose: {total} numeric checks passed; "
+                f"verify numeric + prose: {total} distinct numeric checks passed; "
                 f"{self.entailment.checked} prose checks; semantic status: {self.entailment_status}"
             )
         return (
-            f"verify: {n}/{total} numeric claim(s){ent} lack source support -- "
+            f"verify: {n}/{total} distinct numeric claim(s){ent} lack source support -- "
             f"see {self.sidecar.name}{coverage}"
         )
 
@@ -447,6 +223,7 @@ def run_verify_hook(
     require_entailment: bool = False,
     insight_sha256: str | None = None,
     publish_sidecar: bool = True,
+    source_receipts: Sequence[tuple[str, str]] | None = None,
 ) -> VerifyOutcome | None:
     """Verify one insight against its receipt and optionally write the sidecar.
 
@@ -454,6 +231,8 @@ def run_verify_hook(
     insight artifact (strict mode must be able to refuse the write). Returns
     ``None`` when the mode is ``off``. An empty receipt is still checked:
     numeric claims in the insight are unsupported without source evidence.
+    When ``source_receipts`` is supplied, entailment windows are chunked per
+    source so no window spans two distinct artifacts.
     When ``publish_sidecar`` is true, sidecar IO problems are suppressed so
     verification bookkeeping cannot kill an ingest run. The outcome is still
     returned so callers can surface flags and honor refusal. Synthesis callers
@@ -474,7 +253,12 @@ def run_verify_hook(
             entailment_reason = "checker unavailable"
     else:
         try:
-            entailment = evaluate_entailment(insight_text, source_text, checker)
+            entailment = evaluate_entailment(
+                insight_text,
+                source_text,
+                checker,
+                sources=source_receipts,
+            )
         except Exception:
             entailment = None
             entailment_status = "error"
@@ -523,6 +307,7 @@ def run_synthesis_verify(
     source_name: str,
     insight_sha256: str,
     notify: Callable[[str], None],
+    source_receipts: Sequence[tuple[str, str]] | None = None,
 ) -> bool:
     """Verify a synthesis against its own inputs and report via *notify*.
 
@@ -559,6 +344,7 @@ def run_synthesis_verify(
         source_name=source_name,
         insight_sha256=insight_sha256,
         publish_sidecar=False,
+        source_receipts=source_receipts,
     )
     if outcome is None:
         return True
@@ -615,6 +401,7 @@ def write_verified_synthesis(
     source_name: str,
     notify: Callable[[str], None],
     frontmatter: Mapping[str, Any] | None = None,
+    source_receipts: Sequence[tuple[str, str]] | None = None,
 ) -> Path | None:
     """Verify and persist one exact rendered synthesis plus its bound sidecar."""
 
@@ -642,6 +429,7 @@ def write_verified_synthesis(
             source_name=source_name,
             insight_sha256=insight_content_sha256(rendered),
             notify=notify,
+            source_receipts=source_receipts,
         )
 
     return _publish_bound_artifact(

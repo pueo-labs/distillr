@@ -35,7 +35,7 @@ def test_extract_numeric_claims_fuzz_no_crash_and_well_formed(text: str) -> None
     # extract_numeric_claims also enforces the well-formedness at runtime.
     for claim in extract_numeric_claims(text):
         assert claim.token
-        assert claim.kind in {"money", "percent", "decimal", "integer", "year"}
+        assert claim.kind in {"money", "percent", "decimal", "integer", "year", "multiplier"}
 
 
 class TestExtraction:
@@ -129,8 +129,70 @@ class TestGrounding:
 
     def test_repeated_unsupported_token_flagged_once(self):
         report = verify_insight("Got 99.9. Again 99.9.", "source has 1.0 only")
-        assert report.checked == 2
+        assert report.checked == 1
+        assert report.supported == 0
         assert len(report.unsupported) == 1
+
+    def test_repeated_supported_and_unsupported_count_distinct_tokens(self):
+        r1 = verify_insight(
+            "Scores were 3.2, 3.2 and 7.1 across runs.",
+            "The score was 3.2 in every run.",
+        )
+        assert r1.checked == 2
+        assert r1.supported == 1
+        assert [c.token for c in r1.unsupported] == ["7.1"]
+
+        r2 = verify_insight(
+            "Scores were 3.2, 3.2, 3.2 and 7.1 across runs.",
+            "The score was 3.2 in every run.",
+        )
+        assert r2.checked == 2
+        assert r2.supported == 1
+        assert [c.token for c in r2.unsupported] == ["7.1"]
+
+    def test_reference_word_prevents_space_thousand_merge(self):
+        src = "See Figure 3 100 GB of memory is needed. Also Table 2 500 samples and [3] 100 runs."
+        assert verify_insight("The model needs 100 GB of memory.", src).ok
+        assert not verify_insight("The dataset has 3,100 items.", src).ok
+        assert not verify_insight("The benchmark has 2,500 items.", src).ok
+        # Real PDF space-grouped thousands without a reference prefix still match.
+        assert verify_insight("Over 15,514 claims.", "a corpus of 15 514 claims").ok
+
+    def test_signed_numbers_require_sign_agreement(self):
+        assert not verify_insight("Accuracy fell -3.5%.", "Accuracy rose 3.5%.").ok
+        assert not verify_insight("Correlation was -0.42.", "Correlation was 0.42.").ok
+        assert verify_insight("Accuracy fell -3.5%.", "Accuracy changed by \u22123.5%.").ok
+        assert verify_insight("Correlation was \u22120.42.", "Correlation was -0.42.").ok
+        # Hyphenated identifiers and year ranges must not fabricate negative numbers.
+        assert _tokens("Studied COVID-19 across 2020-2026.") == ["2020", "2026"]
+
+    def test_multipliers_extracted_and_checked(self):
+        claims = extract_numeric_claims("Achieves 3x faster throughput and 2.0x lower latency.")
+        assert [(c.token, c.kind) for c in claims] == [("3x", "multiplier"), ("2.0x", "multiplier")]
+        assert verify_insight("Achieves 3x speedup.", "Shows a 3x speedup over baseline.").ok
+        assert verify_insight("Achieves 3x speedup.", "Shows a 3-fold speedup.").ok
+        assert verify_insight("Achieves 2.0x speedup.", "Achieves 2 times faster decoding.").ok
+        assert not verify_insight("Achieves 3x speedup.", "We compare 3 methods.").ok
+
+    def test_scale_words_and_suffixes_normalize_both_sides(self):
+        assert verify_insight("Trained on 1.5 billion tokens.", "Contains 1,500,000,000 tokens.").ok
+        assert verify_insight("Contains 1,500,000,000 tokens.", "Trained on 1.5 billion tokens.").ok
+        assert verify_insight("Reached 50k users.", "Reached 50,000 active users.").ok
+        assert verify_insight("Uses 405B parameters.", "Uses 405 billion parameters.").ok
+        assert verify_insight("Raised $2M.", "Raised $2,000,000 in funding.").ok
+        assert not verify_insight("Supports 200 billion params.", "Supports 200 million params.").ok
+
+    def test_share_scale_normalizes_only_between_shares(self):
+        assert verify_insight("Accuracy reached 80%.", "Accuracy reached 0.80 overall.").ok
+        assert verify_insight("Accuracy reached 0.80.", "Accuracy reached 80% overall.").ok
+        assert not verify_insight("Accuracy reached 0.80.", "Tested across 80 examples.").ok
+        assert not verify_insight("Accuracy reached 80%.", "Accuracy reached 0.75 overall.").ok
+
+    def test_unseparated_five_digit_integers_extracted_and_checked(self):
+        claims = extract_numeric_claims("Evaluated on 15514 participants.")
+        assert [(c.token, c.kind) for c in claims] == [("15514", "integer")]
+        assert verify_insight("Evaluated on 15514 participants.", "Dataset of 15,514 items.").ok
+        assert not verify_insight("Evaluated on 15514 participants.", "Dataset of 12,000 items.").ok
 
     def test_supported_property(self):
         report = verify_insight("72.6 and 99.9.", "72.6")

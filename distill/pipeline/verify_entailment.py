@@ -26,7 +26,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,7 +38,9 @@ __all__ = [
     "EntailmentChecker",
     "EntailmentClaim",
     "EntailmentReport",
+    "EvidenceChunk",
     "chunk_evidence",
+    "chunk_evidence_sources",
     "entailment_available",
     "evaluate_entailment",
     "extract_entailment_claims",
@@ -249,6 +251,15 @@ def extract_entailment_claims(insight_text: str) -> list[EntailmentClaim]:
     return claims
 
 
+@dataclass(frozen=True, slots=True)
+class EvidenceChunk:
+    """One evidence window confined to a single source artifact."""
+
+    source_id: str
+    position: int
+    text: str
+
+
 def chunk_evidence(source_text: str, *, chunk_chars: int = _CHUNK_CHARS) -> list[str]:
     """Split the receipt into checker-sized windows with 50% overlap.
 
@@ -265,17 +276,90 @@ def chunk_evidence(source_text: str, *, chunk_chars: int = _CHUNK_CHARS) -> list
     return [text[i : i + chunk_chars] for i in range(0, len(text) - step + 1, step)]
 
 
+def chunk_evidence_sources(
+    sources: Sequence[tuple[str, str]],
+    *,
+    chunk_chars: int = _CHUNK_CHARS,
+) -> list[EvidenceChunk]:
+    """Chunk each source receipt independently so no window crosses a source boundary."""
+    chunks: list[EvidenceChunk] = []
+    for source_id, text in sources:
+        for position, window in enumerate(chunk_evidence(text, chunk_chars=chunk_chars)):
+            chunks.append(EvidenceChunk(source_id=source_id, position=position, text=window))
+    return chunks
+
+
 def _tokens(text: str) -> set[str]:
     return set(_WORD_RE.findall(text.lower()))
 
 
-def _top_chunks(claim: str, chunks: list[str], *, k: int = _TOP_K_CHUNKS) -> list[str]:
-    """The k chunks most lexically similar to the claim (cheap, no embeddings)."""
+def _spread_order[ItemT](items: list[ItemT]) -> list[ItemT]:
+    """Order items by alternating endpoints and spaced interior positions (not head-only)."""
+    count = len(items)
+    if count <= 2:
+        return list(items)
+    order: list[int] = [0, count - 1]
+    seen = {0, count - 1}
+    queue: list[tuple[int, int]] = [(0, count - 1)]
+    while queue and len(order) < count:
+        left, right = queue.pop(0)
+        mid = (left + right) // 2
+        if mid not in seen:
+            seen.add(mid)
+            order.append(mid)
+            queue.append((left, mid))
+            queue.append((mid, right))
+        else:
+            for idx in range(left + 1, right):
+                if idx not in seen:
+                    seen.add(idx)
+                    order.append(idx)
+    return [items[idx] for idx in order]
+
+
+def _order_tied_chunks(tied: list[EvidenceChunk]) -> list[EvidenceChunk]:
+    """Spread tied chunks round-robin across distinct sources and spread positions."""
+    by_source: dict[str, list[EvidenceChunk]] = {}
+    for chunk in tied:
+        by_source.setdefault(chunk.source_id, []).append(chunk)
+    queues = [_spread_order(group) for group in by_source.values()]
+    ordered: list[EvidenceChunk] = []
+    round_idx = 0
+    while True:
+        added = False
+        for group in queues:
+            if round_idx < len(group):
+                ordered.append(group[round_idx])
+                added = True
+        if not added:
+            break
+        round_idx += 1
+    return ordered
+
+
+def _top_evidence_chunks(
+    claim: str,
+    chunks: list[EvidenceChunk],
+    *,
+    k: int = _TOP_K_CHUNKS,
+) -> list[EvidenceChunk]:
+    """Return the top-k chunks by lexical overlap, breaking ties across sources and positions."""
+    if not chunks or k <= 0:
+        return []
     claim_tokens = _tokens(claim)
     if not claim_tokens:
-        return chunks[:k]
-    scored = sorted(chunks, key=lambda c: -len(claim_tokens & _tokens(c)))
-    return scored[:k]
+        return _order_tied_chunks(chunks)[:k]
+    by_overlap: dict[int, list[EvidenceChunk]] = {}
+    for chunk in chunks:
+        overlap = len(claim_tokens & _tokens(chunk.text))
+        by_overlap.setdefault(overlap, []).append(chunk)
+    selected: list[EvidenceChunk] = []
+    for overlap in sorted(by_overlap, reverse=True):
+        for chunk in _order_tied_chunks(by_overlap[overlap]):
+            selected.append(chunk)
+            if len(selected) >= k:
+                return selected
+    return selected
 
 
 def evaluate_entailment(
@@ -284,9 +368,12 @@ def evaluate_entailment(
     checker: EntailmentChecker,
     *,
     threshold: float | None = None,
+    sources: Sequence[tuple[str, str]] | None = None,
 ) -> EntailmentReport:
     """Score every prose claim against its best evidence chunks. Pure.
 
+    When ``sources`` is provided as ``(source_id, text)`` pairs, each source is
+    chunked independently so no evidence window can span two distinct artifacts.
     A claim's score is the max over its top-K lexical chunks (the checker
     answers "does ANY evidence support this", not "does the average chunk").
     Below-threshold claims are flagged with the best chunk's preview so the
@@ -295,18 +382,21 @@ def evaluate_entailment(
     """
     limit = threshold if threshold is not None else resolve_entailment_threshold()
     claims = extract_entailment_claims(insight_text)
-    chunks = chunk_evidence(source_text)
+    if sources is not None:
+        chunks = chunk_evidence_sources(sources)
+    else:
+        chunks = chunk_evidence_sources([("source", source_text)])
     if not claims or not chunks:
         return EntailmentReport(checked=0, flagged=(), model=checker.model_name, threshold=limit)
     flagged: list[FlaggedClaim] = []
     for claim in claims:
-        candidates = _top_chunks(claim.text, chunks)
+        candidates = _top_evidence_chunks(claim.text, chunks)
         best_score = -1.0
-        best_chunk = candidates[0]
+        best_chunk = candidates[0].text
         for chunk in candidates:
-            score = checker.score(chunk, claim.text)
+            score = checker.score(chunk.text, claim.text)
             if score > best_score:
-                best_score, best_chunk = score, chunk
+                best_score, best_chunk = score, chunk.text
         if best_score < limit:
             flagged.append(
                 {

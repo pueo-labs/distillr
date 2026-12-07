@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Add offline numeric chance-support measurement (`distill.eval.verify_chance_support`)
+  over shipped topic insights (#103).
+- Add deterministic labeled entailment calibration dataset and opt-in threshold
+  calibration runner (`distill.eval.entailment_calibration`) over the shipped
+  claim-verification corpus (#106).
+
 ### Changed
 
 - Promote `distill/worker`, `distill/doctor`, and `distill/library` into central
@@ -23,6 +31,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   malformed numeric field, deduplicate repeated candidate IDs across video,
   paper, and discover reranks, and label failed or empty model reranks as
   `"rerank-failed"` instead of `"heuristic"` (#101).
+- Count distinct canonical numeric tokens consistently across `checked`,
+  `supported`, and `unsupported` in `verify_insight`, and stop merging space-
+  separated numbers across reference prefixes such as `Figure 3 100` while
+  preserving genuine PDF space-grouped thousands (#102).
+- Verify numeric signs (`-` and Unicode minus), extract multipliers (`3x`,
+  `2.0x`) as a dedicated claim kind, normalize scale words/suffixes (`thousand`,
+  `million`, `billion`, `trillion`, `k`, `M`, `B`, `T`) and share scales (`80%`
+  versus `0.80`), and extract unseparated 5+ digit integers (#103).
+- Keep entailment evidence windows strictly inside each source artifact across
+  `ask` and synthesis verification paths, and spread lexical-overlap ties across
+  distinct sources and positions instead of favoring receipt head order (#106).
 - Make positional chunk fallback budget-aware and monotonic across chunk counts,
   returning all chunks that fit and evenly spacing start-to-end picks when over
   budget (#107).

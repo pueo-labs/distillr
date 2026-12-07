@@ -123,6 +123,12 @@ def synthesize_channel(
     # channel synthesis in place.
     from distill.pipeline.verify import write_verified_synthesis
 
+    channel_receipts: list[tuple[str, str]] = []
+    if channel_context.strip():
+        channel_receipts.append((f"{channel_name}:context", channel_context))
+    for idx, insight_body in enumerate(all_insights):
+        channel_receipts.append((f"{channel_name}:insight-{idx}", insight_body))
+
     output_file = write_verified_synthesis(
         channel_dir,
         "synthesis",
@@ -133,6 +139,7 @@ def synthesize_channel(
         verify_identity=f"{topic}_{channel_dir.name}",
         source_name="channel context and per-video insights",
         notify=lambda line: console.print(f"  [yellow]{line}[/yellow]"),
+        source_receipts=channel_receipts or None,
         frontmatter=base_frontmatter(
             artifact_type="channel-synthesis",
             title=f"Channel synthesis: {channel_name}",
@@ -242,6 +249,7 @@ def synthesize_topic(
         verify_identity=f"{topic}-topic-synthesis",
         source_name="channel syntheses",
         notify=lambda line: console.print(f"  [yellow]{line}[/yellow]"),
+        source_receipts=list(channel_syntheses.items()),
         frontmatter=base_frontmatter(
             artifact_type="topic-synthesis",
             title=f"Topic synthesis: {topic}",

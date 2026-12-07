@@ -145,6 +145,7 @@ def synthesize_site(
         return ""
 
     parts: list[str] = []
+    page_receipts: list[tuple[str, str]] = []
     for page_dir in sorted(pages_dir.iterdir()):
         if not page_dir.is_dir():
             continue
@@ -153,6 +154,7 @@ def synthesize_site(
         if content is None:
             continue
         parts.append(f"\n\n---\n{content}")
+        page_receipts.append((page_dir.name, content))
 
     if not parts:
         return ""
@@ -184,6 +186,7 @@ def synthesize_site(
         verify_identity=f"{topic}_{site_dir.name}",
         source_name="per-page insights",
         notify=lambda line: console.print(f"  [yellow]{line}[/yellow]"),
+        source_receipts=page_receipts,
         frontmatter=base_frontmatter(
             artifact_type="site-synthesis",
             title=f"Site synthesis: {site_name}",
@@ -260,6 +263,7 @@ def synthesize_site_topic(
         verify_identity=f"{topic}-site-topic-synthesis",
         source_name="site syntheses",
         notify=lambda line: console.print(f"  [yellow]{line}[/yellow]"),
+        source_receipts=list(site_summaries.items()),
         frontmatter=base_frontmatter(
             artifact_type="site-topic-synthesis",
             title=f"Site synthesis: {topic}",
