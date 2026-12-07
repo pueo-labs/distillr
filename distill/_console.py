@@ -23,7 +23,7 @@ from rich.console import Console
 # Side-effect import: reconfigures stdout/stderr to UTF-8 *before* the Console
 # objects below are constructed, so a cp1252 Windows console can render the
 # CLI's non-ASCII glyphs. Must stay first. Mirrors the guard _helpers.py had.
-from distill import _bootstrap  # noqa: F401  -- imported for stdio side effect
+from distill import _bootstrap as _bootstrap
 
 __all__ = ["console", "err_console", "is_quiet", "set_json_mode", "set_verbosity"]
 
@@ -65,5 +65,5 @@ def set_json_mode(enabled: bool) -> None:
     ``_file`` cleared, Rich resolves the live ``sys.stdout``/``sys.stderr`` at
     each write.
     """
-    console._file = None  # drop any pinned stream; resolve the live one per write
+    console._file = None  # pyright: ignore[reportPrivateUsage] -- drop pinned stream; resolve live stream per write
     console.stderr = enabled

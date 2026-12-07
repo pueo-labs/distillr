@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Enforce the separate 1.0 `>= 95.0%` branch-only coverage floor in CI via
+  `scripts/check_branch_coverage.py` alongside the existing 95% combined floor.
+- Archive verified three-OS hosted clean-install, cold-start, artifact-size,
+  and 1,000-source export receipts for `0.20.11`
+  (`docs/performance/user-experience-0.20.11.md`, `run 47924547855`),
+  confirming a 13.1% hosted Windows OKF export improvement (`29.96 s` median vs
+  `34.47 s` in `0.20.9`).
+- Check in the local CPU HHEM-2.1-Open entailment calibration receipt
+  (`docs/research/evidence/2026-12-07/entailment-calibration.json`) over the
+  82-case `examples/library/topics/claim-verification` dataset, retaining the
+  `0.5` default threshold based on measured wrong-paper and supported scores
+  (#106).
+
+### Changed
+
+- Promote 100% of `distill/` (`strict = ["distill"]` in `pyproject.toml`,
+  including all 16 subpackages and top-level CLI/logging/console modules) into
+  central Pyright `strict` mode with zero errors and zero warnings.
+- Update `docs/install.md` CPU prose-verification guidance to recommend Python
+  3.14 on Windows after reproducing a native `0xC0000005` access violation with
+  Windows Python 3.15.2 + `torch==2.14.1+cpu` + `transformers==5.27.0`.
+
 ## 0.20.11 (2026-12-07)
 
 ### Added

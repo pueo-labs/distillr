@@ -289,27 +289,11 @@ Issues = "https://github.com/pueo-labs/distillr/issues"
 exclude_dirs = ["tests", "archive", "library", "output", "tmp", ".venv", "venv"]
 
 [tool.pyright]
-# All 16 subpackages under `distill/` are type-checked in central Pyright
-# strict mode; top-level compatibility shims and tests remain in basic mode.
+# The entire `distill` package (all 16 subpackages and top-level modules) is
+# type-checked in central Pyright strict mode. Tests stay in basic mode so
+# fault-injection tests can pass malformed runtime inputs directly.
 include = ["distill", "tests"]
-strict = [
-    "distill/llm",
-    "distill/pipeline",
-    "distill/commands",
-    "distill/mcp",
-    "distill/prompts",
-    "distill/concepts",
-    "distill/claims",
-    "distill/agent_skills",
-    "distill/cli_support",
-    "distill/editorial",
-    "distill/eval",
-    "distill/web",
-    "distill/worker",
-    "distill/doctor",
-    "distill/library",
-    "distill/ingestors",
-]
+strict = ["distill"]
 exclude = [
     "**/__pycache__",
     "**/node_modules",

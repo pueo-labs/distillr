@@ -284,26 +284,30 @@ The ordinary install checks numeric tokens. It cannot certify prose support.
 The optional HHEM checker runs on this machine and adds prose scores; those
 scores still need human interpretation. Its first use downloads model weights.
 
-For Linux x86_64 or Windows CPU use, select the official CPU wheel explicitly:
+For Linux x86_64 or Windows CPU use, select the official CPU wheel explicitly
+(Python 3.14 is recommended on Windows; see runtime note below):
 
 ```bash
-uv tool install --python 3.15 --torch-backend cpu --with 'torch==2.14.1+cpu' 'distillr[entailment]'
+uv tool install --python 3.14 --torch-backend cpu --with 'torch==2.14.1+cpu' 'distillr[entailment]'
 ```
 
 For a project environment, install the CPU wheel first, then the extra:
 
 ```bash
-uv venv --python 3.15 .venv
+uv venv --python 3.14 .venv
 uv pip install --python .venv --torch-backend cpu 'torch==2.14.1+cpu'
 uv pip install --python .venv 'distillr[entailment]'
 ```
 
 Use the native PyTorch wheel on macOS; the CPU index above is not a macOS
 installation recipe. Keep a native macOS extra-enabled tool on Python 3.12
-through 3.14 until its wheels are available. The official CPU index supplies
-3.15 wheels separately from PyPI. A Windows 3.15 CPU installation and real HHEM
-scoring passed locally; Linux 3.15 CPU wheels were checked for availability.
-Distill does not silently skip the extra.
+through 3.14 until its wheels are available. On Windows, Python 3.14.7 with
+`torch==2.14.1+cpu` and `transformers==5.27.0` passed the full 82-case HHEM
+calibration cleanly (`docs/research/evidence/2026-12-07/entailment-calibration.json`),
+whereas Python 3.15.2 with `torch==2.14.1+cpu` and `transformers==5.27.0`
+reproduced a native access violation (`0xC0000005`) during `from_pretrained`;
+prefer Python 3.14 on Windows for `[entailment]` until upstream fixes the 3.15
+CPU wheel interaction. Distill does not silently skip the extra.
 The generic extra can pull large CUDA dependencies on Linux even without a GPU.
 uv currently labels the backend selector experimental. It directs only PyTorch
 packages to the official CPU index; other dependencies retain their normal

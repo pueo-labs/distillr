@@ -1,0 +1,52 @@
+{
+  "commit_sha": "70629e4362f72a5d5645a79177514050301bf0ca",
+  "created_at": "2026-12-07T21:38:12.402721+00:00",
+  "install": {
+    "installed_distribution_count": 73,
+    "installed_distribution_inventory_sha256": "5946a407dffa1518e618a3293ce40dc91127fed63f6a5d679b68ad1d22aa5750",
+    "installed_environment_bytes": 393903801
+  },
+  "profile": {
+    "export_scale": 1000,
+    "filesystem_cache_state": "uncontrolled-host-state",
+    "first_start_policy": "first-successful-invocation-before-measured-loop",
+    "install_network": "pypi-dependency-resolution",
+    "iterations": 20,
+    "operation_network": "fail-closed",
+    "seed": 20260711,
+    "timing_policy": "advisory",
+    "warmups": 1
+  },
+  "project_version": "0.20.11",
+  "receipts": [
+    {
+      "bytes": 35025,
+      "path": "user-experience.json",
+      "sha256": "1d2bebf071b06f5553300b81971d03b89d0a52b9f5a3b16916a914d9c4b9c155"
+    }
+  ],
+  "repository": "pueo-labs/distillr",
+  "runner": {
+    "architecture": "X64",
+    "name": "GitHub Actions 1000013285",
+    "operating_system": "Linux"
+  },
+  "schema_version": "user-experience-evidence-bundle.v1",
+  "source_fingerprint_sha256": "6b804dabea5673f14bfe3931b2d4efd6d668dce52b83954aaeb2c4de70c82392",
+  "summary": {
+    "bytes": 968,
+    "path": "SUMMARY.md",
+    "sha256": "504db8264f3279e37df7a7e8a70598496a3b58482a53c737b12abb81de5c545c"
+  },
+  "verification": {
+    "all_operations_completed": true,
+    "all_result_digests_stable": true,
+    "authoritative_corpus_unchanged": true,
+    "clean_install_completed": true,
+    "installed_version_matches_project": true,
+    "source_integrity_unchanged": true,
+    "uninstall_completed": true
+  },
+  "workflow_run_attempt": "1",
+  "workflow_run_id": "47924547855"
+}

@@ -190,12 +190,12 @@ See [`docs/design/research-desk-doctrine.md`](docs/design/research-desk-doctrine
 ## Status
 
 Active beta. Every change clears the release gate: Ruff, central Pyright
-`strict` across all 16 subpackages (zero errors/warnings), import-linter
-contracts, Bandit, pip-audit, >= 95% combined and branch-only coverage in CI,
-the Python 3.12-3.15 matrix, macOS/Windows smoke, and build provenance.
-Covered v1 contract snapshots are freeze-ready under the published
-compatibility policy; pin versions if you integrate on uncovered pre-1.0
-surfaces.
+`strict` across 100% of `distill/` (zero errors/warnings), import-linter
+contracts, Bandit, pip-audit, blocking >= 95% combined and >= 95.0%
+branch-only coverage in CI, the Python 3.12-3.15 matrix, macOS/Windows smoke,
+and build provenance. Covered v1 contract snapshots are freeze-ready under the
+published compatibility policy; pin versions if you integrate on uncovered
+pre-1.0 surfaces.
 
 Version 1.0 is a stability commitment gated on durable evidence rather than a
 calendar date. Remaining 1.0 exit gates (expert-reviewed research-quality
