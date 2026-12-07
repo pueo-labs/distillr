@@ -6,6 +6,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 
+def _empty_notes() -> list[str]:
+    return []
+
+
 @dataclass(slots=True)
 class TranscriptionResult:
     text: str
@@ -13,7 +17,7 @@ class TranscriptionResult:
     model: str
     language: str = ""
     duration_s: float = 0.0
-    notes: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=_empty_notes)
 
 
 ProgressCallback = Callable[[float, float, int], None]

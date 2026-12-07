@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -88,7 +88,7 @@ class _ArxivRequestPacer:
         self._next_request_at: float | None = None
 
     @contextmanager
-    def request(self, deadline: NetworkDeadline) -> Iterator[None]:
+    def request(self, deadline: NetworkDeadline) -> Generator[None]:
         if not self._lock.acquire(timeout=deadline.remaining()):
             raise NetworkError(
                 "arXiv request exceeded its deadline waiting for the connection gate"
@@ -110,15 +110,19 @@ class _ArxivRequestPacer:
 _ARXIV_REQUEST_PACER = _ArxivRequestPacer()
 
 
+def _empty_str_list() -> list[str]:
+    return []
+
+
 @dataclass
 class PaperRecord:
     paper_id: str
     title: str
     abstract: str
-    authors: list[str] = field(default_factory=list)
+    authors: list[str] = field(default_factory=_empty_str_list)
     published_at: str = ""
     updated_at: str = ""
-    categories: list[str] = field(default_factory=list)
+    categories: list[str] = field(default_factory=_empty_str_list)
     doi: str = ""
     abs_url: str = ""
     pdf_url: str = ""

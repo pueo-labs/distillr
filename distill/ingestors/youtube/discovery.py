@@ -52,14 +52,14 @@ def _bind_safe_ytdlp() -> None:
     call actually runs. Tests that patch ``SafeYoutubeDL`` on this module
     keep working: an existing module attribute is never overwritten.
     """
-    global SafeYoutubeDL, YTDLP_METADATA_RESPONSE_BYTES, YTDLP_METADATA_TOTAL_BYTES
-    if "SafeYoutubeDL" in globals():
+    module_globals = globals()
+    if "SafeYoutubeDL" in module_globals:
         return
     from distill.ingestors.youtube import safe_ytdlp
 
-    SafeYoutubeDL = safe_ytdlp.SafeYoutubeDL
-    YTDLP_METADATA_RESPONSE_BYTES = safe_ytdlp.YTDLP_METADATA_RESPONSE_BYTES
-    YTDLP_METADATA_TOTAL_BYTES = safe_ytdlp.YTDLP_METADATA_TOTAL_BYTES
+    module_globals["SafeYoutubeDL"] = safe_ytdlp.SafeYoutubeDL
+    module_globals["YTDLP_METADATA_RESPONSE_BYTES"] = safe_ytdlp.YTDLP_METADATA_RESPONSE_BYTES
+    module_globals["YTDLP_METADATA_TOTAL_BYTES"] = safe_ytdlp.YTDLP_METADATA_TOTAL_BYTES
 
 
 def __getattr__(name: str) -> object:
@@ -108,16 +108,16 @@ def _print_extractor_hint() -> None:
 class _QuietLogger(logging.Logger):
     """Swallow yt-dlp error messages (e.g. members-only videos) to keep output clean."""
 
-    def debug(self, msg, *args, **kwargs):
+    def debug(self, msg: object, *args: object, **kwargs: object) -> None:
         return None
 
-    def info(self, msg, *args, **kwargs):
+    def info(self, msg: object, *args: object, **kwargs: object) -> None:
         return None
 
-    def warning(self, msg, *args, **kwargs):
+    def warning(self, msg: object, *args: object, **kwargs: object) -> None:
         return None
 
-    def error(self, msg, *args, **kwargs):
+    def error(self, msg: object, *args: object, **kwargs: object) -> None:
         return None
 
 
@@ -189,13 +189,13 @@ def discover_videos(  # noqa: C901 — legacy, will refactor
     if include_shorts:
         urls_to_scan.append(base_url + "/shorts")
 
-    videos = []
+    videos: list[VideoInfo] = []
 
     # Scale playlist depth to lookback window — most channels post ≤3/day.
     # Keeps short lookbacks fast while still catching prolific uploaders.
     playlist_depth = min(max(lookback_days * 5, 15), 200)
 
-    seen_ids = set()
+    seen_ids: set[str] = set()
     for scan_url in urls_to_scan:
         tab = "shorts" if scan_url.endswith("/shorts") else "videos"
         if not quiet:
@@ -339,7 +339,7 @@ def enrich_videos(videos: list[VideoInfo], max_videos: int | None = None) -> lis
     if not videos:
         return []
 
-    enriched = []
+    enriched: list[VideoInfo] = []
     limit = len(videos) if max_videos is None else max_videos
     for idx, video in enumerate(videos):
         if idx >= limit:
@@ -403,7 +403,7 @@ def search_videos(
     if info is None:
         return []
 
-    candidates = []
+    candidates: list[VideoInfo] = []
     for entry in info_entries(info.get("entries")):
         video = _entry_to_video_info(entry)
         if not video:
@@ -603,8 +603,8 @@ def is_valid_youtube_lookback(days: object, hours: object | None = None) -> bool
 
 
 def _rank_search_results(videos: list[VideoInfo], sort: str) -> list[VideoInfo]:
-    deduped = []
-    seen_ids = set()
+    deduped: list[VideoInfo] = []
+    seen_ids: set[str] = set()
     for video in videos:
         if video.video_id in seen_ids:
             continue
@@ -622,8 +622,8 @@ def _apply_search_caps(
     if per_channel_cap <= 0:
         per_channel_cap = limit
 
-    selected = []
-    channel_counts = {}
+    selected: list[VideoInfo] = []
+    channel_counts: dict[str, int] = {}
 
     for video in videos:
         channel_key = (video.channel_name or "unknown").strip().lower() or "unknown"

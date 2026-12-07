@@ -93,8 +93,6 @@ class PodcastEpisode:
     def published_dt(self) -> datetime | None:
         try:
             parsed = email.utils.parsedate_to_datetime(self.published)
-            if parsed is None:
-                return None
             if parsed.tzinfo is None:
                 return parsed.replace(tzinfo=UTC)
             return parsed.astimezone(UTC)
@@ -107,7 +105,7 @@ class PodcastFeed:
     title: str
     link: str
     description: str
-    episodes: list[PodcastEpisode] = field(default_factory=list)
+    episodes: list[PodcastEpisode] = field(default_factory=list[PodcastEpisode])
 
 
 def feed_episode_identity(feed_url: str, episode: PodcastEpisode) -> str:
@@ -178,7 +176,7 @@ def looks_like_feed_url(url: str) -> bool:
     )
 
 
-def _text(elem, tag: str, *, maximum: int, field_name: str) -> str:
+def _text(elem: Element, tag: str, *, maximum: int, field_name: str) -> str:
     child = elem.find(tag)
     raw = child.text or "" if child is not None else ""
     if len(raw) > maximum:
@@ -236,7 +234,7 @@ def _parse_duration(raw: str) -> int:
     return seconds
 
 
-def _episode_from_item(item) -> PodcastEpisode | None:
+def _episode_from_item(item: Element) -> PodcastEpisode | None:
     enclosure = item.find("enclosure")
     audio_url = _validated_item_url(
         enclosure.get("url", "") if enclosure is not None else "",
@@ -311,7 +309,7 @@ def _episode_from_item(item) -> PodcastEpisode | None:
 
 @dataclass
 class _FeedParseState:
-    episodes: list[PodcastEpisode] = field(default_factory=list)
+    episodes: list[PodcastEpisode] = field(default_factory=list[PodcastEpisode])
     channel_found: bool = False
     channel_depth: int = 0
     feed_title: str = ""

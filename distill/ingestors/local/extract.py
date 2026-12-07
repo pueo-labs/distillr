@@ -19,6 +19,7 @@ import tempfile
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import cast
 
 from distill.library.confined import read_confined_bytes
 from distill.process_resources import (
@@ -147,7 +148,7 @@ def extract_local_document(path: Path, *, max_chars: int | None = None) -> Local
     return LocalDocument(text=text, kind=kind, title=title)
 
 
-def _check_size(path: Path) -> None:
+def _check_size(path: Path) -> None:  # pyright: ignore[reportUnusedFunction] -- exercised directly by unit tests
     try:
         size = path.stat().st_size
     except OSError as exc:
@@ -199,7 +200,9 @@ def extract_pdf_text_bounded(
 
     if max_chars <= 0 or max_pages <= 0:
         return ""
-    timeout = _PDF_WORKER_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
+    timeout = cast(
+        "object", _PDF_WORKER_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
+    )
     if (
         isinstance(timeout, bool)
         or not isinstance(timeout, (int, float))
@@ -207,7 +210,9 @@ def extract_pdf_text_bounded(
         or timeout <= 0
     ):
         raise ValueError("PDF worker timeout must be a positive number")
-    return _run_pdf_worker(path, max_chars, max_pages, min(timeout, _PDF_WORKER_TIMEOUT_SECONDS))
+    return _run_pdf_worker(
+        path, max_chars, max_pages, min(float(timeout), _PDF_WORKER_TIMEOUT_SECONDS)
+    )
 
 
 def _stop_pdf_worker(process: subprocess.Popen[bytes]) -> None:

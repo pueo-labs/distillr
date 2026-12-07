@@ -289,10 +289,8 @@ Issues = "https://github.com/pueo-labs/distillr/issues"
 exclude_dirs = ["tests", "archive", "library", "output", "tmp", ".venv", "venv"]
 
 [tool.pyright]
-# Pyright runs in "basic" mode for now - lenient enough to catch real bugs
-# without blocking on pre-existing typing gaps across the large CLI module.
-# Tighten packages through central strict paths and isolated modules through
-# `pyright: strict` directives as the codebase is incrementally typed.
+# All 16 subpackages under `distill/` are type-checked in central Pyright
+# strict mode; top-level compatibility shims and tests remain in basic mode.
 include = ["distill", "tests"]
 strict = [
     "distill/llm",
@@ -310,6 +308,7 @@ strict = [
     "distill/worker",
     "distill/doctor",
     "distill/library",
+    "distill/ingestors",
 ]
 exclude = [
     "**/__pycache__",

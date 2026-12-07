@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping
-from typing import Any, cast
+from typing import Any, TypeGuard, cast
 
 from distill.parsing import parse_ascii_uint
 
@@ -29,9 +29,13 @@ def info_mapping(value: object) -> YtDlpInfo | None:
     return cast(YtDlpInfo, value) if isinstance(value, Mapping) else None
 
 
+def _is_object_iterable(value: object) -> TypeGuard[Iterable[object]]:
+    return isinstance(value, Iterable) and not isinstance(value, str | bytes)
+
+
 def info_entries(value: object) -> list[YtDlpInfo]:
     """Return mapping entries from a yt-dlp playlist result."""
-    if not isinstance(value, Iterable) or isinstance(value, str | bytes):
+    if not _is_object_iterable(value):
         return []
     rows: list[YtDlpInfo] = []
     for item in value:

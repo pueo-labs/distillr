@@ -87,14 +87,14 @@ def _bind_safe_ytdlp() -> None:
     fetch actually runs. Tests that patch ``SafeYoutubeDL`` on this module
     keep working: an existing module attribute is never overwritten.
     """
-    global SafeYoutubeDL, YTDLP_METADATA_RESPONSE_BYTES, YTDLP_METADATA_TOTAL_BYTES
-    if "SafeYoutubeDL" in globals():
+    module_globals = globals()
+    if "SafeYoutubeDL" in module_globals:
         return
     from distill.ingestors.youtube import safe_ytdlp
 
-    SafeYoutubeDL = safe_ytdlp.SafeYoutubeDL
-    YTDLP_METADATA_RESPONSE_BYTES = safe_ytdlp.YTDLP_METADATA_RESPONSE_BYTES
-    YTDLP_METADATA_TOTAL_BYTES = safe_ytdlp.YTDLP_METADATA_TOTAL_BYTES
+    module_globals["SafeYoutubeDL"] = safe_ytdlp.SafeYoutubeDL
+    module_globals["YTDLP_METADATA_RESPONSE_BYTES"] = safe_ytdlp.YTDLP_METADATA_RESPONSE_BYTES
+    module_globals["YTDLP_METADATA_TOTAL_BYTES"] = safe_ytdlp.YTDLP_METADATA_TOTAL_BYTES
 
 
 def __getattr__(name: str) -> object:
@@ -262,7 +262,9 @@ def _try_youtube_caption_bundle(
     return None
 
 
-def _try_youtube_captions(video_url: str, video_id: str) -> str | None:
+def _try_youtube_captions(  # pyright: ignore[reportUnusedFunction]  # exercised directly by unit tests
+    video_url: str, video_id: str
+) -> str | None:
     """Try YouTube auto-captions via yt-dlp, retrying transient failures.
 
     The transient/permanent split is structural: an exception from yt-dlp
@@ -442,8 +444,8 @@ def _download_audio(video_url: str, video_id: str, tmpdir: Path) -> tuple[Path |
 def _vtt_to_text(vtt_content: str) -> str:
     """Convert VTT subtitle content to clean plain text."""
     lines = vtt_content.split("\n")
-    text_lines = []
-    seen = set()
+    text_lines: list[str] = []
+    seen: set[str] = set()
 
     for line in lines:
         line = line.strip()

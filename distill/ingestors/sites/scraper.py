@@ -11,12 +11,13 @@ import subprocess
 import sys
 import tempfile
 from collections import deque
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, Protocol, TypeGuard
 from urllib.parse import urlparse
 
-from distill.ingestors.browser_network import install_public_web_route
+from distill.ingestors.browser_network import BrowserRequestBudget, install_public_web_route
 from distill.ingestors.sites._site_render import build_page_document, classify_page_type
 from distill.ingestors.sites._site_urls import (
     MAX_SITE_BATCH_PAGES,
@@ -181,7 +182,59 @@ _BOUNDED_PAGE_LIMITS = {
 _BOUNDED_PAGE_EXPRESSION = bounded_page_expression(_BOUNDED_PAGE_LIMITS)
 
 
-def _install_public_web_route(context):
+class _RoutableContext(Protocol):
+    def route(self, url: str, handler: Callable[[object, object], None], /) -> object: ...
+
+
+class _BrowserMouse(Protocol):
+    def wheel(self, delta_x: int, delta_y: int, /) -> None: ...
+
+
+class _BrowserPage(Protocol):
+    @property
+    def url(self) -> str: ...
+
+    @property
+    def mouse(self) -> _BrowserMouse: ...
+
+    def goto(
+        self,
+        url: str,
+        /,
+        *,
+        wait_until: Literal["domcontentloaded"] = ...,
+    ) -> object: ...
+
+    def wait_for_load_state(
+        self,
+        state: Literal["networkidle"],
+        /,
+        *,
+        timeout: int = ...,
+    ) -> None: ...
+
+    def wait_for_timeout(self, timeout: int, /) -> None: ...
+
+
+class _CrawlPage(_BrowserPage, Protocol):
+    def set_default_timeout(self, timeout: int, /) -> None: ...
+
+    def close(self) -> None: ...
+
+
+class _CrawlContext(Protocol):
+    def new_page(self) -> _CrawlPage: ...
+
+
+def _is_object_list(value: object) -> TypeGuard[list[object]]:
+    return isinstance(value, list)
+
+
+def _is_object_dict(value: object) -> TypeGuard[dict[object, object]]:
+    return isinstance(value, dict)
+
+
+def _install_public_web_route(context: _RoutableContext) -> BrowserRequestBudget:
     """Abort non-HTTPS or non-public requests before they reach the pinned proxy."""
     return install_public_web_route(context)
 
@@ -190,8 +243,8 @@ def _install_public_web_route(context):
 class SiteCrawlResult:
     """Pages a crawl captured, plus a receipt for every URL it could not."""
 
-    pages: list[SitePage] = field(default_factory=list)
-    failures: list[CaptureFailure] = field(default_factory=list)
+    pages: list[SitePage] = field(default_factory=list[SitePage])
+    failures: list[CaptureFailure] = field(default_factory=list[CaptureFailure])
 
     @property
     def attempted(self) -> int:
@@ -273,7 +326,7 @@ def _static_seed_page(seed: SiteSeed) -> SiteCrawlResult:
     return SiteCrawlResult(pages=[page])
 
 
-def _worker_string(row: dict[str, Any], key: str, maximum: int) -> str:
+def _worker_string(row: Mapping[str, object], key: str, maximum: int) -> str:
     value = row.get(key, "")
     if not isinstance(value, str) or len(value) > maximum:
         raise ValueError(f"browser worker returned invalid {key}")
@@ -281,14 +334,14 @@ def _worker_string(row: dict[str, Any], key: str, maximum: int) -> str:
 
 
 def _worker_strings(
-    row: dict[str, Any],
+    row: Mapping[str, object],
     key: str,
     *,
     maximum_items: int,
     maximum_chars: int,
 ) -> list[str]:
     values = row.get(key, [])
-    if not isinstance(values, list) or len(values) > maximum_items:
+    if not _is_object_list(values) or len(values) > maximum_items:
         raise ValueError(f"browser worker returned invalid {key}")
     result: list[str] = []
     for value in values:
@@ -299,9 +352,9 @@ def _worker_strings(
 
 
 def _site_page_from_worker(row: object) -> SitePage:
-    if not isinstance(row, dict):
+    if not _is_object_dict(row):
         raise ValueError("browser worker returned a malformed page")
-    typed = {str(key): value for key, value in row.items()}
+    typed: dict[str, object] = {str(key): value for key, value in row.items()}
     has_video = typed.get("has_video", False)
     depth = typed.get("depth", 0)
     if not isinstance(has_video, bool):
@@ -370,21 +423,26 @@ def _read_browser_worker_result(path: Path, root: Path, max_pages: int) -> SiteC
     if raw is None:
         raise ValueError("browser worker result is missing or unsafe")
     try:
-        payload = json.loads(raw)
+        payload: object = json.loads(raw)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("browser worker result is not valid JSON") from exc
     if (
-        not isinstance(payload, dict)
+        not _is_object_dict(payload)
         or payload.get("schema_version") != BROWSER_WORKER_SCHEMA_VERSION
-        or not isinstance(payload.get("pages"), list)
-        or len(payload["pages"]) > max_pages
-        or not isinstance(payload.get("failures"), list)
-        or len(payload["failures"]) > _MAX_WORKER_FAILURES
+    ):
+        raise ValueError("browser worker result has an invalid schema")
+    raw_pages = payload.get("pages")
+    raw_failures = payload.get("failures")
+    if (
+        not _is_object_list(raw_pages)
+        or len(raw_pages) > max_pages
+        or not _is_object_list(raw_failures)
+        or len(raw_failures) > _MAX_WORKER_FAILURES
     ):
         raise ValueError("browser worker result has an invalid schema")
     return SiteCrawlResult(
-        pages=[_site_page_from_worker(row) for row in payload["pages"]],
-        failures=[capture_failure_from_worker(row) for row in payload["failures"]],
+        pages=[_site_page_from_worker(row) for row in raw_pages],
+        failures=[capture_failure_from_worker(row) for row in raw_failures],
     )
 
 
@@ -437,7 +495,6 @@ def _run_browser_worker(seed: SiteSeed) -> SiteCrawlResult:
                 "worker-failed",
                 "browser worker did not expose a diagnostic pipe",
             )
-        diagnostic_tail = None
         diagnostic_thread = None
         job_handle: int | None = None
         try:
@@ -475,11 +532,7 @@ def _run_browser_worker(seed: SiteSeed) -> SiteCrawlResult:
                 diagnostic_thread.join(timeout=1)
 
         if process.returncode != 0:
-            detail = (
-                diagnostic_tail.bytes().decode("utf-8", errors="replace").strip()[-500:]
-                if diagnostic_tail is not None
-                else ""
-            )
+            detail = diagnostic_tail.bytes().decode("utf-8", errors="replace").strip()[-500:]
             if detail:
                 logger.warning("Browser crawl worker failed: %s", detail)
             return _seed_failure(
@@ -495,7 +548,7 @@ def _run_browser_worker(seed: SiteSeed) -> SiteCrawlResult:
 
 
 def _visit_crawl_url(
-    context: Any,
+    context: _CrawlContext,
     url: str,
     *,
     seed: SiteSeed,
@@ -647,7 +700,7 @@ def crawl_site_in_browser_worker(seed: SiteSeed) -> SiteCrawlResult:
     return SiteCrawlResult(pages=pages, failures=failures)
 
 
-def _extract_bounded_page_payload(page: Any) -> dict[str, Any] | None:
+def _extract_bounded_page_payload(page: _BrowserPage) -> dict[str, object] | None:
     """Extract a bounded payload in a clean Chromium world with a hard deadline."""
     return evaluate_bounded_page(
         page,
@@ -664,7 +717,7 @@ def _navigation_status(response: object) -> int:
     return status
 
 
-def _await_page_ready(page: Any) -> None:
+def _await_page_ready(page: _BrowserPage) -> None:
     """Wait on observed network quiescence, not a fixed guess.
 
     ``domcontentloaded`` fires before a client-rendered page has its content, so
@@ -681,7 +734,7 @@ def _await_page_ready(page: Any) -> None:
 
 
 def _extract_page(
-    page,
+    page: _BrowserPage,
     url: str,
     site_name: str,
     source_url: str,
@@ -856,9 +909,9 @@ def _extract_page(
     return captured, None
 
 
-def _payload_truncation_reasons(payload: dict[str, Any]) -> set[str]:
+def _payload_truncation_reasons(payload: Mapping[str, object]) -> set[str]:
     raw = payload.get("truncation_reasons")
-    if not isinstance(raw, list):
+    if not _is_object_list(raw):
         return set()
     return {
         reason
@@ -868,7 +921,7 @@ def _payload_truncation_reasons(payload: dict[str, Any]) -> set[str]:
 
 
 def _bounded_payload_string(
-    payload: dict[str, Any],
+    payload: Mapping[str, object],
     key: str,
     maximum: int,
     truncation_reasons: set[str],
@@ -883,7 +936,7 @@ def _bounded_payload_string(
 
 
 def _bounded_payload_strings(
-    payload: dict[str, Any],
+    payload: Mapping[str, object],
     key: str,
     maximum_items: int,
     maximum_chars: int,
@@ -891,7 +944,7 @@ def _bounded_payload_strings(
     reason: str,
 ) -> list[str]:
     raw_values = payload.get(key)
-    if not isinstance(raw_values, list):
+    if not _is_object_list(raw_values):
         return []
     if len(raw_values) > maximum_items:
         truncation_reasons.add(reason)
