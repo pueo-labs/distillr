@@ -304,6 +304,7 @@ def synthesize_papers(
         verify_identity=f"{topic}-paper-synthesis",
         source_name="per-paper insights",
         notify=logger.warning,
+        source_receipts=list(paper_summaries.items()),
         frontmatter=base_frontmatter(
             artifact_type="paper-synthesis",
             title=f"Paper synthesis: {topic}",

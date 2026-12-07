@@ -364,6 +364,7 @@ def synthesize_corpus(
         verify_identity=f"{topic}-corpus-synthesis",
         source_name="per-source syntheses",
         notify=logger.warning,
+        source_receipts=list(source_sections.items()),
         frontmatter=base_frontmatter(
             artifact_type="corpus-synthesis",
             title=f"Corpus synthesis: {topic}",

@@ -88,6 +88,7 @@ def _gather_sources(
     origins: dict[str, str] | None = None,
     paths: dict[str, str] | None = None,
     snapshots: list[SearchResult] | None = None,
+    source_receipts: list[tuple[str, str]] | None = None,
 ) -> tuple[list[str], str, str]:
     """Retrieve top-K artifacts; return (stems, prompt block, concatenated receipt)."""
     results = search_corpus(config, topic, question, limit=_TOP_K)
@@ -109,6 +110,8 @@ def _gather_sources(
             paths[stem] = r.path
         if snapshots is not None:
             snapshots.append(r)
+        if source_receipts is not None:
+            source_receipts.append((stem, body))
         blocks.append(f"[{stem}]\nArtifact: {r.path}\nOrigin: {r.origin}\n{body}")
         receipt_parts.append(body)
     return stems, "\n\n---\n\n".join(blocks), "\n\n".join(receipt_parts)
@@ -219,8 +222,15 @@ def ask_corpus(
     origins: dict[str, str] = {}
     paths: dict[str, str] = {}
     snapshots: list[SearchResult] = []
+    source_receipts: list[tuple[str, str]] = []
     stems, sources_block, receipt = _gather_sources(
-        config, topic, question, origins=origins, paths=paths, snapshots=snapshots
+        config,
+        topic,
+        question,
+        origins=origins,
+        paths=paths,
+        snapshots=snapshots,
+        source_receipts=source_receipts,
     )
     if not stems:
         return AskResult(question=question, answer_path=None, answer_text="", no_coverage=True)
@@ -365,6 +375,7 @@ def ask_corpus(
         insight_name=answer_path.name,
         source_name="(retrieved corpus excerpts)",
         require_entailment=save,
+        source_receipts=source_receipts or None,
     )
     if outcome is not None:
         style = "red" if save else "yellow"
