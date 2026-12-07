@@ -238,6 +238,11 @@ class DistillConfig(BaseSettings):
     def _normalize_distill_cost_workflow_budgets(cls, value: object) -> str:
         return _normalize_cost_workflow_budgets(value)
 
+    @field_validator("distill_mcp_max_spend_per_call", mode="before")
+    @classmethod
+    def _normalize_distill_mcp_max_spend_per_call(cls, value: object) -> float:
+        return _non_negative_float(value, field_name="distill_mcp_max_spend_per_call")
+
     @property
     def cost_workflow_budgets_usd(self) -> dict[str, float]:
         return parse_cost_workflow_budgets(self.distill_cost_workflow_budgets)

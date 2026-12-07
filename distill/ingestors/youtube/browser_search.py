@@ -190,7 +190,7 @@ def _fetch_search_html(search_url: str) -> str:
 
 
 def _fetch_with_playwright(search_url: str) -> str:
-    from distill.process_security import unsafe_package_overrides
+    from distill.process_security import sanitized_package_env, unsafe_package_overrides
 
     overrides = unsafe_package_overrides()
     if overrides:
@@ -208,16 +208,20 @@ def _fetch_with_playwright(search_url: str) -> str:
         with sync_playwright() as p, PinnedBrowserProxy() as proxy_server:
             from distill.ingestors.sites.system_browser import chromium_launch_kwargs
 
+            launch_env: dict[str, str | float | bool] = dict(sanitized_package_env())
             browser = p.chromium.launch(
                 headless=True,
                 args=[
                     "--disable-quic",
                     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
                 ],
+                env=launch_env,
                 **chromium_launch_kwargs(bundled_executable=p.chromium.executable_path),
             )
             try:
                 context = browser.new_context(
+                    accept_downloads=False,
+                    extra_http_headers={"Accept-Encoding": "identity"},
                     proxy={"server": proxy_server},
                     service_workers="block",
                 )

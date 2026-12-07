@@ -60,6 +60,10 @@ _DNS_RESOLUTION_SLOTS = threading.BoundedSemaphore(8)
 # these as public even when the embedded IPv4 is loopback, RFC1918, or
 # link-local metadata (169.254.169.254).
 _NAT64_WELL_KNOWN = ipaddress.IPv6Network("64:ff9b::/96")
+# RFC 4291 deprecated IPv4-compatible IPv6 prefix (::/96). Python marks
+# addresses such as ::127.0.0.1 and ::169.254.169.254 as is_global=True.
+_IPV4_COMPATIBLE = ipaddress.IPv6Network("::/96")
+_SENSITIVE_REDIRECT_HEADERS = frozenset({"authorization", "cookie", "proxy-authorization"})
 
 
 class NetworkError(Exception):
@@ -168,31 +172,16 @@ class NetworkDeadline:
         self._expire()
 
 
-def _embedded_ipv4(
-    ip: ipaddress.IPv4Address | ipaddress.IPv6Address,
-) -> ipaddress.IPv4Address | None:
-    """Return an IPv4 identity hidden inside a transition IPv6 address."""
-
-    if not isinstance(ip, ipaddress.IPv6Address):
-        return None
-    if ip.ipv4_mapped is not None:
-        return ip.ipv4_mapped
-    if ip.sixtofour is not None:
-        return ip.sixtofour
-    teredo = ip.teredo
-    if teredo is not None:
-        return teredo[1]
-    if ip in _NAT64_WELL_KNOWN:
-        return ipaddress.IPv4Address(ip.packed[-4:])
-    return None
-
-
 def is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """Return whether an address is globally routable on the public Internet."""
 
-    embedded = _embedded_ipv4(ip)
-    if embedded is not None:
-        return is_public_ip(embedded)
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip in _IPV4_COMPATIBLE:
+            return False
+        if ip.ipv4_mapped is not None:
+            return is_public_ip(ip.ipv4_mapped)
+        if ip in _NAT64_WELL_KNOWN:
+            return is_public_ip(ipaddress.IPv4Address(ip.packed[-4:]))
     return ip.is_global and not ip.is_multicast
 
 
@@ -442,8 +431,9 @@ class _PublicWebRedirectHandler(urllib.request.HTTPRedirectHandler):
         original_host = _normalize_host(urllib.parse.urlparse(req.full_url).hostname or "")
         new_host = _normalize_host(urllib.parse.urlparse(redirected.full_url).hostname or "")
         if original_host != new_host:
-            for header in ("Authorization", "Cookie", "Proxy-Authorization"):
-                redirected.remove_header(header)
+            for mapping in (redirected.headers, redirected.unredirected_hdrs):
+                for key in [k for k in mapping if k.casefold() in _SENSITIVE_REDIRECT_HEADERS]:
+                    del mapping[key]
         interval = getattr(_PIN_STATE, "request_interval_seconds", 0.0)
         if interval:
             # urllib closes the preceding response before opening this request.

@@ -57,7 +57,7 @@ def _suggest_watch_instructions(
         raise
     except Exception as exc:
         logger.warning("watch_add auto-instructions skipped for %s: %s", name, exc)
-        return "", f"Auto-instructions skipped: {exc}"
+        return "", f"Auto-instructions skipped: {agent_safe_error(exc)}"
 
 
 @mcp.tool(

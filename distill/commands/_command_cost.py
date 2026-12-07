@@ -71,9 +71,16 @@ class _CommandCostTracker(CostTracker):
             raise
 
 
-def budgeted_cost_tracker(config: DistillConfig, command: str) -> CostTracker:
+def budgeted_cost_tracker(
+    config: DistillConfig,
+    command: str,
+    *,
+    max_budget_usd: float | None = None,
+) -> CostTracker:
     """Create a run tracker with the configured workflow cap, if any."""
     budget = _workflow_budget_usd(config, command)
+    if max_budget_usd is not None:
+        budget = max_budget_usd if budget is None else min(budget, max_budget_usd)
     normalized_command = " ".join(command.split()).strip().lower()
     return _CommandCostTracker(config, normalized_command, budget)
 

@@ -338,6 +338,8 @@ def capped_tracker() -> CostTracker:
     """
     config = _config()
     cap = config.distill_mcp_max_spend_per_call
+    if isinstance(cap, bool) or not math.isfinite(cap) or cap < 0:
+        raise ValueError("distill_mcp_max_spend_per_call must be a finite non-negative number")
     tracker = CostTracker(budget=cap if cap > 0 else None)
     state = _current_tool_cost_state.get()
     if state is not None:

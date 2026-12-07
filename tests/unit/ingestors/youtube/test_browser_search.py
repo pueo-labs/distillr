@@ -527,17 +527,19 @@ def test_fetch_with_playwright_returns_page_content(monkeypatch):
         _fetch_with_playwright("https://www.youtube.com/results?search_query=fabric")
         == "<html>playwright</html>"
     )
-    assert chromium.launch_kwargs == [
-        {
-            "headless": True,
-            "args": [
-                "--disable-quic",
-                "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-            ],
-        }
+    assert len(chromium.launch_kwargs) == 1
+    launch = chromium.launch_kwargs[0]
+    assert launch["headless"] is True
+    assert launch["args"] == [
+        "--disable-quic",
+        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
     ]
+    assert isinstance(launch["env"], dict)
+    assert launch["env"]["PYTHONSAFEPATH"] == "1"
     assert browser.context_kwargs == [
         {
+            "accept_downloads": False,
+            "extra_http_headers": {"Accept-Encoding": "identity"},
             "proxy": {"server": "http://127.0.0.1:43123"},
             "service_workers": "block",
         }

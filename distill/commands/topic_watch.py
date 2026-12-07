@@ -51,6 +51,7 @@ from distill.pipeline.cost_history import (
     scan_confined_cost_log,
     select_cost_log_path,
 )
+from distill.pipeline.dashboard_costs import topic_spend_last_days
 from distill.pipeline.dashboard_data import (
     parse_run_datetime as _parse_run_datetime,
 )
@@ -88,9 +89,9 @@ def _topic_watch_budget_allows(
     entry: TopicWatchEntry,
     *,
     ignore_budget: bool,
-) -> bool:
+) -> tuple[bool, float | None]:
     if ignore_budget:
-        return True
+        return True, None
     cost_log, cost_scan = _topic_watch_cost_scan(config)
     if not cost_scan.complete:
         console.print(
@@ -101,13 +102,21 @@ def _topic_watch_budget_allows(
             f"  [dim]Repair the ledger or run distill topic-watch run {entry.name} "
             "--ignore-budget[/dim]"
         )
-        return False
-    budget_messages = _topic_watch_budget_messages(entry, list(cost_scan.rows))
-    if not budget_messages:
-        return True
-    console.print(f"  [yellow]Budget guardrail[/yellow] {budget_messages[0]}")
-    console.print(f"  [dim]distill topic-watch run {entry.name} --ignore-budget[/dim]")
-    return False
+        return False, None
+    rows = list(cost_scan.rows)
+    budget_messages = _topic_watch_budget_messages(entry, rows)
+    if budget_messages:
+        console.print(f"  [yellow]Budget guardrail[/yellow] {budget_messages[0]}")
+        console.print(f"  [dim]distill topic-watch run {entry.name} --ignore-budget[/dim]")
+        return False, None
+    caps: list[float] = []
+    if entry.max_run_cost and math.isfinite(entry.max_run_cost) and entry.max_run_cost > 0:
+        caps.append(entry.max_run_cost)
+    if entry.monthly_budget and math.isfinite(entry.monthly_budget) and entry.monthly_budget > 0:
+        monthly_spend = topic_spend_last_days(rows, entry.topic, days=30)
+        if monthly_spend is not None:
+            caps.append(max(0.0, entry.monthly_budget - monthly_spend))
+    return True, (min(caps) if caps else None)
 
 
 def _render_topic_watch_alert_digest(
@@ -157,7 +166,12 @@ def _run_topic_watch_entries(
                 f"{entry.name}[/dim]"
             )
             continue
-        if not _topic_watch_budget_allows(config, entry, ignore_budget=ignore_budget):
+        allowed, runtime_budget = _topic_watch_budget_allows(
+            config,
+            entry,
+            ignore_budget=ignore_budget,
+        )
+        if not allowed:
             continue
         if preview:
             preview_config, preview_tracker, _ = _preview_learning_selection(
@@ -170,6 +184,7 @@ def _run_topic_watch_entries(
                 rerank=bool(ranking["rerank"]),
                 header=f"Topic Watch Preview: {entry.name}",
                 table_title=f"Selected Learning Set: {entry.name}",
+                max_budget_usd=runtime_budget,
             )
             log_preview_cost(
                 preview_tracker,
@@ -194,6 +209,7 @@ def _run_topic_watch_entries(
             test=False,
             generate_brief=False,
             header=f"Topic Watch: {entry.name}",
+            max_budget_usd=runtime_budget,
         )
         change_details = collect_topic_change_details(
             config,

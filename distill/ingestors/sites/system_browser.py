@@ -8,11 +8,12 @@ with the existing Playwright calls.
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 from typing import TypedDict
+
+from distill.process_security import package_install_context, resolve_executable
 
 __all__ = [
     "browser_can_launch",
@@ -93,7 +94,7 @@ def candidate_browser_path() -> str | None:
     if explicit and Path(explicit).is_file():
         return explicit
     for name in _CANDIDATES:
-        found = shutil.which(name)
+        found = resolve_executable(name)
         if found and Path(found).is_file():
             return found
     return None
@@ -105,10 +106,13 @@ def validate_browser_executable(path: str) -> bool:
     if not path or not Path(path).is_file():
         return False
     try:
+        cwd, env = package_install_context()
         result = subprocess.run(
             [path, "--headless", "--disable-gpu", "--dump-dom", "about:blank"],
             check=False,
             capture_output=True,
+            cwd=cwd,
+            env=env,
             timeout=_VALIDATE_TIMEOUT_SECONDS,
         )
     except (OSError, subprocess.TimeoutExpired):

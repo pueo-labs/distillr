@@ -28,6 +28,8 @@ from distill.ingestors.net import (
     DEFAULT_FETCH_TIMEOUT_SECONDS,
     NetworkDeadline,
     NetworkError,
+    pin_host_to_ip,
+    resolve_public_ip,
     safe_urlopen,
 )
 from distill.ingestors.papers.search_receipts import SearchReceipt
@@ -354,13 +356,20 @@ def fetch_paper_pdf_text(pdf_url: str) -> str:
 def _is_arxiv_pdf_url(url: str) -> bool:
     try:
         parsed = urllib.parse.urlparse(url)
+        port = parsed.port
     except ValueError:
         return False
-    # Accept http and https: arXiv's Atom feed serves pdf links as http://, and
-    # rejecting those silently degraded extraction to abstract-only. The host
-    # allow-list (not the scheme) is what bounds SSRF; http redirects to https.
+    # Accept http and https on default ports only: arXiv's Atom feed serves pdf
+    # links as http://, and rejecting those silently degraded extraction to
+    # abstract-only. The host allow-list and DNS pinning bound SSRF.
+    allowed_port = (
+        port is None
+        or (parsed.scheme == "https" and port == 443)
+        or (parsed.scheme == "http" and port == 80)
+    )
     return (
         parsed.scheme in {"http", "https"}
+        and allowed_port
         and not parsed.username
         and not parsed.password
         and (parsed.hostname or "").lower() in _ARXIV_PDF_HOSTS
@@ -380,7 +389,8 @@ def _https_arxiv_url(url: str) -> str:
     """
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme == "http":
-        return parsed._replace(scheme="https").geturl()
+        netloc = parsed.hostname or ""
+        return parsed._replace(scheme="https", netloc=netloc).geturl()
     return url
 
 
@@ -388,41 +398,49 @@ def _download_arxiv_pdf_bytes(pdf_url: str) -> bytes:
     import requests
 
     current_url = pdf_url
-    for _ in range(_PDF_MAX_REDIRECTS + 1):
-        if not _is_arxiv_pdf_url(current_url):
-            return b""
-        # Never fetch arXiv PDFs over cleartext: upgrade http -> https before the
-        # request and on every redirect hop. The validator accepts http so a
-        # feed-provided http link still routes here, but the wire is always TLS.
-        current_url = _https_arxiv_url(current_url)
-        with requests.get(
-            current_url,
-            timeout=60,
-            stream=True,
-            allow_redirects=False,
-            proxies={"http": "", "https": ""},
-        ) as response:
-            if 300 <= response.status_code < 400:
-                location = response.headers.get("Location")
-                if not location:
-                    return b""
-                current_url = urllib.parse.urljoin(current_url, location)
-                continue
-            response.raise_for_status()
-            declared = response.headers.get("Content-Length")
-            declared_size = parse_ascii_uint(declared or "")
-            if declared_size is not None and declared_size > _PDF_DOWNLOAD_CAP_BYTES:
+    with requests.Session() as session:
+        session.trust_env = False
+        for _ in range(_PDF_MAX_REDIRECTS + 1):
+            if not _is_arxiv_pdf_url(current_url):
                 return b""
-            buf = BytesIO()
-            total = 0
-            for chunk in response.iter_content(chunk_size=64 * 1024):
-                if not chunk:
+            # Never fetch arXiv PDFs over cleartext: upgrade http -> https
+            # before the request and on every redirect hop.
+            current_url = _https_arxiv_url(current_url)
+            host = urllib.parse.urlparse(current_url).hostname or ""
+            pinned_ip = resolve_public_ip(current_url)
+            if not host or pinned_ip is None:
+                return b""
+            with (
+                pin_host_to_ip(host, pinned_ip),
+                session.get(
+                    current_url,
+                    timeout=60,
+                    stream=True,
+                    allow_redirects=False,
+                    proxies={"http": "", "https": ""},
+                ) as response,
+            ):
+                if 300 <= response.status_code < 400:
+                    location = response.headers.get("Location")
+                    if not location:
+                        return b""
+                    current_url = urllib.parse.urljoin(current_url, location)
                     continue
-                total += len(chunk)
-                if total > _PDF_DOWNLOAD_CAP_BYTES:
+                response.raise_for_status()
+                declared = response.headers.get("Content-Length")
+                declared_size = parse_ascii_uint(declared or "")
+                if declared_size is not None and declared_size > _PDF_DOWNLOAD_CAP_BYTES:
                     return b""
-                buf.write(chunk)
-            return buf.getvalue()
+                buf = BytesIO()
+                total = 0
+                for chunk in response.iter_content(chunk_size=64 * 1024):
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    if total > _PDF_DOWNLOAD_CAP_BYTES:
+                        return b""
+                    buf.write(chunk)
+                return buf.getvalue()
     return b""
 
 

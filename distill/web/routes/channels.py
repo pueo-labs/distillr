@@ -1,14 +1,17 @@
 """Channel routes — channel detail with video list."""
 
-import json
 from typing import cast
 
 from fastapi import APIRouter, Request
 
 from distill.config import DistillConfig
 from distill.library import Library
+from distill.library.confined import read_confined_text
 from distill.library.paths import artifact_exists, find_artifact
-from distill.parsing import read_local_utf8_text
+from distill.parsing import LENIENT_LOCAL_JSON_ERRORS, strict_json_loads
+
+_MAX_WEB_METADATA_BYTES = 512 * 1024
+_MAX_WEB_ARTIFACT_BYTES = 4 * 1024 * 1024
 
 router = APIRouter()
 
@@ -21,12 +24,16 @@ def _collect_videos(config: DistillConfig, topic: str, channel: str) -> list[dic
     for vid_dir in videos_dir.iterdir():
         if not vid_dir.is_dir():
             continue
-        meta_file = vid_dir / "metadata.json"
-        if not meta_file.exists():
+        meta_text = read_confined_text(
+            vid_dir / "metadata.json",
+            config.library_dir,
+            max_bytes=_MAX_WEB_METADATA_BYTES,
+        )
+        if meta_text is None:
             continue
         try:
-            raw = json.loads(meta_file.read_text(encoding="utf-8"))
-        except (OSError, RecursionError, UnicodeError, ValueError):
+            raw = strict_json_loads(meta_text)
+        except LENIENT_LOCAL_JSON_ERRORS:
             continue
         if not isinstance(raw, dict):
             continue
@@ -50,11 +57,22 @@ async def channel_detail(request: Request, topic: str, channel: str):
     channel_dir = config.channel_dir(topic, channel)
 
     synthesis = (
-        read_local_utf8_text(find_artifact(channel_dir, "synthesis", identity=f"{topic}_{channel}"))
+        read_confined_text(
+            find_artifact(channel_dir, "synthesis", identity=f"{topic}_{channel}"),
+            config.library_dir,
+            max_bytes=_MAX_WEB_ARTIFACT_BYTES,
+        )
         or ""
     )
 
-    context = read_local_utf8_text(channel_dir / "channel_context.md") or ""
+    context = (
+        read_confined_text(
+            channel_dir / "channel_context.md",
+            config.library_dir,
+            max_bytes=_MAX_WEB_ARTIFACT_BYTES,
+        )
+        or ""
+    )
 
     return templates.TemplateResponse(
         request,

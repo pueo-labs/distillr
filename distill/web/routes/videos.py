@@ -1,13 +1,16 @@
 """Video routes — individual video detail."""
 
 import contextlib
-import json
 from typing import cast
 
 from fastapi import APIRouter, HTTPException, Request
 
+from distill.library.confined import read_confined_text
 from distill.library.paths import find_artifact
-from distill.parsing import LENIENT_LOCAL_JSON_ERRORS, read_local_utf8_text
+from distill.parsing import LENIENT_LOCAL_JSON_ERRORS, strict_json_loads
+
+_MAX_WEB_METADATA_BYTES = 512 * 1024
+_MAX_WEB_ARTIFACT_BYTES = 4 * 1024 * 1024
 
 router = APIRouter()
 
@@ -24,15 +27,33 @@ async def video_detail(request: Request, topic: str, channel: str, slug: str):
     if vid_dir != base and base not in vid_dir.parents:
         raise HTTPException(status_code=404)
     meta: dict[str, object] = {}
-    meta_path = vid_dir / "metadata.json"
-    with contextlib.suppress(*LENIENT_LOCAL_JSON_ERRORS):
-        if meta_path.exists():
-            raw = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta_text = read_confined_text(
+        vid_dir / "metadata.json",
+        config.library_dir,
+        max_bytes=_MAX_WEB_METADATA_BYTES,
+    )
+    if meta_text is not None:
+        with contextlib.suppress(*LENIENT_LOCAL_JSON_ERRORS):
+            raw = strict_json_loads(meta_text)
             if isinstance(raw, dict):
                 meta = cast(dict[str, object], raw)
 
-    insights = read_local_utf8_text(find_artifact(vid_dir, "insights")) or ""
-    transcript = read_local_utf8_text(find_artifact(vid_dir, "transcript", extension="txt")) or ""
+    insights = (
+        read_confined_text(
+            find_artifact(vid_dir, "insights"),
+            config.library_dir,
+            max_bytes=_MAX_WEB_ARTIFACT_BYTES,
+        )
+        or ""
+    )
+    transcript = (
+        read_confined_text(
+            find_artifact(vid_dir, "transcript", extension="txt"),
+            config.library_dir,
+            max_bytes=_MAX_WEB_ARTIFACT_BYTES,
+        )
+        or ""
+    )
 
     return templates.TemplateResponse(
         request,
