@@ -6,10 +6,11 @@ import re
 import urllib.parse
 import urllib.request
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from itertools import islice
+from typing import Protocol
 
 from defusedxml.ElementTree import fromstring as xml_fromstring
 
@@ -482,7 +483,19 @@ def _parse_sitemap(
     ]
 
 
-def _sitemap_locs(root, *, max_entries: int) -> list[str]:
+class _XmlElement(Protocol):
+    @property
+    def tag(self) -> str: ...
+
+    @property
+    def text(self) -> str | None: ...
+
+    def iter(self) -> Iterator[_XmlElement]: ...
+
+    def __iter__(self) -> Iterator[_XmlElement]: ...
+
+
+def _sitemap_locs(root: _XmlElement, *, max_entries: int) -> list[str]:
     values: list[str] = []
     for node in root.iter():
         value = (node.text or "").strip()
@@ -493,7 +506,7 @@ def _sitemap_locs(root, *, max_entries: int) -> list[str]:
     return values
 
 
-def _sitemap_page_candidates(root, *, max_entries: int) -> list[_SitemapPageCandidate]:
+def _sitemap_page_candidates(root: _XmlElement, *, max_entries: int) -> list[_SitemapPageCandidate]:
     entries: list[_SitemapPageCandidate] = []
     for child in root:
         if _strip_namespace(child.tag).lower() != "url":

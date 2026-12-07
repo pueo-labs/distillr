@@ -28,9 +28,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Generator
 from queue import Empty, Queue
-from typing import Any
+from typing import Any, cast
 
 import idna
 
@@ -71,6 +71,17 @@ class NetworkError(Exception):
         self.status_code = status_code
 
 
+def _require_finite_number(value: object, message: str, *, allow_zero: bool) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or (value < 0 if allow_zero else value <= 0)
+    ):
+        raise ValueError(message)
+    return float(value)
+
+
 class NetworkDeadline:
     """One monotonic deadline that can interrupt registered network resources."""
 
@@ -81,14 +92,11 @@ class NetworkDeadline:
         clock: Any = None,
         label: str = "network operation",
     ) -> None:
-        if (
-            isinstance(timeout_seconds, bool)
-            or not isinstance(timeout_seconds, (int, float))
-            or not math.isfinite(timeout_seconds)
-            or timeout_seconds <= 0
-        ):
-            raise ValueError("network timeout must be a positive finite number")
-        self.timeout_seconds = float(timeout_seconds)
+        self.timeout_seconds = _require_finite_number(
+            cast("object", timeout_seconds),
+            "network timeout must be a positive finite number",
+            allow_zero=False,
+        )
         self.label = label
         self._clock = time.monotonic if clock is None else clock
         self._expires_at = self._clock() + self.timeout_seconds
@@ -99,8 +107,10 @@ class NetworkDeadline:
         self._timer.daemon = True
         self._timer.start()
 
-    def _error(self) -> NetworkError:
+    def deadline_error(self) -> NetworkError:
         return NetworkError(f"{self.label} exceeded its {self.timeout_seconds:g}-second deadline")
+
+    _error = deadline_error
 
     def _expire(self) -> None:
         with self._lock:
@@ -221,7 +231,7 @@ def resolve_public_ip(url: str) -> str | None:
         return None
 
 
-def _resolve_public_ip(url: str) -> str | None:
+def _resolve_public_ip(url: object) -> str | None:
     if not isinstance(url, str) or not url:
         return None
     try:
@@ -265,7 +275,7 @@ def _resolve_public_ip_before_deadline(
     if deadline is None:
         return resolve_public_ip(url)
     if not _DNS_RESOLUTION_SLOTS.acquire(timeout=deadline.remaining()):
-        raise deadline._error()
+        raise deadline.deadline_error()
     outcomes: Queue[str | Exception | None] = Queue(maxsize=1)
 
     def resolve() -> None:
@@ -280,7 +290,7 @@ def _resolve_public_ip_before_deadline(
     try:
         outcome = outcomes.get(timeout=deadline.remaining())
     except Empty as exc:
-        raise deadline._error() from exc
+        raise deadline.deadline_error() from exc
     deadline.remaining()
     if isinstance(outcome, Exception):
         safe_url = _url_for_log(url)
@@ -294,7 +304,7 @@ def pin_host_to_ip(
     ip: str,
     *,
     timeout_seconds: float | None = None,
-) -> Iterator[None]:
+) -> Generator[None]:
     """Force ``socket.getaddrinfo(host, ...)`` to return only ``ip`` in-scope.
 
     Closes the DNS-rebind TOCTOU: resolve+validate ``host`` -> ``ip`` once (via
@@ -471,7 +481,7 @@ class _DeadlineSocketIO(io.RawIOBase):
     def close(self) -> None:
         if self.closed:
             return
-        self._deadline_socket._release_view()
+        self._deadline_socket.release_view()
         super().close()
 
 
@@ -562,12 +572,14 @@ class _DeadlineSocket:
             with contextlib.suppress(OSError):
                 close()
 
-    def _release_view(self) -> None:
+    def release_view(self) -> None:
         if self._live_views > 0:
             self._live_views -= 1
         if self._live_views == 0:
             self._closed = True
             self._close_inner()
+
+    _release_view = release_view
 
     def close(self) -> None:
         # HTTPConnection.close() after Connection: close must not destroy the
@@ -684,31 +696,21 @@ _SSRF_SAFE_OPENER = _build_ssrf_safe_opener()
 
 
 def _validate_fetch_options(
-    timeout: float, retries: int, backoff_base: float, request_interval_seconds: float = 0.0
+    timeout: object, retries: object, backoff_base: object, request_interval_seconds: object = 0.0
 ) -> None:
-    if (
-        isinstance(timeout, bool)
-        or not isinstance(timeout, (int, float))
-        or not math.isfinite(timeout)
-        or timeout <= 0
-    ):
-        raise ValueError("network timeout must be a positive finite number")
+    _require_finite_number(
+        timeout, "network timeout must be a positive finite number", allow_zero=False
+    )
     if isinstance(retries, bool) or not isinstance(retries, int) or not 0 <= retries <= 8:
         raise ValueError("network retries must be an integer between 0 and 8")
-    if (
-        isinstance(backoff_base, bool)
-        or not isinstance(backoff_base, (int, float))
-        or not math.isfinite(backoff_base)
-        or backoff_base < 0
-    ):
-        raise ValueError("network backoff must be a non-negative finite number")
-    if (
-        isinstance(request_interval_seconds, bool)
-        or not isinstance(request_interval_seconds, (int, float))
-        or not math.isfinite(request_interval_seconds)
-        or request_interval_seconds < 0
-    ):
-        raise ValueError("network request interval must be a non-negative finite number")
+    _require_finite_number(
+        backoff_base, "network backoff must be a non-negative finite number", allow_zero=True
+    )
+    _require_finite_number(
+        request_interval_seconds,
+        "network request interval must be a non-negative finite number",
+        allow_zero=True,
+    )
 
 
 def _fetch_target(
@@ -953,9 +955,8 @@ def _request_uses_proxy(request: urllib.request.Request, target_url: str) -> boo
     )
 
 
-def _safe_url_view_parts(url: str) -> tuple[str, str, str] | None:
+def _safe_url_view_parts(url: object) -> tuple[str, str, str] | None:
     """Return normalized public-web scheme, authority, and path URL parts."""
-
     if not isinstance(url, str) or not url:
         return None
     try:
@@ -975,7 +976,6 @@ def _safe_url_view_parts(url: str) -> tuple[str, str, str] | None:
 
 def url_for_diagnostic(url: str, max_len: int = 80) -> str:
     """Render only a normalized URL origin for diagnostics."""
-
     parts = _safe_url_view_parts(url)
     if parts is None:
         return "<invalid-url>"
@@ -986,7 +986,6 @@ def url_for_diagnostic(url: str, max_len: int = 80) -> str:
 
 def url_for_persistence(url: str) -> str:
     """Render scheme, host, explicit port, and path for storage or model input."""
-
     parts = _safe_url_view_parts(url)
     if parts is None:
         return "<invalid-url>"
@@ -996,5 +995,4 @@ def url_for_persistence(url: str) -> str:
 
 def _url_for_log(url: str, max_len: int = 80) -> str:
     """Compatibility wrapper for the public diagnostic URL view."""
-
     return url_for_diagnostic(url, max_len=max_len)

@@ -85,7 +85,7 @@ class AttachmentRecord:
     note: str = ""
     content_chars: int = 0
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, object]:
         return asdict(self)
 
 

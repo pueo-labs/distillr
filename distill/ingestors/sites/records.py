@@ -8,7 +8,6 @@ three rather than inside any one of them.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
 
 from distill.ingestors.sites._site_urls import (
     MAX_SITE_CRAWL_DEPTH,
@@ -38,15 +37,15 @@ class SitePage:
     canonical_url: str = ""
     description: str = ""
     published_at: str = ""
-    authors: list[str] = field(default_factory=list)
-    tags: list[str] = field(default_factory=list)
-    links: list[str] = field(default_factory=list)
-    pdf_links: list[str] = field(default_factory=list)
-    video_links: list[str] = field(default_factory=list)
+    authors: list[str] = field(default_factory=list[str])
+    tags: list[str] = field(default_factory=list[str])
+    links: list[str] = field(default_factory=list[str])
+    pdf_links: list[str] = field(default_factory=list[str])
+    video_links: list[str] = field(default_factory=list[str])
     has_video: bool = False
     transcript: str = ""
     attachment_context: str = ""
-    truncation_reasons: list[str] = field(default_factory=list)
+    truncation_reasons: list[str] = field(default_factory=list[str])
     source_url: str = ""
     depth: int = 0
     capture: str = ""
@@ -55,7 +54,7 @@ class SitePage:
     def page_id(self) -> str:
         return site_page_id(self.final_url or self.url)
 
-    def metadata(self) -> dict[str, Any]:
+    def metadata(self) -> dict[str, object]:
         return {
             "url": self.url,
             "final_url": self.final_url or self.url,

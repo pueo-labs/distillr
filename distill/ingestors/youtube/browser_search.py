@@ -7,7 +7,9 @@ import logging
 import re
 import urllib.parse
 import urllib.request
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
+from typing import TypeGuard
 
 from distill._console import console
 from distill.ingestors.browser_network import install_public_web_route
@@ -51,17 +53,27 @@ _RELATIVE_UNIT_DELTAS = {
 }
 
 
+def _is_valid_result_limit(value: object) -> bool:
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and 0 < value <= MAX_YOUTUBE_SEARCH_RESULTS
+    )
+
+
+def _is_dict_node(value: object) -> TypeGuard[Mapping[str, object]]:
+    return isinstance(value, dict)
+
+
+def _is_list_node(value: object) -> TypeGuard[Sequence[object]]:
+    return isinstance(value, list)
+
+
 def search_youtube_results(
     query_or_url: str, days: int = 60, limit: int = 20, hours: int | None = None
 ) -> list[VideoInfo]:
     """Search YouTube using the actual results page and return video candidates."""
-    if (
-        isinstance(limit, bool)
-        or not isinstance(limit, int)
-        or limit <= 0
-        or limit > MAX_YOUTUBE_SEARCH_RESULTS
-        or not is_valid_youtube_lookback(days, hours)
-    ):
+    if not _is_valid_result_limit(limit) or not is_valid_youtube_lookback(days, hours):
         return []
 
     search_url = query_or_url if _is_search_url(query_or_url) else _build_search_url(query_or_url)
@@ -73,8 +85,8 @@ def search_youtube_results(
     now = datetime.now(UTC)
     cutoff = now - timedelta(hours=hours) if hours is not None else now - timedelta(days=days)
     freshness_ceiling = now + _MAX_FUTURE_CLOCK_SKEW
-    results = []
-    seen_ids = set()
+    results: list[VideoInfo] = []
+    seen_ids: set[str] = set()
     for video in candidates:
         if video.video_id in seen_ids:
             continue
@@ -96,31 +108,31 @@ def parse_search_results_html(html: str) -> list[VideoInfo]:
         # ytInitialData comes from an untrusted fetched page and the non-greedy
         # capture can truncate mid-object; a malformed body must degrade to "no
         # candidates", not abort the whole search/discover run.
-        data = json.loads(match.group(1), parse_int=parse_bounded_json_int)
+        data: object = json.loads(match.group(1), parse_int=parse_bounded_json_int)
     except (RecursionError, ValueError):
         return []
 
     results: list[VideoInfo] = []
-    stack = [data]
+    stack: list[object] = [data]
     visited = 0
     while stack:
         visited += 1
         if visited > _MAX_INITIAL_DATA_NODES:
             return []
         node = stack.pop()
-        if isinstance(node, dict):
+        if _is_dict_node(node):
             renderer = node.get("videoRenderer")
-            if isinstance(renderer, dict):
+            if _is_dict_node(renderer):
                 video = _video_from_renderer(renderer)
                 if video:
                     results.append(video)
             stack.extend(reversed(tuple(node.values())))
-        elif isinstance(node, list):
+        elif _is_list_node(node):
             stack.extend(reversed(node))
     return results
 
 
-def _video_from_renderer(renderer: dict[str, object]) -> VideoInfo | None:
+def _video_from_renderer(renderer: Mapping[str, object]) -> VideoInfo | None:
     video_id = normalize_video_id(renderer.get("videoId"))
     if not video_id:
         return None
@@ -274,7 +286,7 @@ def _is_search_url(value: str) -> bool:
 def _extract_text(node: object) -> str:
     if not node:
         return ""
-    if not isinstance(node, list):
+    if not _is_list_node(node):
         return _first_text(node)
     parts: list[str] = []
     characters = 0
@@ -293,31 +305,31 @@ def _extract_text(node: object) -> str:
 
 
 def _first_text(node: object) -> str:
-    pending = [node]
+    pending: list[object] = [node]
     visited = 0
     while pending:
         visited += 1
         if visited > _MAX_TEXT_NODES:
             return ""
         current = pending.pop()
-        if isinstance(current, dict):
+        if _is_dict_node(current):
             if "simpleText" in current:
                 simple_text = current.get("simpleText")
                 return simple_text[:_MAX_TEXT_CHARS] if isinstance(simple_text, str) else ""
             runs = current.get("runs")
-            if isinstance(runs, list):
+            if _is_list_node(runs):
                 return _join_run_texts(runs)
             pending.extend(reversed(tuple(current.values())))
-        elif isinstance(current, list):
+        elif _is_list_node(current):
             pending.extend(reversed(current))
     return ""
 
 
-def _join_run_texts(runs: list[object]) -> str:
+def _join_run_texts(runs: Sequence[object]) -> str:
     parts: list[str] = []
     characters = 0
     for run in runs[:_MAX_TEXT_NODES]:
-        if not isinstance(run, dict):
+        if not _is_dict_node(run):
             continue
         text = run.get("text")
         if not isinstance(text, str):
@@ -330,19 +342,19 @@ def _join_run_texts(runs: list[object]) -> str:
     return "".join(parts)
 
 
-def _extract_owner_url(renderer: dict[str, object]) -> str:
+def _extract_owner_url(renderer: Mapping[str, object]) -> str:
     for key in ("ownerText", "longBylineText"):
         owner = renderer.get(key)
-        if not isinstance(owner, dict):
+        if not _is_dict_node(owner):
             continue
         runs = owner.get("runs")
-        if not isinstance(runs, list) or not runs or not isinstance(runs[0], dict):
+        if not _is_list_node(runs) or not runs or not _is_dict_node(runs[0]):
             continue
-        nav = runs[0].get("navigationEndpoint", {})
-        if not isinstance(nav, dict):
+        nav = runs[0].get("navigationEndpoint")
+        if not _is_dict_node(nav):
             continue
-        browse = nav.get("browseEndpoint", {})
-        if not isinstance(browse, dict):
+        browse = nav.get("browseEndpoint")
+        if not _is_dict_node(browse):
             continue
         canonical = browse.get("canonicalBaseUrl")
         canonical_url = normalize_youtube_channel_url(canonical)
@@ -355,7 +367,7 @@ def _extract_owner_url(renderer: dict[str, object]) -> str:
     return ""
 
 
-def _relative_to_yyyymmdd(text: str) -> str:
+def _relative_to_yyyymmdd(text: str) -> str:  # pyright: ignore[reportUnusedFunction]  # exercised directly by unit tests
     dt = _relative_to_datetime(text)
     return dt.strftime("%Y%m%d") if dt else ""
 

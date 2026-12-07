@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Literal, cast
 
 SearchStatus = Literal["successful", "successful-empty", "failed"]
 
@@ -40,12 +40,13 @@ class SearchReceipt:
     def from_row(cls, row: object) -> SearchReceipt:
         if not isinstance(row, dict):
             raise ValueError("Search receipt must be an object")
+        row_map = cast("dict[str, object]", row)
         query, captured, status, count, reason = (
-            row.get("query"),
-            row.get("captured_at"),
-            row.get("status"),
-            row.get("result_count"),
-            row.get("reason", ""),
+            row_map.get("query"),
+            row_map.get("captured_at"),
+            row_map.get("status"),
+            row_map.get("result_count"),
+            row_map.get("reason", ""),
         )
         if not isinstance(query, str) or not isinstance(captured, str):
             raise ValueError("Search receipt query and time must be strings")

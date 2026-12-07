@@ -9,34 +9,68 @@ import socket
 import threading
 import time
 import urllib.parse
-from collections.abc import Callable, Mapping
+import urllib.request
+from collections.abc import Buffer, Callable, Mapping, MutableMapping
+from http.cookiejar import CookieJar
 from queue import Empty, Queue
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 import requests
 import yt_dlp
 from requests.structures import CaseInsensitiveDict
 from urllib3.connection import HTTPConnection, HTTPSConnection
 from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
+from urllib3.response import HTTPResponse
 from urllib3.util import Retry
-from yt_dlp.networking._requests import (
-    RequestsHTTPAdapter,
-    RequestsSession,
-)
-from yt_dlp.networking._requests import (
-    RequestsRH as _YtDlpRequestsRH,
-)
-from yt_dlp.networking.common import Response
+from yt_dlp.networking.common import Request, RequestDirector, RequestHandler, Response
 from yt_dlp.networking.exceptions import RequestError
 
 from distill.ingestors.net import (
-    _apply_socket_timeout,
-    _is_windows_not_a_socket,
+    _apply_socket_timeout,  # pyright: ignore[reportPrivateUsage]
+    _is_windows_not_a_socket,  # pyright: ignore[reportPrivateUsage]
     pin_host_to_ip,
     resolve_public_ip,
 )
 from distill.ingestors.youtube._yt_dlp_boundary import ydl_params
 from distill.parsing import parse_ascii_uint
+
+if TYPE_CHECKING:
+    import ssl
+
+    import requests.adapters
+    import requests.sessions
+    from _typeshed import WriteableBuffer
+
+    class RequestsHTTPAdapter(requests.adapters.HTTPAdapter):
+        def __init__(
+            self,
+            ssl_context: ssl.SSLContext | None = None,
+            proxy_ssl_context: ssl.SSLContext | None = None,
+            source_address: str | None = None,
+            *,
+            pool_connections: int = ...,
+            pool_maxsize: int = ...,
+            max_retries: Retry | int | None = ...,
+            pool_block: bool = ...,
+        ) -> None: ...
+
+    class RequestsSession(requests.sessions.Session): ...
+
+    class _YtDlpRequestsRH(RequestHandler):
+        source_address: str | None
+
+        def __init__(self, *args: object, **kwargs: object) -> None: ...
+        def _make_sslcontext(self, legacy_ssl_support: bool | None = None) -> ssl.SSLContext: ...
+        def _prepare_headers(self, request: Request, headers: MutableMapping[str, str]) -> None: ...
+        def _send(self, request: Request) -> Response: ...
+else:
+    from yt_dlp.networking._requests import (
+        RequestsHTTPAdapter,
+        RequestsSession,
+    )
+    from yt_dlp.networking._requests import (
+        RequestsRH as _YtDlpRequestsRH,
+    )
 
 YTDLP_METADATA_RESPONSE_BYTES = 20_000_000
 YTDLP_METADATA_TOTAL_BYTES = 64_000_000
@@ -47,13 +81,13 @@ _MEDIA_CONTENT_TYPES = frozenset({"application/octet-stream"})
 _DNS_RESOLUTION_SLOTS = threading.BoundedSemaphore(4)
 
 
-def _require_positive_limit(value: int, *, label: str) -> int:
+def _require_positive_limit(value: object, *, label: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ValueError(f"{label} must be a positive integer")
     return value
 
 
-def _require_positive_timeout(value: float, *, label: str) -> float:
+def _require_positive_timeout(value: object, *, label: str) -> float:
     if (
         isinstance(value, bool)
         or not isinstance(value, (int, float))
@@ -62,6 +96,33 @@ def _require_positive_timeout(value: float, *, label: str) -> float:
     ):
         raise ValueError(f"{label} must be a positive finite number")
     return float(value)
+
+
+class _Closable(Protocol):
+    def close(self) -> object: ...
+
+
+class _SocketOwner(Protocol):
+    @property
+    def sock(self) -> object: ...
+
+    @sock.setter
+    def sock(self, value: None) -> None: ...
+
+
+class _PoolManagerWithSchemes(Protocol):
+    pool_classes_by_scheme: dict[str, type[HTTPConnectionPool]]
+
+
+def _install_deadline_pool_classes(
+    pool_manager: _PoolManagerWithSchemes,
+    http_pool_cls: type[HTTPConnectionPool],
+    https_pool_cls: type[HTTPConnectionPool],
+) -> None:
+    pool_classes = dict(pool_manager.pool_classes_by_scheme)
+    pool_classes["http"] = http_pool_cls
+    pool_classes["https"] = https_pool_cls
+    pool_manager.pool_classes_by_scheme = pool_classes
 
 
 class _OperationDeadline:
@@ -80,7 +141,7 @@ class _OperationDeadline:
         self._clock = time.monotonic if clock is None else clock
         self._expires_at = self._clock() + self.timeout_seconds
         self._lock = threading.Lock()
-        self._resources: dict[int, Any] = {}
+        self._resources: dict[int, _Closable] = {}
         self._expired = False
         self._timer = threading.Timer(self.timeout_seconds, self._expire)
         self._timer.daemon = True
@@ -112,7 +173,7 @@ class _OperationDeadline:
             )
         return remaining
 
-    def register(self, resource: Any) -> None:
+    def register(self, resource: _Closable) -> None:
         try:
             self.remaining()
         except RequestError:
@@ -125,7 +186,7 @@ class _OperationDeadline:
         resource.close()
         raise RequestError(f"yt-dlp operation exceeds the {self.timeout_seconds:g}-second deadline")
 
-    def unregister(self, resource: Any) -> None:
+    def unregister(self, resource: object) -> None:
         with self._lock:
             self._resources.pop(id(resource), None)
 
@@ -152,7 +213,7 @@ class _DeadlineSocketIO(io.RawIOBase):
     def readable(self) -> bool:
         return True
 
-    def readinto(self, buffer: Any) -> int:
+    def readinto(self, buffer: WriteableBuffer) -> int:
         if self.closed:
             raise ValueError("I/O operation on closed deadline socket")
         return self._deadline_socket.recv_into(buffer)
@@ -163,7 +224,7 @@ class _DeadlineSocketIO(io.RawIOBase):
     def close(self) -> None:
         if self.closed:
             return
-        self._deadline_socket._release_view()
+        self._deadline_socket.release_view()
         super().close()
 
 
@@ -175,7 +236,7 @@ class _DeadlineSocket:
         sock: Any,
         deadline: _OperationDeadline,
         *,
-        owner: Any | None = None,
+        owner: _SocketOwner | None = None,
     ) -> None:
         self._socket = sock
         self._deadline = deadline
@@ -244,7 +305,7 @@ class _DeadlineSocket:
     def settimeout(self, value: float | None) -> None:
         self._cap_timeout(value)
 
-    def recv_into(self, buffer: Any, *args: Any) -> int:
+    def recv_into(self, buffer: WriteableBuffer, *args: int) -> int:
         current = self._socket.gettimeout()
         self._cap_timeout(current)
         try:
@@ -256,7 +317,7 @@ class _DeadlineSocket:
         self._deadline.remaining()
         return int(received)
 
-    def sendall(self, data: Any, *args: Any) -> None:
+    def sendall(self, data: Buffer, *args: int) -> None:
         current = self._socket.gettimeout()
         self._cap_timeout(current)
         self._socket.sendall(data, *args)
@@ -270,7 +331,7 @@ class _DeadlineSocket:
         encoding: str | None = None,
         errors: str | None = None,
         newline: str | None = None,
-    ) -> Any:
+    ) -> _DeadlineSocketIO | io.BufferedReader:
         if (
             mode not in {"r", "rb"}
             or encoding is not None
@@ -299,12 +360,14 @@ class _DeadlineSocket:
             with contextlib.suppress(OSError):
                 close()
 
-    def _release_view(self) -> None:
+    def release_view(self) -> None:
         if self._live_views > 0:
             self._live_views -= 1
         if self._live_views == 0:
             self._closed = True
             self._close_inner()
+
+    _release_view = release_view
 
     def close(self) -> None:
         if self._closed:
@@ -388,15 +451,35 @@ class _PinnedPublicHTTPSAdapter(RequestsHTTPAdapter):
 
     def __init__(
         self,
-        *args: Any,
+        ssl_context: ssl.SSLContext | None = None,
+        proxy_ssl_context: ssl.SSLContext | None = None,
+        source_address: str | None = None,
+        *,
+        pool_connections: int = 10,
+        pool_maxsize: int = 10,
+        max_retries: Retry | int | None = 0,
+        pool_block: bool = False,
         operation_deadline: _OperationDeadline | None = None,
-        **kwargs: Any,
     ) -> None:
         self._operation_deadline = operation_deadline
-        super().__init__(*args, **kwargs)
+        super().__init__(
+            ssl_context=ssl_context,
+            proxy_ssl_context=proxy_ssl_context,
+            source_address=source_address,
+            pool_connections=pool_connections,
+            pool_maxsize=pool_maxsize,
+            max_retries=max_retries,
+            pool_block=pool_block,
+        )
 
-    def init_poolmanager(self, *args: Any, **kwargs: Any) -> None:
-        super().init_poolmanager(*args, **kwargs)
+    def init_poolmanager(
+        self,
+        connections: int,
+        maxsize: int,
+        block: bool = False,
+        **pool_kwargs: Any,
+    ) -> None:
+        super().init_poolmanager(connections, maxsize, block=block, **pool_kwargs)
         deadline = self._operation_deadline
         if deadline is None:
             return
@@ -410,9 +493,11 @@ class _PinnedPublicHTTPSAdapter(RequestsHTTPAdapter):
                 finally:
                     deadline.unregister(self)
 
-            def getresponse(self) -> Any:
+            def getresponse(self) -> HTTPResponse:
                 if self.sock is not None and not isinstance(self.sock, _DeadlineSocket):
-                    self.sock = _DeadlineSocket(self.sock, deadline, owner=self)  # type: ignore[assignment]
+                    self.sock = _DeadlineSocket(  # pyright: ignore[reportAttributeAccessIssue]
+                        self.sock, deadline, owner=self
+                    )
                 deadline.register(self)
                 try:
                     return super().getresponse()
@@ -428,9 +513,11 @@ class _PinnedPublicHTTPSAdapter(RequestsHTTPAdapter):
                 finally:
                     deadline.unregister(self)
 
-            def getresponse(self) -> Any:
+            def getresponse(self) -> HTTPResponse:
                 if self.sock is not None and not isinstance(self.sock, _DeadlineSocket):
-                    self.sock = _DeadlineSocket(self.sock, deadline, owner=self)  # type: ignore[assignment]
+                    self.sock = _DeadlineSocket(  # pyright: ignore[reportAttributeAccessIssue]
+                        self.sock, deadline, owner=self
+                    )
                 deadline.register(self)
                 try:
                     return super().getresponse()
@@ -443,20 +530,20 @@ class _PinnedPublicHTTPSAdapter(RequestsHTTPAdapter):
         class DeadlineHTTPSConnectionPool(HTTPSConnectionPool):
             ConnectionCls = DeadlineHTTPSConnection  # pyright: ignore[reportAssignmentType]
 
-        manager: Any = self.poolmanager
-        pool_classes = dict(manager.pool_classes_by_scheme)
-        pool_classes["http"] = DeadlineHTTPConnectionPool
-        pool_classes["https"] = DeadlineHTTPSConnectionPool
-        manager.pool_classes_by_scheme = pool_classes
+        _install_deadline_pool_classes(
+            self.poolmanager,
+            DeadlineHTTPConnectionPool,
+            DeadlineHTTPSConnectionPool,
+        )
 
     def send(
         self,
-        request: Any,
+        request: requests.PreparedRequest,
         stream: bool = False,
-        timeout: Any = None,
-        verify: Any = True,
-        cert: Any = None,
-        proxies: Any = None,
+        timeout: float | tuple[float | None, float | None] | None = None,
+        verify: bool | str = True,
+        cert: str | tuple[str, str] | None = None,
+        proxies: dict[str, str] | None = None,
     ) -> requests.Response:
         if isinstance(proxies, Mapping) and any(value for value in proxies.values()):
             raise RequestError("refusing proxied yt-dlp request")
@@ -495,8 +582,8 @@ class _PinnedPublicHTTPSAdapter(RequestsHTTPAdapter):
             ) from exc
         if response.is_redirect:
             response.close()
-            response._content = b""
-            response._content_consumed = True
+            response._content = b""  # pyright: ignore[reportPrivateUsage]
+            response._content_consumed = True  # pyright: ignore[reportPrivateUsage]
             return response
         content_encoding = response.headers.get("Content-Encoding", "").strip().casefold()
         if content_encoding not in {"", "identity"}:
@@ -516,21 +603,23 @@ class RequestsRH(_YtDlpRequestsRH):
 
     def __init__(
         self,
-        *args: Any,
+        *args: object,
         operation_deadline: _OperationDeadline | None = None,
-        **kwargs: Any,
+        **kwargs: object,
     ) -> None:
         self._operation_deadline = operation_deadline
         super().__init__(*args, **kwargs)
 
-    def _prepare_headers(self, request: Any, headers: Any) -> None:
+    def _prepare_headers(self, request: Request, headers: MutableMapping[str, str]) -> None:
         super()._prepare_headers(request, headers)
         headers["Accept-Encoding"] = "identity"
 
-    def _send(self, request: Any) -> Any:
+    def _send(self, request: Request) -> Response:
         return super()._send(request)
 
-    def _create_instance(self, cookiejar: Any, legacy_ssl_support: Any = None) -> RequestsSession:
+    def _create_instance(
+        self, cookiejar: CookieJar, legacy_ssl_support: bool | None = None
+    ) -> RequestsSession:
         session = RequestsSession()
         adapter = _PinnedPublicHTTPSAdapter(
             ssl_context=self._make_sslcontext(legacy_ssl_support=legacy_ssl_support),
@@ -542,7 +631,7 @@ class RequestsRH(_YtDlpRequestsRH):
         session.headers = CaseInsensitiveDict()
         session.mount("https://", adapter)
         session.mount("http://", adapter)
-        session.cookies = cookiejar
+        session.cookies = cookiejar  # pyright: ignore[reportAttributeAccessIssue]
         session.trust_env = False
         return session
 
@@ -695,10 +784,10 @@ class SafeYoutubeDL(yt_dlp.YoutubeDL):
             self._operation_deadline.cancel()
             raise
 
-    def build_request_director(self, handlers: Any, preferences: Any = None) -> Any:
+    def build_request_director(self, handlers: object, preferences: Any = None) -> RequestDirector:
         del handlers
 
-        def request_handler(**kwargs: Any) -> RequestsRH:
+        def request_handler(**kwargs: object) -> RequestsRH:
             return RequestsRH(
                 operation_deadline=self._operation_deadline,
                 **kwargs,
@@ -730,7 +819,7 @@ class SafeYoutubeDL(yt_dlp.YoutubeDL):
             return self._media_byte_limit
         return self._metadata_byte_limit
 
-    def urlopen(self, req: Any) -> _BoundedResponse:
+    def urlopen(self, req: urllib.request.Request | str) -> _BoundedResponse:
         response = super().urlopen(req)
         byte_limit = self._response_byte_limit(response)
         label = "media" if byte_limit == self._media_byte_limit else "metadata"

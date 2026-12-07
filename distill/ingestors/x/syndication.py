@@ -8,11 +8,29 @@ import random
 import re
 import string
 import urllib.parse
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Protocol, TypeGuard
 
 from distill.parsing import parse_ascii_uint, parse_bounded_json_int
+
+
+class _JsonDict(Protocol):
+    def get(self, key: str, /) -> object: ...
+    def items(self) -> Iterable[tuple[object, object]]: ...
+    def __len__(self) -> int: ...
+
+
+_EMPTY_DICT: dict[str, object] = {}
+
+
+def _is_dict(value: object) -> TypeGuard[_JsonDict]:
+    return isinstance(value, dict)
+
+
+def _is_list(value: object) -> TypeGuard[list[object]]:
+    return isinstance(value, list)
 
 
 def __getattr__(name: str) -> object:
@@ -110,7 +128,7 @@ class TweetRecord:
     language: str
     like_count: int
     reply_count: int
-    photo_urls: list[str] = field(default_factory=list)
+    photo_urls: list[str] = field(default_factory=list[str])
     # Video info, when the tweet has an attached amplify_video.
     video_url: str = ""
     video_poster: str = ""
@@ -137,7 +155,7 @@ class TweetRecord:
     # fetched or inferred the missing content.
     capture_status: str = "complete"
     capture_warning: str = ""
-    raw: dict[str, Any] = field(default_factory=dict, repr=False)
+    raw: dict[str, object] = field(default_factory=dict[str, object], repr=False)
 
     @property
     def display_handle(self) -> str:
@@ -260,19 +278,20 @@ def fetch_tweet(url_or_id: str, *, timeout: float = 20.0) -> TweetRecord:
             if len(chunk) > _MAX_SYNDICATION_BYTES - len(buf):
                 raise ValueError(f"syndication payload exceeds {_MAX_SYNDICATION_BYTES}-byte cap")
             buf.extend(chunk)
-        data = json.loads(bytes(buf), parse_int=parse_bounded_json_int)
+        data: object = json.loads(bytes(buf), parse_int=parse_bounded_json_int)
 
-    if not data or not isinstance(data, dict):
+    if not _is_dict(data) or not data:
         raise ValueError(f"Empty or unexpected syndication payload for tweet {tweet_id}")
 
-    return _record_from_payload(tweet_id, data)
+    payload: dict[str, object] = {str(key): value for key, value in data.items()}
+    return _record_from_payload(tweet_id, payload)
 
 
 def _binding_string(value: object) -> str:
     """Return a string from either syndication card binding shape."""
     if isinstance(value, str):
         return value
-    if not isinstance(value, dict):
+    if not _is_dict(value):
         return ""
     direct = value.get("string_value")
     if isinstance(direct, str):
@@ -280,7 +299,7 @@ def _binding_string(value: object) -> str:
     nested = value.get("value")
     if isinstance(nested, str):
         return nested
-    if isinstance(nested, dict):
+    if _is_dict(nested):
         nested_string = nested.get("string_value")
         if isinstance(nested_string, str):
             return nested_string
@@ -296,24 +315,22 @@ def _bounded_semantic_text(value: object, *, field_name: str, maximum: int) -> s
 
 
 def _card_binding_items(bindings: object) -> list[tuple[object, object]]:
-    if isinstance(bindings, dict):
+    if _is_dict(bindings):
         if len(bindings) > _MAX_CARD_BINDINGS:
             raise ValueError("syndication card has too many binding values")
         return list(bindings.items())
-    if isinstance(bindings, list):
+    if _is_list(bindings):
         if len(bindings) > _MAX_CARD_BINDINGS:
             raise ValueError("syndication card has too many binding values")
         return [
-            (binding.get("key"), binding.get("value"))
-            for binding in bindings
-            if isinstance(binding, dict)
+            (binding.get("key"), binding.get("value")) for binding in bindings if _is_dict(binding)
         ]
     return []
 
 
-def _card_preview(data: dict[str, Any]) -> dict[str, str]:
+def _card_preview(data: _JsonDict) -> dict[str, str]:
     card = data.get("card")
-    if not isinstance(card, dict):
+    if not _is_dict(card):
         return {}
     bindings = card.get("binding_values")
     values: dict[str, str] = {}
@@ -344,19 +361,19 @@ def _card_preview(data: dict[str, Any]) -> dict[str, str]:
     return preview if any(preview.values()) else {}
 
 
-def _article_preview(data: dict[str, Any]) -> tuple[bool, dict[str, str]]:
+def _article_preview(data: _JsonDict) -> tuple[bool, dict[str, str]]:
     article = data.get("article")
-    if not isinstance(article, dict) or not article:
+    if not _is_dict(article) or not article:
         return False, {}
 
-    candidates: list[dict[str, Any]] = []
+    candidates: list[_JsonDict] = []
     article_results = article.get("article_results")
-    if isinstance(article_results, dict):
+    if _is_dict(article_results):
         result = article_results.get("result")
-        if isinstance(result, dict):
+        if _is_dict(result):
             candidates.append(result)
     direct_result = article.get("result")
-    if isinstance(direct_result, dict):
+    if _is_dict(direct_result):
         candidates.append(direct_result)
     candidates.append(article)
 
@@ -389,11 +406,11 @@ def _article_preview(data: dict[str, Any]) -> tuple[bool, dict[str, str]]:
     }
 
 
-def _note_tweet_text(data: dict[str, Any]) -> tuple[bool, str]:
+def _note_tweet_text(data: _JsonDict) -> tuple[bool, str]:
     """Return whether a note exists and its full body when syndication supplied it."""
 
     note_tweet = data.get("note_tweet")
-    if not isinstance(note_tweet, dict) or not note_tweet:
+    if not _is_dict(note_tweet) or not note_tweet:
         return False, ""
 
     direct_text = note_tweet.get("text")
@@ -405,10 +422,10 @@ def _note_tweet_text(data: dict[str, Any]) -> tuple[bool, str]:
         )
 
     note_results = note_tweet.get("note_tweet_results")
-    if not isinstance(note_results, dict):
+    if not _is_dict(note_results):
         return True, ""
     result = note_results.get("result")
-    if not isinstance(result, dict):
+    if not _is_dict(result):
         return True, ""
     text = result.get("text")
     return True, _bounded_semantic_text(
@@ -418,10 +435,10 @@ def _note_tweet_text(data: dict[str, Any]) -> tuple[bool, str]:
     )
 
 
-def _quoted_tweet_fields(data: dict[str, Any]) -> dict[str, str]:
+def _quoted_tweet_fields(data: _JsonDict) -> dict[str, str]:
     quoted = data.get("quoted_tweet")
     top_level_id = _first_tweet_id(data.get("quoted_tweet_id_str"), data.get("quoted_tweet_id"))
-    if not isinstance(quoted, dict):
+    if not _is_dict(quoted):
         quote_id = _first_tweet_id(quoted, top_level_id)
         return (
             {
@@ -444,9 +461,8 @@ def _quoted_tweet_fields(data: dict[str, Any]) -> dict[str, str]:
             else {"status": "none"}
         )
 
-    user = quoted.get("user")
-    if not isinstance(user, dict):
-        user = {}
+    user_value = quoted.get("user")
+    user: _JsonDict = user_value if _is_dict(user_value) else _EMPTY_DICT
     quote_id = _first_tweet_id(
         quoted.get("id_str"),
         quoted.get("rest_id"),
@@ -553,33 +569,28 @@ def _media_url(value: object) -> str:
     return value
 
 
-def _photo_urls(data: dict[str, Any]) -> list[str]:
+def _photo_urls(data: _JsonDict) -> list[str]:
     photos_value = data.get("photos")
-    photo_items = photos_value if isinstance(photos_value, list) else []
+    photo_items: list[object] = photos_value if _is_list(photos_value) else []
     if len(photo_items) > _MAX_PHOTOS:
         raise ValueError("syndication payload has too many photos")
-    return [
-        url
-        for item in photo_items
-        if isinstance(item, dict)
-        if (url := _media_url(item.get("url")))
-    ]
+    return [url for item in photo_items if _is_dict(item) if (url := _media_url(item.get("url")))]
 
 
-def _video_fields(data: dict[str, Any]) -> tuple[str, str, int]:
-    video = data.get("video") or {}
-    if not isinstance(video, dict):
+def _video_fields(data: _JsonDict) -> tuple[str, str, int]:
+    video = data.get("video")
+    if not _is_dict(video):
         return "", "", 0
     poster = _media_url(video.get("poster"))
     duration_ms = _safe_int(video.get("durationMs"))
     variants_value = video.get("variants")
-    variants = variants_value if isinstance(variants_value, list) else []
+    variants: list[object] = variants_value if _is_list(variants_value) else []
     if len(variants) > _MAX_VIDEO_VARIANTS:
         raise ValueError("syndication video has too many variants")
     best_url = ""
     best_bitrate = -1
     for variant in variants:
-        if not isinstance(variant, dict):
+        if not _is_dict(variant):
             continue
         url = _media_url(variant.get("src") or variant.get("url"))
         if not url or not urllib.parse.urlsplit(url).path.casefold().endswith(".mp4"):
@@ -624,12 +635,12 @@ def _capture_limitations(
     return limitations
 
 
-def _record_from_payload(tweet_id: str, data: dict[str, Any]) -> TweetRecord:
+def _record_from_payload(tweet_id: str, data: Mapping[str, object]) -> TweetRecord:
     valid_tweet_id = _parse_tweet_id(tweet_id)
     if valid_tweet_id is None:
         raise ValueError("tweet_id must be a positive uint64 decimal identifier")
     user_value = data.get("user")
-    user = user_value if isinstance(user_value, dict) else {}
+    user: _JsonDict = user_value if _is_dict(user_value) else _EMPTY_DICT
     raw_handle = user.get("screen_name")
     handle = (
         raw_handle if isinstance(raw_handle, str) and _X_HANDLE_RE.fullmatch(raw_handle) else ""
@@ -709,7 +720,7 @@ def _record_from_payload(tweet_id: str, data: dict[str, Any]) -> TweetRecord:
         quoted_tweet_text=quoted_tweet.get("text", ""),
         capture_status="partial" if capture_limitations else "complete",
         capture_warning=" ".join(capture_limitations),
-        raw=data,
+        raw=dict(data),
     )
     _enforce_normalized_source_budget(record)
     return record

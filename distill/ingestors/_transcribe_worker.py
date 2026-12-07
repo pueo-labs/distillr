@@ -8,11 +8,13 @@ import stat
 import sys
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from distill.ingestors.transcribe import TranscriptionResult, _transcribe_local_core
+from distill.ingestors.transcribe import TranscriptionResult, transcribe_local_core
 from distill.library.confined import read_confined_text, validate_confined_path
 from distill.library.paths import atomic_write_text
+
+_transcribe_local_core = transcribe_local_core
 
 _MAX_REQUEST_BYTES = 4 * 1024
 _MAX_RESULT_BYTES = 20 * 1024 * 1024
@@ -41,10 +43,10 @@ def _read_request(request_path: Path, root: Path) -> dict[str, Any]:
     raw = read_confined_text(request_path, root, max_bytes=_MAX_REQUEST_BYTES)
     if raw is None:
         raise ValueError("request is missing or unsafe")
-    payload = json.loads(raw)
-    if not isinstance(payload, dict):
+    raw_payload: object = json.loads(raw)
+    if not isinstance(raw_payload, dict):
         raise ValueError("request must be an object")
-    return payload
+    return cast("dict[str, Any]", raw_payload)
 
 
 def _request_fields(payload: dict[str, Any]) -> tuple[Path, str, str, float]:

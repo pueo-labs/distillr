@@ -18,6 +18,7 @@ local Whisper as well as a 4090 with no cloud keys.
 
 from __future__ import annotations
 
+import importlib
 import json
 import logging
 import math
@@ -32,14 +33,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from distill.config import DistillConfig
-from distill.ingestors._transcribe_parent import (
-    _forward_local_progress as _forward_local_progress,
-)
-from distill.ingestors._transcribe_parent import (
-    _local_worker_timeout,
-    _read_local_worker_result,
-    _run_local_worker_process,
-)
+from distill.ingestors import _transcribe_parent
 from distill.ingestors._transcribe_types import (
     LocalTranscriptionUnavailable as _LocalUnavailable,
 )
@@ -49,6 +43,11 @@ from distill.library.paths import atomic_write_text
 from distill.llm.cost_policy import CostPolicyError, require_route_allowed
 from distill.llm.metadata import OPENAI_TRANSCRIPTION_MODEL
 from distill.process_security import resolve_executable
+
+_forward_local_progress = _transcribe_parent.forward_local_progress
+_local_worker_timeout = _transcribe_parent.local_worker_timeout
+_read_local_worker_result = _transcribe_parent.read_local_worker_result
+_run_local_worker_process = _transcribe_parent.run_local_worker_process
 
 __all__ = [
     "TranscriptionError",
@@ -636,7 +635,7 @@ def _transcribe_local(
         )
 
 
-def _transcribe_local_core(
+def transcribe_local_core(
     media_path: Path,
     *,
     model_name: str,
@@ -677,8 +676,9 @@ def _transcribe_local_core(
     activity classify the process as hung and kill it mid-transcription.
     """
     try:
-        from faster_whisper import WhisperModel  # type: ignore[import-not-found]
-    except ImportError as exc:
+        fw_mod: Any = importlib.import_module("faster_whisper")
+        whisper_model_cls: Any = fw_mod.WhisperModel
+    except (ImportError, AttributeError) as exc:
         raise _LocalUnavailable(
             "faster-whisper not installed (pip install faster-whisper)"
         ) from exc
@@ -690,7 +690,7 @@ def _transcribe_local_core(
         device,
         compute_type,
     )
-    model = WhisperModel(model_name, device=device, compute_type=compute_type)
+    model: Any = whisper_model_cls(model_name, device=device, compute_type=compute_type)
     initial_prompt = _clip_for_whisper(vocabulary_hint) if vocabulary_hint else None
 
     batch_size = _pick_batch_size(device)
@@ -702,11 +702,8 @@ def _transcribe_local_core(
     # decode if the installed faster-whisper lacks BatchedInferencePipeline
     # or batched inference fails at runtime.
     try:
-        from faster_whisper import (  # type: ignore[import-not-found,attr-defined]
-            BatchedInferencePipeline,
-        )
-
-        batched = BatchedInferencePipeline(model=model)
+        batched_cls: Any = fw_mod.BatchedInferencePipeline
+        batched: Any = batched_cls(model=model)
         segments, info, mode = (
             *_run_transcription(
                 batched,
@@ -761,6 +758,9 @@ def _transcribe_local_core(
         duration_s=total_audio_s,
         notes=notes,
     )
+
+
+_transcribe_local_core = transcribe_local_core
 
 
 def _run_transcription(
@@ -846,10 +846,12 @@ def _pick_batch_size(device: str) -> int:
         # available, otherwise fall back to a hardcoded conservative
         # batch size that runs on any modern NVIDIA GPU.
         try:
-            import torch  # type: ignore[import-not-found]
+            import torch as _torch_mod  # type: ignore[import-not-found]
 
-            if torch.cuda.is_available():
-                free_bytes, _total = torch.cuda.mem_get_info()
+            torch_mod: Any = _torch_mod
+            if torch_mod.cuda.is_available():
+                mem_info = torch_mod.cuda.mem_get_info()
+                free_bytes = float(mem_info[0])
                 free_gb = free_bytes / (1024**3)
                 # Reserve ~3 GB for the model itself, ~30% headroom on
                 # what's left for activations / KV caches.
@@ -891,17 +893,18 @@ def _pick_device() -> tuple[str, str]:
     CPU: int8 (the recommended CPU compute_type for faster-whisper).
     """
     try:
-        import ctranslate2  # type: ignore[import-not-found]
+        import ctranslate2 as _ctranslate2_mod  # type: ignore[import-not-found]
     except ImportError:
         return "cpu", "int8"
+    ct2: Any = _ctranslate2_mod
     try:
-        cuda_count = ctranslate2.get_cuda_device_count()
+        cuda_count = int(ct2.get_cuda_device_count())
     except Exception:
         cuda_count = 0
     if cuda_count <= 0:
         return "cpu", "int8"
     try:
-        supported = set(ctranslate2.get_supported_compute_types("cuda"))
+        supported: set[str] = {str(item) for item in ct2.get_supported_compute_types("cuda")}
     except Exception:
         supported = {"float16"}
     for preferred in ("float16", "int8_float16", "float32"):

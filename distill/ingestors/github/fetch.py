@@ -17,6 +17,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from typing import Protocol, TypeGuard
 
 from distill.ingestors.net import NetworkError, safe_urlopen
 from distill.parsing import parse_ascii_uint, strict_json_loads
@@ -54,13 +55,15 @@ class RepoRecord:
     open_issues: int
     language: str
     license_name: str
-    topics: list[str] = field(default_factory=list)
+    topics: list[str] = field(default_factory=list[str])
     created_at: str = ""
     pushed_at: str = ""
     archived: bool = False
     default_branch: str = ""
     readme: str = ""
-    releases: list[dict] = field(default_factory=list)  # {tag, name, published_at, body}
+    releases: list[dict[str, str]] = field(
+        default_factory=list[dict[str, str]]
+    )  # {tag, name, published_at, body}
 
     def metadata_block(self) -> str:
         """Render the verifiable facts as a compact block for prompts/artifacts."""
@@ -75,10 +78,10 @@ class RepoRecord:
         return "\n".join(lines)
 
     def releases_block(self) -> str:
-        lines = []
+        lines: list[str] = []
         for r in self.releases:
             head = f"### {r.get('tag', '')} {r.get('name', '')}".strip()
-            lines.append(f"{head} ({str(r.get('published_at', ''))[:10]})")
+            lines.append(f"{head} ({r.get('published_at', '')[:10]})")
             body = (r.get("body") or "").strip()
             if body:
                 lines.append(body)
@@ -123,7 +126,20 @@ def _json_uint(value: object) -> int:
     return 0
 
 
-def _get_json(path: str) -> dict | list:
+class _JsonDict(Protocol):
+    def get(self, key: str, default: object = None, /) -> object: ...
+    def __len__(self) -> int: ...
+
+
+def _is_dict(value: object) -> TypeGuard[_JsonDict]:
+    return isinstance(value, dict)
+
+
+def _is_list(value: object) -> TypeGuard[list[object]]:
+    return isinstance(value, list)
+
+
+def _get_json(path: str) -> _JsonDict | list[object]:
     """GET an api.github.com path and parse JSON, with optional token auth."""
     request = urllib.request.Request(
         f"{_API_BASE}{path}",
@@ -160,30 +176,29 @@ def _get_json(path: str) -> dict | list:
         loaded = strict_json_loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, RecursionError, ValueError) as exc:
         raise GitHubFetchError(f"GitHub returned unparseable JSON for {path}") from exc
-    if not isinstance(loaded, (dict, list)):
-        raise GitHubFetchError(f"GitHub returned unparseable JSON for {path}")
-    return loaded
+    if _is_dict(loaded):
+        return loaded
+    if _is_list(loaded):
+        return loaded
+    raise GitHubFetchError(f"GitHub returned unparseable JSON for {path}")
 
 
-def fetch_repo(owner: str, repo: str) -> RepoRecord:
-    """Fetch metadata + README + recent releases for one repository."""
-    meta = _get_json(f"/repos/{owner}/{repo}")
-    if not isinstance(meta, dict):
-        raise GitHubFetchError(f"Unexpected metadata shape for {owner}/{repo}")
-
-    readme = ""
+def _fetch_readme(owner: str, repo: str) -> str:
     try:
         readme_data = _get_json(f"/repos/{owner}/{repo}/readme")
-        if isinstance(readme_data, dict) and readme_data.get("content"):
-            readme = base64.b64decode(readme_data["content"]).decode("utf-8", errors="replace")
+        content = readme_data.get("content") if _is_dict(readme_data) else None
+        if isinstance(content, str) and content:
+            return base64.b64decode(content).decode("utf-8", errors="replace")
     except GitHubFetchError:
-        readme = ""  # a repo without a README is unusual but legal; capture what exists
+        return ""  # a repo without a README is unusual but legal; capture what exists
+    return ""
 
-    releases: list[dict] = []
+
+def _fetch_releases(owner: str, repo: str) -> list[dict[str, str]]:
     try:
         releases_data = _get_json(f"/repos/{owner}/{repo}/releases?per_page=5")
-        if isinstance(releases_data, list):
-            releases = [
+        if _is_list(releases_data):
+            return [
                 {
                     "tag": str(r.get("tag_name", "")),
                     "name": str(r.get("name", "") or ""),
@@ -191,12 +206,24 @@ def fetch_repo(owner: str, repo: str) -> RepoRecord:
                     "body": str(r.get("body", "") or "")[:_MAX_RELEASE_BODY_CHARS],
                 }
                 for r in releases_data
-                if isinstance(r, dict)
+                if _is_dict(r)
             ]
     except GitHubFetchError:
-        releases = []  # releases are optional signal, never fatal
+        return []  # releases are optional signal, never fatal
+    return []
 
-    license_info = meta.get("license") or {}
+
+def fetch_repo(owner: str, repo: str) -> RepoRecord:
+    """Fetch metadata + README + recent releases for one repository."""
+    meta = _get_json(f"/repos/{owner}/{repo}")
+    if not _is_dict(meta):
+        raise GitHubFetchError(f"Unexpected metadata shape for {owner}/{repo}")
+
+    readme = _fetch_readme(owner, repo)
+    releases = _fetch_releases(owner, repo)
+
+    license_info = meta.get("license")
+    raw_topics = meta.get("topics")
     return RepoRecord(
         full_name=str(meta.get("full_name", f"{owner}/{repo}")),
         url=str(meta.get("html_url", f"https://github.com/{owner}/{repo}")),
@@ -205,10 +232,8 @@ def fetch_repo(owner: str, repo: str) -> RepoRecord:
         forks=_json_uint(meta.get("forks_count")),
         open_issues=_json_uint(meta.get("open_issues_count")),
         language=str(meta.get("language", "") or ""),
-        license_name=str(license_info.get("spdx_id", "") or "")
-        if isinstance(license_info, dict)
-        else "",
-        topics=[str(t) for t in (meta.get("topics") or []) if isinstance(t, str)],
+        license_name=str(license_info.get("spdx_id", "") or "") if _is_dict(license_info) else "",
+        topics=[t for t in raw_topics if isinstance(t, str)] if _is_list(raw_topics) else [],
         created_at=str(meta.get("created_at", "") or ""),
         pushed_at=str(meta.get("pushed_at", "") or ""),
         archived=bool(meta.get("archived", False)),

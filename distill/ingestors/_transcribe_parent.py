@@ -12,6 +12,7 @@ import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 from distill.ingestors._transcribe_types import (
     LocalTranscriptionUnavailable as _LocalUnavailable,
@@ -38,11 +39,14 @@ _LOCAL_WORKER_PROGRESS_BYTES = 1024
 _LOCAL_WORKER_POLL_SECONDS = 0.25
 
 
-def _local_worker_timeout(duration_s: float) -> float:
+def local_worker_timeout(duration_s: float) -> float:
     return min(
         float(_LOCAL_WORKER_MAX_SECONDS),
         max(600.0, 300.0 + (duration_s * 4.0)),
     )
+
+
+_local_worker_timeout = local_worker_timeout
 
 
 def _clean_worker_diagnostic(raw: bytes) -> str:
@@ -50,7 +54,7 @@ def _clean_worker_diagnostic(raw: bytes) -> str:
     return " ".join(decoded.split())[-500:]
 
 
-def _forward_local_progress(
+def forward_local_progress(
     progress_path: Path,
     root: Path,
     callback: ProgressCallback,
@@ -59,9 +63,10 @@ def _forward_local_progress(
     raw = read_confined_text(progress_path, root, max_bytes=_LOCAL_WORKER_PROGRESS_BYTES)
     if raw is None or raw == previous:
         return previous
-    payload = json.loads(raw)
-    if not isinstance(payload, dict):
+    raw_payload: object = json.loads(raw)
+    if not isinstance(raw_payload, dict):
         raise ValueError("local worker progress is not an object")
+    payload = cast("dict[str, object]", raw_payload)
     audio_seconds = payload.get("audio_seconds")
     total_audio_s = payload.get("total_audio_s")
     words = payload.get("words")
@@ -81,6 +86,9 @@ def _forward_local_progress(
         raise ValueError("local worker progress contains invalid counters")
     callback(float(audio_seconds), float(total_audio_s), words)
     return raw
+
+
+_forward_local_progress = forward_local_progress
 
 
 @dataclass(slots=True)
@@ -128,7 +136,7 @@ def _start_local_progress_watcher(
     return _LocalProgressWatcher(stop, errors, thread)
 
 
-def _read_local_worker_result(
+def read_local_worker_result(
     result_path: Path,
     root: Path,
     *,
@@ -138,20 +146,22 @@ def _read_local_worker_result(
     if raw is None:
         raise _LocalUnavailable("local transcription worker returned no safe result")
     try:
-        payload = json.loads(raw)
+        raw_payload: object = json.loads(raw)
     except json.JSONDecodeError as exc:
         raise _LocalUnavailable("local transcription worker returned invalid JSON") from exc
-    if not isinstance(payload, dict):
+    if not isinstance(raw_payload, dict):
         raise _LocalUnavailable("local transcription worker returned an invalid result")
+    payload = cast("dict[str, object]", raw_payload)
     text = payload.get("text")
     provider = payload.get("provider")
     model = payload.get("model")
     language = payload.get("language", "")
     duration = payload.get("duration_s", 0.0)
-    notes = payload.get("notes", [])
+    raw_notes = payload.get("notes", [])
     if (
         not isinstance(text, str)
         or len(text.encode("utf-8")) > _LOCAL_WORKER_RESULT_BYTES
+        or not isinstance(provider, str)
         or provider != "faster-whisper"
         or not isinstance(model, str)
         or model != expected_model
@@ -161,11 +171,17 @@ def _read_local_worker_result(
         or not isinstance(duration, int | float)
         or not math.isfinite(float(duration))
         or float(duration) < 0
-        or not isinstance(notes, list)
-        or len(notes) > 32
-        or any(not isinstance(note, str) or len(note) > 256 for note in notes)
+        or not isinstance(raw_notes, list)
     ):
         raise _LocalUnavailable("local transcription worker returned invalid fields")
+    notes_items = cast("list[object]", raw_notes)
+    if len(notes_items) > 32:
+        raise _LocalUnavailable("local transcription worker returned invalid fields")
+    notes: list[str] = []
+    for note in notes_items:
+        if not isinstance(note, str) or len(note) > 256:
+            raise _LocalUnavailable("local transcription worker returned invalid fields")
+        notes.append(note)
     return TranscriptionResult(
         text=text,
         provider=provider,
@@ -176,7 +192,10 @@ def _read_local_worker_result(
     )
 
 
-def _run_local_worker_process(
+_read_local_worker_result = read_local_worker_result
+
+
+def run_local_worker_process(
     request_path: Path,
     result_path: Path,
     progress_path: Path,
@@ -251,3 +270,6 @@ def _run_local_worker_process(
         raise _LocalUnavailable(
             f"local transcription worker exited with status {process.returncode}"
         )
+
+
+_run_local_worker_process = run_local_worker_process
