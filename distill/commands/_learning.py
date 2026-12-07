@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any, Protocol, cast
@@ -43,6 +42,7 @@ from distill.library import Library
 from distill.llm import call as llm_call
 from distill.llm.availability import model_available
 from distill.llm.router import RouterConfig
+from distill.parsing import strict_json_loads
 from distill.pipeline.costs import BudgetExceededError, CostTracker, TokenUsage
 from distill.pipeline.ranking import RankedPaper, RankedVideo, chronological_rank, rerank_videos
 from distill.pipeline.report.briefing import generate_topic_brief
@@ -61,7 +61,10 @@ class _RankedVideoSelection(Protocol):
 
 
 def _query_strings_from_response_text(text: str) -> list[str]:
-    data = json.loads(text)
+    try:
+        data = strict_json_loads(text)
+    except (RecursionError, ValueError):
+        return []
     if not isinstance(data, dict):
         return []
     payload = cast("dict[str, object]", data)

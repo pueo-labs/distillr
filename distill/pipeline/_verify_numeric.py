@@ -37,7 +37,7 @@ _CLAIM_TOKEN_RE = re.compile(
 _UNIT_CLAIM_TOKEN_RE = re.compile(
     r"""
     (?<![\w.])
-    (?P<num>(?:-|\u2212)?\d+(?:\.\d+)?)
+    (?P<num>(?:-|\u2212)?\$?\d+(?:\.\d+)?|\$(?:-|\u2212)\d+(?:\.\d+)?)
     \s*
     (?:
         [KMGTPE]?i?B(?:/s)?        # GB, GiB, TB/s
@@ -94,7 +94,10 @@ _REFERENCE_PREFIX_RE = re.compile(
 # however the source typeset it. PDF extraction often renders 15,514 as "15 514".
 _SOURCE_TOKEN_RE = re.compile(
     r"""
-    (?P<sign>(?<![\w.])-|(?:\u2212))?
+    (?:
+        (?P<sign>(?<![\w.])-|(?:\u2212))\$?
+      | \$(?P<post_sign>-|\u2212)
+    )?
     (?P<digits>\d{1,3}(?:[ ,]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)
     (?P<tail>%|(?:[xX\u00d7]|\s*(?:times|-fold|\s+fold))(?![A-Za-z0-9%]))?
     """,
@@ -249,11 +252,9 @@ def extract_numeric_claims(insight_text: str) -> list[NumericClaim]:
             if _ARXIV_ID_RE.fullmatch(_canonical(token).lstrip("-")):
                 continue
             kind = _classify(token)
-            scale = (
-                1
-                if kind in {"percent", "year", "multiplier"}
-                else _trailing_scale(line, match.end())
-            )
+            scale = 1 if kind in {"percent", "multiplier"} else _trailing_scale(line, match.end())
+            if kind == "year" and scale > 1:
+                kind = "integer"
             claims.append(
                 NumericClaim(
                     token=token,
@@ -316,7 +317,7 @@ def _expand_source_digits(
     match: re.Match[str],
 ) -> tuple[list[str], str]:
     """Expand one source regex match into canonical strings plus its primary reading."""
-    sign = "-" if match.group("sign") else ""
+    sign = "-" if (match.group("sign") or match.group("post_sign")) else ""
     digits = match.group("digits")
     is_space_grouped = " " in digits and "," not in digits
     if not is_space_grouped:

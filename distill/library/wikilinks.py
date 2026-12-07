@@ -125,8 +125,10 @@ def _parse_wiki_links_impl(content: str) -> list[WikiLink]:
     results: list[WikiLink] = []
     for match in WIKI_LINK_PATTERN.finditer(content):
         slug_portion = match.group(1).strip()
+        if not slug_portion:
+            continue
         display = match.group(2)
-        display_title = display.strip() if display else slug_portion
+        display_title = (display.strip() if display else "") or slug_portion
 
         # Split slug_portion into slug and suffix on the last underscore
         last_underscore = slug_portion.rfind("_")

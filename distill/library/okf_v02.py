@@ -247,7 +247,7 @@ def _parse_verification_payload(
 ) -> tuple[dict[str, object] | None, ParsedVerifySidecar | None]:
     try:
         raw_payload: object = json.loads(content)
-    except (json.JSONDecodeError, RecursionError):
+    except (RecursionError, ValueError):
         return None, None
     if not isinstance(raw_payload, dict) or not all(
         isinstance(key, str) for key in cast("dict[object, object]", raw_payload)

@@ -93,6 +93,11 @@ def _clamp_confidence(value: Any) -> float:
     return max(0.0, min(1.0, conf))
 
 
+def _optional_str(row: dict[str, Any], key: str) -> str:
+    value = row.get(key)
+    return value.strip() if isinstance(value, str) else ""
+
+
 def _row_to_claim(
     row: dict[str, Any],
     *,
@@ -105,8 +110,8 @@ def _row_to_claim(
     Strict on the two required fields (``claim_text`` and a valid
     ``rhetorical_role``); permissive on every optional field.
     """
-    claim_text = str(row.get("claim_text", "")).strip()
-    role_str = str(row.get("rhetorical_role", "")).strip().lower()
+    claim_text = _optional_str(row, "claim_text")
+    role_str = _optional_str(row, "rhetorical_role").lower()
 
     if not claim_text:
         return None
@@ -119,12 +124,12 @@ def _row_to_claim(
         artifact_path=artifact_path,
         claim_text=claim_text,
         rhetorical_role=ClaimRole(role_str),
-        subject=str(row.get("subject", "")).strip(),
-        predicate=str(row.get("predicate", "")).strip(),
-        object=str(row.get("object", "")).strip(),
-        dataset=str(row.get("dataset", "")).strip(),
-        metric=str(row.get("metric", "")).strip(),
-        evidence_type=str(row.get("evidence_type", "")).strip(),
+        subject=_optional_str(row, "subject"),
+        predicate=_optional_str(row, "predicate"),
+        object=_optional_str(row, "object"),
+        dataset=_optional_str(row, "dataset"),
+        metric=_optional_str(row, "metric"),
+        evidence_type=_optional_str(row, "evidence_type"),
         role_confidence=_clamp_confidence(row.get("role_confidence", 0.5)),
         extracted_at=extracted_at,
     )

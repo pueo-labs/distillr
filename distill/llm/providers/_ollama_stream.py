@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any
 
 import httpx
@@ -71,8 +72,8 @@ async def stream_chat(
                 trace_present = True
             if frame.get("done") is True:
                 finish_reason = _completion_reason(frame.get("done_reason"))
-                input_tokens = frame.get("prompt_eval_count", 0) or 0
-                output_tokens = frame.get("eval_count", 0) or 0
+                input_tokens = _frame_token_count(frame, "prompt_eval_count")
+                output_tokens = _frame_token_count(frame, "eval_count")
                 # Ollama reports each phase separately, in nanoseconds. They
                 # are the only honest basis for a rate: wall-clock elapsed
                 # includes a model load that can be 40s on a 17GB model.
@@ -95,6 +96,17 @@ async def stream_chat(
         ),
         trace_present,
     )
+
+
+def _frame_token_count(frame: dict[str, Any], key: str) -> int:
+    value = frame.get(key)
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value if value >= 0 else 0
+    if isinstance(value, float):
+        return int(value) if math.isfinite(value) and value >= 0 and value.is_integer() else 0
+    return 0
 
 
 def _completion_reason(raw: object) -> str:

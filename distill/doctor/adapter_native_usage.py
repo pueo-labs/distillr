@@ -309,7 +309,7 @@ def _parse_codex_jsonl_event(line: str, line_number: int) -> Mapping[str, Any] |
         return None
     try:
         event: object = json.loads(text)
-    except json.JSONDecodeError as exc:
+    except (RecursionError, ValueError) as exc:
         raise AdapterNativeUsageError(
             f"codex JSONL usage line is invalid JSON: {line_number}"
         ) from exc
@@ -325,7 +325,7 @@ def _parse_claude_json_events(json_output: str) -> list[dict[str, Any]]:
         raise AdapterNativeUsageError("claude JSON output is empty")
     try:
         payload: object = json.loads(text)
-    except json.JSONDecodeError:
+    except (RecursionError, ValueError):
         return _parse_claude_jsonl_events(text)
     parsed = _as_dict_or_none(payload)
     if parsed is None:
@@ -341,7 +341,7 @@ def _parse_claude_jsonl_events(text: str) -> list[dict[str, Any]]:
             continue
         try:
             event: object = json.loads(stripped)
-        except json.JSONDecodeError as exc:
+        except (RecursionError, ValueError) as exc:
             raise AdapterNativeUsageError(
                 f"claude JSON usage line is invalid JSON: {line_number}"
             ) from exc
@@ -632,7 +632,7 @@ def _parse_generic_json_events(text: str) -> list[dict[str, Any]]:
     # Try as single JSON first
     try:
         obj = json.loads(stripped)
-    except json.JSONDecodeError:
+    except (RecursionError, ValueError):
         obj = None
     if isinstance(obj, list):
         raw_items = cast("list[object]", obj)
@@ -650,7 +650,7 @@ def _parse_generic_json_events(text: str) -> list[dict[str, Any]]:
             parsed_line = _as_dict_or_none(e)
             if parsed_line is not None:
                 events.append(parsed_line)
-        except json.JSONDecodeError:
+        except (RecursionError, ValueError):
             # tolerant; ignore noise lines
             continue
     return events

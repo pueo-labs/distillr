@@ -62,7 +62,7 @@ def read_host_submission(
         raise ValueError("agent submission receipt is unsafe or unreadable")
     try:
         payload: object = json.loads(text)
-    except json.JSONDecodeError as exc:
+    except (RecursionError, ValueError) as exc:
         raise ValueError("agent submission receipt is not valid JSON") from exc
     if not isinstance(payload, Mapping):
         raise ValueError("agent submission receipt must be a JSON object")

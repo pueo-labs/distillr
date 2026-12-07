@@ -12,7 +12,6 @@ here, so the provider's public surface is unchanged.
 from __future__ import annotations
 
 import base64
-import json
 import math
 from typing import Any, cast
 
@@ -21,6 +20,7 @@ import httpx
 from distill.llm.images import LLMImage, validate_images
 from distill.llm.local_reasoning import plan_ollama_think
 from distill.llm.providers._ollama_registry import bounded_context_window
+from distill.parsing import strict_json_loads
 
 # Names re-imported by ``ollama.py`` (and, through it, its tests). Listing them
 # marks the underscore-prefixed helpers as exported so pyright does not flag them
@@ -211,8 +211,8 @@ def parse_chat_frame(line: str) -> tuple[dict[str, Any], str, str] | None:
     parsers.
     """
     try:
-        frame = json.loads(line)
-    except ValueError:
+        frame = strict_json_loads(line)
+    except (RecursionError, ValueError):
         return None
     if not isinstance(frame, dict):
         return None

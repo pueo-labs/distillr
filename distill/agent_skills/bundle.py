@@ -221,7 +221,7 @@ def _manifest_object(manifest: Traversable) -> dict[str, Any]:
     _reject_unsafe_local_resource(manifest)
     try:
         value = json.loads(manifest.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+    except (OSError, RecursionError, UnicodeError, ValueError) as exc:
         raise SkillBundleError("Bundled distill-corpus integrity manifest is invalid") from exc
     if not isinstance(value, dict):
         raise SkillBundleError("Bundled distill-corpus integrity manifest must be an object")

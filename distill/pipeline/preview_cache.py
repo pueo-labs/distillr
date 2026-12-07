@@ -26,6 +26,7 @@ from typing import Any, cast
 from distill.ingestors.papers.arxiv import PaperRecord
 from distill.ingestors.sites.scraper import SiteSeed
 from distill.ingestors.youtube.discovery import VideoInfo
+from distill.library.paper_revisions import RevisionStatus
 from distill.library.paths import atomic_write_text
 from distill.parsing import strict_json_loads
 from distill.pipeline.discovery import RankedDiscoverItem
@@ -216,6 +217,16 @@ def _optional_object_or_none(payload: dict[str, Any], key: str) -> dict[str, Any
     return cast("dict[str, Any]", value)
 
 
+_VALID_REVISION_STATUSES = frozenset({"new", "captured", "older", "update", "unknown"})
+
+
+def _optional_revision_status(payload: dict[str, Any], key: str) -> RevisionStatus:
+    value = _optional_text(payload, key, "new")
+    if value not in _VALID_REVISION_STATUSES:
+        raise TypeError(f"{key} must be a valid revision status")
+    return cast("RevisionStatus", value)
+
+
 def _paper_from_payload(payload: dict[str, Any] | None) -> PaperRecord | None:
     if payload is None:
         return None
@@ -231,6 +242,8 @@ def _paper_from_payload(payload: dict[str, Any] | None) -> PaperRecord | None:
         abs_url=_optional_text(payload, "abs_url"),
         pdf_url=_optional_text(payload, "pdf_url"),
         source=_optional_text(payload, "source", "arxiv"),
+        revision_status=_optional_revision_status(payload, "revision_status"),
+        captured_revisions=tuple(_optional_text_list(payload, "captured_revisions")),
     )
 
 

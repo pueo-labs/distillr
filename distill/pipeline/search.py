@@ -436,12 +436,14 @@ def _strip_markdown(text: str) -> str:
 
 
 def _truncate_at_word(text: str, max_len: int) -> str:
-    """Truncate text at a word boundary."""
+    """Truncate text at a word boundary without exceeding max_len."""
     if len(text) <= max_len:
         return text
-    # Find last space before max_len
-    truncated = text[:max_len]
+    if max_len <= 3:
+        return text[:max_len]
+    budget = max_len - 3
+    truncated = text[:budget]
     last_space = truncated.rfind(" ")
-    if last_space > max_len // 2:
+    if last_space > budget // 2:
         return truncated[:last_space].rstrip() + "..."
-    return truncated[: max_len - 3].rstrip() + "..."
+    return truncated.rstrip() + "..."

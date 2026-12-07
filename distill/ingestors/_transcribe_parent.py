@@ -147,7 +147,7 @@ def read_local_worker_result(
         raise _LocalUnavailable("local transcription worker returned no safe result")
     try:
         raw_payload: object = json.loads(raw)
-    except json.JSONDecodeError as exc:
+    except (RecursionError, ValueError) as exc:
         raise _LocalUnavailable("local transcription worker returned invalid JSON") from exc
     if not isinstance(raw_payload, dict):
         raise _LocalUnavailable("local transcription worker returned an invalid result")

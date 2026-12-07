@@ -318,7 +318,7 @@ def _verification_binding_is_valid_for_content(
         return False
     try:
         payload = json.loads(sidecar_content)
-    except (json.JSONDecodeError, RecursionError):
+    except (RecursionError, ValueError):
         return not required
     return _verification_payload_matches(insight_path, content, required, payload)
 

@@ -537,11 +537,11 @@ def open_cmd(  # noqa: C901 -- legacy, will refactor
             f"[red]Unknown --what '{what}'. Use: output, library, report, synthesis[/red]"
         )
         raise typer.Exit(code=ExitCode.USAGE_ERROR)
-    if what in {"report", "synthesis"} and not topic:
+    if what in {"report", "synthesis"} and not topic and not channel:
         console.print(f"[red]--what {what} requires a topic or channel argument[/red]")
         raise typer.Exit(code=ExitCode.USAGE_ERROR)
 
-    if topic:
+    if topic or channel:
         lib = Library(config)
         topic, channel = _resolve_required_topic_for_channel(lib, topic, channel)
 

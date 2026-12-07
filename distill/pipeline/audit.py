@@ -437,7 +437,7 @@ def _read_sidecar(
         return None
     try:
         data = json.loads(content)
-    except (json.JSONDecodeError, RecursionError):
+    except (RecursionError, ValueError):
         return None
     if not _legacy_sidecar_matches(
         sidecar,

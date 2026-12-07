@@ -73,7 +73,7 @@ def find_existing_task(
             continue
         try:
             payload: object = json.loads(task_text)
-        except (json.JSONDecodeError, RecursionError):
+        except (RecursionError, ValueError):
             continue
         if not isinstance(payload, dict):
             continue
