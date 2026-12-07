@@ -571,3 +571,137 @@ def test_create_research_store_polls_with_operation_name(tmp_path, monkeypatch):
     assert store_name == "store-1"
     assert uploaded == 1
     assert polled == ["operations/upload-1"]
+
+
+def test_cleanup_created_store_handles_missing_identity_and_unmasked_errors():
+    from distill.pipeline.report.file_search import cleanup_created_store
+
+    deleted = []
+    client = SimpleNamespace()
+
+    class BrokenNameStore:
+        @property
+        def name(self):
+            raise RuntimeError("broken name lookup")
+
+    with pytest.raises(RuntimeError, match="broken name lookup"):
+        cleanup_created_store(
+            client,
+            BrokenNameStore(),
+            "",
+            delete_fn=lambda _client, name: deleted.append(name),
+            active_error=None,
+        )
+
+    active = ValueError("upload failed")
+    cleanup_created_store(
+        client,
+        BrokenNameStore(),
+        "",
+        delete_fn=lambda _client, name: deleted.append(name),
+        active_error=active,
+    )
+    assert any("could not recover the remote resource identity" in n for n in active.__notes__)
+
+    cleanup_created_store(
+        client,
+        SimpleNamespace(name=None),
+        "",
+        delete_fn=lambda _client, name: deleted.append(name),
+        active_error=None,
+    )
+    assert deleted == []
+
+    active_missing = ValueError("still failed")
+    cleanup_created_store(
+        client,
+        SimpleNamespace(name=123),
+        "",
+        delete_fn=lambda _client, name: deleted.append(name),
+        active_error=active_missing,
+    )
+    assert any(
+        "could not recover the remote resource identity" in n for n in active_missing.__notes__
+    )
+
+    with pytest.raises(RuntimeError, match="delete failed"):
+        cleanup_created_store(
+            client,
+            SimpleNamespace(name="store-1"),
+            "store-1",
+            delete_fn=lambda _client, _name: (_ for _ in ()).throw(RuntimeError("delete failed")),
+            active_error=None,
+        )
+
+
+def test_cleanup_stores_skips_matching_store_without_name():
+    deleted = []
+    stores = [
+        SimpleNamespace(name="", display_name="distill-missing-name"),
+        SimpleNamespace(name="store-2", display_name="distill-valid"),
+    ]
+    client = SimpleNamespace(
+        file_search_stores=SimpleNamespace(
+            list=lambda: stores,
+            delete=lambda name, config: deleted.append(name),
+        )
+    )
+
+    count = cleanup_stores(client, prefix="distill")
+
+    assert count == 1
+    assert deleted == ["store-2"]
+
+
+def test_gather_files_handles_site_edge_cases_and_splits_large_page_bundles(tmp_path):
+    config = DistillConfig(distill_output_dir=tmp_path / "library")
+    empty_pages = config.site_pages_dir("web", "empty.example")
+    (empty_pages / "no-insights").mkdir(parents=True, exist_ok=True)
+
+    big_pages = config.site_pages_dir("web", "big.example")
+    for idx in range(2):
+        page_dir = big_pages / f"page-{idx}"
+        page_dir.mkdir(parents=True, exist_ok=True)
+        (page_dir / "insights.md").write_text("P" * 500_100, encoding="utf-8")
+
+    files = _gather_files("web", config, scope="topic", channel_name=None)
+    labels = [label for label, _ in files]
+
+    assert "site-synthesis-empty.example" not in labels
+    assert "empty.example-pages" not in labels
+    assert "big.example-pages-part1" in labels
+    assert "big.example-pages-part2" in labels
+    part1 = dict(files)["big.example-pages-part1"]
+    assert "## page-0" in part1
+
+
+def test_gather_files_handles_paper_edge_cases_and_splits_large_paper_bundles(tmp_path):
+    config = DistillConfig(distill_output_dir=tmp_path / "library")
+    papers_dir = config.papers_dir("ai")
+    (papers_dir / "missing-insights").mkdir(parents=True, exist_ok=True)
+    for idx in range(2):
+        paper_dir = papers_dir / f"paper-{idx}"
+        paper_dir.mkdir(parents=True, exist_ok=True)
+        (paper_dir / "insights.md").write_text("A" * 500_100, encoding="utf-8")
+
+    files = _gather_files("ai", config, scope="topic", channel_name=None)
+    labels = [label for label, _ in files]
+
+    assert "ai-papers-part1" in labels
+    assert "ai-papers-part2" in labels
+    part1 = dict(files)["ai-papers-part1"]
+    assert "## paper-0" in part1
+
+
+def test_gather_corpus_documents_delegates_to_local_collection(tmp_path):
+    from distill.pipeline.report.file_search import gather_corpus_documents
+
+    config = DistillConfig(distill_output_dir=tmp_path / "library")
+    topic_dir = config.topic_dir("ai")
+    topic_dir.mkdir(parents=True, exist_ok=True)
+    (topic_dir / "topic_synthesis.md").write_text("# Topic Synthesis", encoding="utf-8")
+
+    docs = gather_corpus_documents("ai", config, scope="topic")
+
+    assert [label for label, _ in docs] == ["topic-synthesis-ai"]
+    assert "# Topic Synthesis" in docs[0][1]

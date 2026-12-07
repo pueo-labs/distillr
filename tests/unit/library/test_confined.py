@@ -610,3 +610,398 @@ def test_list_confined_directories_rejects_scan_and_identity_failures(
 
     monkeypatch.setattr(confined, "validate_confined_path", changed_directory)
     assert confined.list_confined_directories(directory, root, **options) is None
+
+
+def test_open_confined_descriptor_rejects_missing_and_post_open_mutation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    assert confined.read_confined_bytes(root / "missing.md", root, max_bytes=100) is None
+
+    note = root / "note.md"
+    note.write_text("safe", encoding="utf-8")
+    real_validate = confined.validate_confined_path
+    calls = 0
+
+    def vanish_after_open(
+        path: Path,
+        trusted_root: Path,
+        *,
+        expect_directory: bool,
+    ) -> tuple[Path, os.stat_result] | None:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            return None
+        return real_validate(path, trusted_root, expect_directory=expect_directory)
+
+    monkeypatch.setattr(confined, "validate_confined_path", vanish_after_open)
+    assert confined.read_confined_bytes(note, root, max_bytes=100) is None
+
+
+def test_read_confined_bytes_and_prefix_close_descriptor_when_fdopen_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    note = root / "note.md"
+    note.write_text("safe", encoding="utf-8")
+    closed: list[int] = []
+    real_close = confined.os.close
+
+    def tracked_close(fd: int) -> None:
+        closed.append(fd)
+        real_close(fd)
+
+    def fail_fdopen(*_args: object, **_kwargs: object) -> object:
+        raise OSError("fdopen failed")
+
+    monkeypatch.setattr(confined.os, "fdopen", fail_fdopen)
+    monkeypatch.setattr(confined.os, "close", tracked_close)
+
+    assert confined.read_confined_bytes(note, root, max_bytes=100) is None
+    assert confined.read_confined_text_prefix(note, root, max_file_bytes=100, max_chars=4) is None
+    assert len(closed) == 2
+
+
+def test_read_confined_text_prefix_boundary_cases(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    short_file = root / "short.txt"
+    short_file.write_text("hello", encoding="utf-8")
+
+    assert (
+        confined.read_confined_text_prefix(
+            short_file,
+            root,
+            max_file_bytes=100,
+            max_chars=-1,
+        )
+        is None
+    )
+    assert (
+        confined.read_confined_text_prefix(
+            short_file,
+            root,
+            max_file_bytes=100,
+            max_chars=50,
+        )
+        == "hello"
+    )
+
+    large_file = root / "large.txt"
+    large_file.write_text("a" * 9000, encoding="utf-8")
+    assert (
+        confined.read_confined_text_prefix(
+            large_file,
+            root,
+            max_file_bytes=10_000,
+            max_chars=5,
+        )
+        == "aaaaa"
+    )
+
+    monkeypatch.setattr(confined, "_descriptor_read_stayed_stable", lambda *_args: False)
+    assert (
+        confined.read_confined_text_prefix(
+            short_file,
+            root,
+            max_file_bytes=100,
+            max_chars=5,
+        )
+        is None
+    )
+
+
+def test_remove_file_with_identity_unlinks_only_matching_inode(tmp_path: Path) -> None:
+    target = tmp_path / "temp.bin"
+    target.write_bytes(b"one")
+    other = tmp_path / "other.bin"
+    other.write_bytes(b"two")
+    other_stat = other.lstat()
+
+    confined._remove_file_with_identity(target, (other_stat.st_dev, other_stat.st_ino))
+    assert target.exists()
+
+    target_stat = target.lstat()
+    confined._remove_file_with_identity(target, (target_stat.st_dev, target_stat.st_ino))
+    assert not target.exists()
+
+
+def test_open_snapshot_destination_cleans_up_non_private_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    destination = tmp_path / "snapshot.bin"
+    real_fstat = confined.os.fstat
+
+    def multiplied_nlink(fd: int) -> os.stat_result:
+        actual = real_fstat(fd)
+        values = list(actual)
+        values[3] = 2
+        return os.stat_result(values)
+
+    monkeypatch.setattr(confined.os, "fstat", multiplied_nlink)
+    try:
+        assert confined._open_snapshot_destination(destination) is None
+    finally:
+        monkeypatch.undo()
+    assert not destination.exists()
+
+
+def test_stream_snapshot_rejects_growth_and_short_writes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    src = tmp_path / "src.bin"
+    src.write_bytes(b"abcdef")
+    dst = tmp_path / "dst.bin"
+
+    src_fd = os.open(src, os.O_RDONLY)
+    dst_fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    assert confined._stream_snapshot(src_fd, dst_fd, max_bytes=3) is None
+
+    class ShortDestStream:
+        closed = False
+
+        def __enter__(self) -> ShortDestStream:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            self.closed = True
+
+        def write(self, _chunk: bytes) -> int:
+            return 1
+
+        def flush(self) -> None:
+            return None
+
+        def close(self) -> None:
+            self.closed = True
+
+    real_fdopen = confined.os.fdopen
+    src_fd = os.open(src, os.O_RDONLY)
+    dst_fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    short_dst = ShortDestStream()
+
+    def short_write_fdopen(fd: int, mode: str) -> object:
+        if mode == "wb":
+            os.close(fd)
+            return short_dst
+        return real_fdopen(fd, mode)
+
+    monkeypatch.setattr(confined.os, "fdopen", short_write_fdopen)
+    assert confined._stream_snapshot(src_fd, dst_fd, max_bytes=10) is None
+    assert short_dst.closed
+
+
+def test_stream_snapshot_cleans_up_descriptors_and_streams_on_fdopen_errors(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    src = tmp_path / "src.bin"
+    src.write_bytes(b"abcdef")
+    dst = tmp_path / "dst.bin"
+    real_fdopen = confined.os.fdopen
+
+    # First fdopen failure closes both raw descriptors
+    src_fd = os.open(src, os.O_RDONLY)
+    dst_fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    monkeypatch.setattr(
+        confined.os,
+        "fdopen",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("first fdopen failed")),
+    )
+    assert confined._stream_snapshot(src_fd, dst_fd, max_bytes=10) is None
+
+    # Second fdopen failure closes opened source stream and raw destination descriptor
+    src_fd = os.open(src, os.O_RDONLY)
+    dst_fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+
+    def fail_second_fdopen(fd: int, mode: str) -> object:
+        if mode == "wb":
+            raise OSError("second fdopen failed")
+        return real_fdopen(fd, mode)
+
+    monkeypatch.setattr(confined.os, "fdopen", fail_second_fdopen)
+    assert confined._stream_snapshot(src_fd, dst_fd, max_bytes=10) is None
+
+    # Failure in context entry closes both open streams in finally
+    class BrokenEnterStream:
+        def __init__(self, *, fail_enter: bool) -> None:
+            self.closed = False
+            self._fail_enter = fail_enter
+
+        def __enter__(self) -> BrokenEnterStream:
+            if self._fail_enter:
+                raise OSError("enter failed")
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            self.closed = True
+
+        def close(self) -> None:
+            self.closed = True
+
+    src_stream = BrokenEnterStream(fail_enter=True)
+    dst_stream = BrokenEnterStream(fail_enter=False)
+    src_fd = os.open(src, os.O_RDONLY)
+    dst_fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+
+    def broken_enter_fdopen(fd: int, mode: str) -> object:
+        os.close(fd)
+        return src_stream if mode == "rb" else dst_stream
+
+    monkeypatch.setattr(confined.os, "fdopen", broken_enter_fdopen)
+    assert confined._stream_snapshot(src_fd, dst_fd, max_bytes=10) is None
+    assert src_stream.closed
+    assert dst_stream.closed
+
+
+def test_copy_confined_file_removes_destination_on_stream_or_stability_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    source = root / "source.bin"
+    source.write_bytes(b"payload")
+    destination = tmp_path / "snapshot.bin"
+
+    # Destination lstat failure reports unstable
+    assert not confined._snapshot_destination_stayed_stable(
+        tmp_path / "missing.bin",
+        (0, 0),
+        source.lstat(),
+    )
+
+    # Stream failure removes newly created destination
+    real_stream = confined._stream_snapshot
+
+    def fail_stream(
+        source_descriptor: int,
+        destination_descriptor: int,
+        *,
+        max_bytes: int,
+    ) -> None:
+        os.close(source_descriptor)
+        os.close(destination_descriptor)
+
+    monkeypatch.setattr(confined, "_stream_snapshot", fail_stream)
+    assert not confined.copy_confined_file(source, root, destination, max_bytes=64)
+    assert not destination.exists()
+
+    # Post-copy stability failure removes destination
+    monkeypatch.setattr(confined, "_stream_snapshot", real_stream)
+    monkeypatch.setattr(confined, "_descriptor_read_stayed_stable", lambda *_args: False)
+    assert not confined.copy_confined_file(source, root, destination, max_bytes=64)
+    assert not destination.exists()
+
+
+def test_list_confined_files_happy_path_and_invalid_directory(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    notes = root / "notes"
+    notes.mkdir()
+    (notes / "b.md").write_text("b", encoding="utf-8")
+    (notes / "a.md").write_text("a", encoding="utf-8")
+    (notes / "ignore.txt").write_text("x", encoding="utf-8")
+
+    assert confined.list_confined_files(
+        notes,
+        root,
+        suffix=".md",
+        max_entries=10,
+        max_files=10,
+        max_file_bytes=100,
+    ) == [notes / "a.md", notes / "b.md"]
+
+    ordinary_file = root / "not_a_dir.md"
+    ordinary_file.write_text("x", encoding="utf-8")
+    assert (
+        confined.list_confined_files(
+            ordinary_file,
+            root,
+            suffix=".md",
+            max_entries=10,
+            max_files=10,
+            max_file_bytes=100,
+        )
+        is None
+    )
+
+
+def test_list_confined_directories_handles_missing_entry_oserror_and_unsafe_child(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    assert (
+        confined.list_confined_directories(
+            root / "missing",
+            root,
+            max_entries=10,
+            max_directories=10,
+        )
+        == []
+    )
+
+    parent = root / "topics"
+    parent.mkdir()
+    child = parent / "ai"
+    child.mkdir()
+
+    class BrokenDirEntry:
+        name = "ai"
+
+        def is_dir(self, *, follow_symlinks: bool = True) -> bool:
+            raise OSError("stat failed")
+
+    class FakeScandir:
+        def __enter__(self) -> list[BrokenDirEntry]:
+            return [BrokenDirEntry()]
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+    monkeypatch.setattr(confined.os, "scandir", lambda _path: FakeScandir())
+    assert (
+        confined.list_confined_directories(
+            parent,
+            root,
+            max_entries=10,
+            max_directories=10,
+        )
+        is None
+    )
+    monkeypatch.undo()
+
+    real_validate = confined.validate_confined_path
+
+    def reject_child(
+        path: Path,
+        trusted_root: Path,
+        *,
+        expect_directory: bool,
+    ) -> tuple[Path, os.stat_result] | None:
+        if path == child:
+            return None
+        return real_validate(path, trusted_root, expect_directory=expect_directory)
+
+    monkeypatch.setattr(confined, "validate_confined_path", reject_child)
+    assert (
+        confined.list_confined_directories(
+            parent,
+            root,
+            max_entries=10,
+            max_directories=10,
+        )
+        is None
+    )

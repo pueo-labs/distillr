@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import subprocess
@@ -9,6 +10,8 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -476,3 +479,260 @@ def test_confined_append_rejects_escaping_target_before_creating_lock(tmp_path: 
 
     assert not outside.exists()
     assert list(root.glob(".distill-jsonl-*.lock")) == []
+
+
+def test_confined_append_and_read_round_trip_and_missing_parent(tmp_path: Path) -> None:
+    root = tmp_path / "topic"
+    root.mkdir()
+    missing_nested = root / "nested" / "missing.jsonl"
+
+    assert (
+        jsonl.read_jsonl_objects_strict(
+            missing_nested,
+            max_file_bytes=1024,
+            max_row_bytes=512,
+            max_rows=10,
+            confinement_root=root,
+        )
+        == []
+    )
+
+    target = root / "nested" / "history.jsonl"
+    jsonl.append_jsonl_line(target, '{"confined":1}', confinement_root=root)
+    jsonl.append_jsonl_line(target, '{"confined":2}', confinement_root=root)
+
+    assert jsonl.read_jsonl_objects_strict(
+        target,
+        max_file_bytes=1024,
+        max_row_bytes=512,
+        max_rows=10,
+        confinement_root=root,
+    ) == [{"confined": 1}, {"confined": 2}]
+    assert list(root.glob(".distill-jsonl-*.lock")) != []
+
+
+def test_jsonl_target_rejects_directory_path(tmp_path: Path) -> None:
+    directory = tmp_path / "history.jsonl"
+    directory.mkdir()
+
+    with pytest.raises(ValueError, match="non-file"):
+        jsonl.append_jsonl_line(directory, "{}")
+    with pytest.raises(jsonl.JsonlIntegrityError, match="non-file"):
+        jsonl.read_jsonl_objects_strict(
+            directory,
+            max_file_bytes=1024,
+            max_row_bytes=512,
+            max_rows=10,
+        )
+
+
+def test_open_target_retries_file_exists_race_and_exhausts_retries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "history.jsonl"
+    real_open = jsonl.os.open
+    attempts = 0
+
+    def fail_once(target: str | bytes | os.PathLike[str], flags: int, mode: int = 0o777) -> int:
+        nonlocal attempts
+        if Path(os.fspath(target)) == path and attempts == 0:
+            attempts += 1
+            raise FileExistsError(path)
+        return real_open(target, flags, mode)
+
+    monkeypatch.setattr(jsonl.os, "open", fail_once)
+    jsonl.append_jsonl_line(path, '{"retried":true}')
+    assert attempts == 1
+    assert path.read_text(encoding="utf-8") == '{"retried":true}\n'
+
+    def always_collide(
+        target: str | bytes | os.PathLike[str], flags: int, mode: int = 0o777
+    ) -> int:
+        if Path(os.fspath(target)) == path:
+            raise FileNotFoundError(path)
+        return real_open(target, flags, mode)
+
+    monkeypatch.setattr(jsonl.os, "open", always_collide)
+    with pytest.raises(OSError, match="changed repeatedly"):
+        jsonl.append_jsonl_line(path, '{"retry_exhausted":true}')
+
+
+def test_try_open_target_maps_eloop_to_value_error_and_propagates_other_oserror(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "history.jsonl"
+
+    def raise_eloop(*_args: object, **_kwargs: object) -> int:
+        raise OSError(errno.ELOOP, "Too many levels of symbolic links")
+
+    monkeypatch.setattr(jsonl.os, "open", raise_eloop)
+    with pytest.raises(ValueError, match="Refusing to use a link"):
+        jsonl._try_open_target_descriptor(path, os.O_RDONLY, None)
+
+    def raise_eacces(*_args: object, **_kwargs: object) -> int:
+        raise OSError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(jsonl.os, "open", raise_eacces)
+    with pytest.raises(OSError, match="Permission denied"):
+        jsonl._try_open_target_descriptor(path, os.O_RDONLY, None)
+
+
+def test_open_target_confinement_escape_cleans_up_only_matching_created_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "topic"
+    root.mkdir()
+    target = root / "created.jsonl"
+
+    monkeypatch.setattr(jsonl, "confined_file_identity", lambda *_args, **_kwargs: None)
+    with pytest.raises(ValueError, match="escaped its confinement root"):
+        jsonl.append_jsonl_line(target, '{"escape":1}', confinement_root=root)
+    assert not target.exists()
+
+    other = root / "other.jsonl"
+    other.write_text('{"keep":true}\n', encoding="utf-8")
+    real_lstat = Path.lstat
+    lstat_calls = 0
+
+    def swapped_before_cleanup(candidate: Path) -> os.stat_result:
+        nonlocal lstat_calls
+        if candidate == target:
+            lstat_calls += 1
+            if lstat_calls >= 3:
+                return real_lstat(other)
+        return real_lstat(candidate)
+
+    monkeypatch.setattr(Path, "lstat", swapped_before_cleanup)
+    with pytest.raises(ValueError, match="escaped its confinement root"):
+        jsonl.append_jsonl_line(target, '{"escape":2}', confinement_root=root)
+    assert target.exists()
+
+
+def test_validate_open_target_rejects_post_open_swap_and_confinement_escape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "topic"
+    root.mkdir()
+    target = root / "history.jsonl"
+    target.write_text('{"seed":1}\n', encoding="utf-8")
+    other = root / "other.jsonl"
+    other.write_text('{"other":2}\n', encoding="utf-8")
+
+    real_lstat = Path.lstat
+    descriptor = os.open(target, os.O_RDONLY)
+    try:
+        monkeypatch.setattr(
+            Path,
+            "lstat",
+            lambda candidate: real_lstat(other) if candidate == target else real_lstat(candidate),
+        )
+        with pytest.raises(ValueError, match="changed while it was open"):
+            jsonl._validate_open_target(target, descriptor)
+        monkeypatch.undo()
+
+        monkeypatch.setattr(jsonl, "confined_file_identity", lambda *_args, **_kwargs: None)
+        with pytest.raises(ValueError, match="escaped its confinement root"):
+            jsonl._validate_open_target(
+                target,
+                descriptor,
+                confinement_root=root,
+                parent_revision=(0, 0),
+            )
+    finally:
+        os.close(descriptor)
+
+
+def test_append_jsonl_lines_empty_batch_is_noop(tmp_path: Path) -> None:
+    path = tmp_path / "empty_batch.jsonl"
+
+    jsonl.append_jsonl_lines(path, [])
+    jsonl.append_jsonl_lines_locked(path, [], durable=True)
+
+    assert not path.exists()
+    assert not path.with_name(f".{path.name}.lock").exists()
+
+
+def test_append_jsonl_lines_locked_closes_descriptor_when_fdopen_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "history.jsonl"
+    closed: list[int] = []
+    real_close = jsonl.os.close
+
+    def tracked_close(fd: int) -> None:
+        closed.append(fd)
+        real_close(fd)
+
+    def fail_fdopen(*_args: object, **_kwargs: object) -> object:
+        raise OSError("fdopen failed")
+
+    monkeypatch.setattr(jsonl.os, "fdopen", fail_fdopen)
+    monkeypatch.setattr(jsonl.os, "close", tracked_close)
+
+    with pytest.raises(OSError, match="fdopen failed"):
+        jsonl.append_jsonl_lines_locked(path, ['{"a":1}'], durable=False)
+
+    assert len(closed) == 1
+
+
+def test_read_jsonl_objects_strict_handles_empty_file_and_invalid_limits(tmp_path: Path) -> None:
+    empty = tmp_path / "empty.jsonl"
+    empty.write_bytes(b"")
+
+    assert (
+        jsonl.read_jsonl_objects_strict(
+            empty,
+            max_file_bytes=1024,
+            max_row_bytes=512,
+            max_rows=10,
+        )
+        == []
+    )
+
+    for kwargs in (
+        {"max_file_bytes": 0, "max_row_bytes": 10, "max_rows": 10},
+        {"max_file_bytes": 10, "max_row_bytes": 0, "max_rows": 10},
+        {"max_file_bytes": 10, "max_row_bytes": 10, "max_rows": 0},
+    ):
+        with pytest.raises(ValueError, match="must be positive"):
+            jsonl.read_jsonl_objects_strict(empty, **kwargs)
+
+
+def test_read_jsonl_objects_strict_rejects_mid_read_revision_change_and_read_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "history.jsonl"
+    path.write_text('{"first":1}\n', encoding="utf-8")
+    initial_stat = path.lstat()
+    changed_stat = cast(
+        os.stat_result,
+        SimpleNamespace(
+            st_dev=initial_stat.st_dev,
+            st_ino=initial_stat.st_ino,
+            st_nlink=initial_stat.st_nlink,
+            st_size=initial_stat.st_size + 1,
+            st_mtime_ns=initial_stat.st_mtime_ns + 1,
+            st_ctime_ns=initial_stat.st_ctime_ns,
+        ),
+    )
+
+    monkeypatch.setattr(jsonl, "_validate_open_target", lambda *_args, **_kwargs: changed_stat)
+    with pytest.raises(jsonl.JsonlIntegrityError, match="changed while it was being read"):
+        jsonl.read_jsonl_objects_strict(
+            path,
+            max_file_bytes=1024,
+            max_row_bytes=512,
+            max_rows=10,
+        )
+
+    def raise_validation_error(*_args: object, **_kwargs: object) -> os.stat_result:
+        raise ValueError("changed while it was open")
+
+    monkeypatch.setattr(jsonl, "_validate_open_target", raise_validation_error)
+    with pytest.raises(jsonl.JsonlIntegrityError, match="changed while it was open"):
+        jsonl.read_jsonl_objects_strict(
+            path,
+            max_file_bytes=1024,
+            max_row_bytes=512,
+            max_rows=10,
+        )
