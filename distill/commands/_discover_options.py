@@ -93,7 +93,7 @@ FROM_PREVIEW_OPTION = typer.Option(
 SIZE_OPTION = typer.Option(
     False,
     "--size",
-    help="Force the size-then-approve menu (excellent / good / everything, each with its "
+    help="Force the size-then-approve menu (top score group / good / everything, each with its "
     "spend) even on a topic that already has artifacts. On a fresh topic this is the default.",
 )
 

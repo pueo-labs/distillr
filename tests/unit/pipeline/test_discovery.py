@@ -453,16 +453,107 @@ def test_discover_rerank_defaults_malformed_numeric_scores(config, monkeypatch):
 
 
 def test_detect_score_cliff():
-    from distill.pipeline.discovery import detect_score_cliff
+    from distill.pipeline.discovery import detect_score_cliff, detect_score_gap
 
-    # clear cliff: 0.85 -> 0.40 is the biggest drop, 3 items above it
+    # clear gap: 0.85 -> 0.40 is the biggest drop, 3 items above it
     assert detect_score_cliff([0.90, 0.88, 0.85, 0.40, 0.35]) == 3
+    assert detect_score_gap([0.90, 0.88, 0.85, 0.40, 0.35])[0] == 3
     # flat distribution: no drop exceeds min_drop -> keep all
     assert detect_score_cliff([0.50, 0.49, 0.48, 0.47]) == 4
+    # exact min_drop (0.08) does NOT strictly exceed min_drop
+    assert detect_score_cliff([0.80, 0.72]) == 2
+    assert detect_score_cliff([0.80, 0.71]) == 1
     # order-independent (sorts internally)
     assert detect_score_cliff([0.35, 0.90, 0.40, 0.88, 0.85]) == 3
     assert detect_score_cliff([0.9]) == 1
     assert detect_score_cliff([]) == 0
+
+
+def test_discover_rerank_reattached_curated_seed_survives_rigor_and_sizing(config, monkeypatch):
+    seed_a = SiteSeed(url="https://a.example/docs", topic="t")
+    seed_b = SiteSeed(url="https://b.example/docs", topic="t")
+    monkeypatch.setattr(
+        discover,
+        "llm_call",
+        lambda rc, workload_tag, prompt, **kwargs: LLM_Response(
+            text=(
+                '{"ranked_items":[{"kind":"site","identifier":"https://a.example/docs",'
+                '"final_score":0.8,"goal_fit":0.8,"depth_score":0.8,'
+                '"complementarity_score":0.7,"rationale":"fits"}]}'
+            ),
+            input_tokens=1,
+            output_tokens=1,
+            model="grok-4.3",
+        ),
+    )
+
+    ranked = discover.discover_rerank("compare a and b", [], [], [seed_a, seed_b], config, None)
+    by_id = {r.identifier: r for r in ranked}
+    assert by_id["https://a.example/docs"].curated_fallback is False
+    assert by_id["https://b.example/docs"].curated_fallback is True
+    assert "omitted by rerank" in by_id["https://b.example/docs"].rationale
+
+    for rigor_level in ("strict", "balanced", "loose"):
+        th = discover.rigor_threshold(rigor_level)
+        kept = [r.identifier for r in ranked if discover.passes_discover_rigor(r, th)]
+        assert kept == ["https://a.example/docs", "https://b.example/docs"]
+
+    options = discover.build_sizing_options(ranked, paper_limit=5, video_limit=5, site_limit=5)
+    assert all(opt.label != "Excellent" for opt in options)
+    assert any(
+        opt.label == "Top score group" and "largest score gap" in opt.basis for opt in options
+    )
+    good_opt = next(opt for opt in options if opt.label == "Including good")
+    assert {it.identifier for it in good_opt.items} == {
+        "https://a.example/docs",
+        "https://b.example/docs",
+    }
+    # site_limit cap still applies to re-attached seeds
+    capped = discover.build_sizing_options(ranked, paper_limit=5, video_limit=5, site_limit=1)
+    assert all(len(opt.items) <= 1 for opt in capped)
+
+
+def test_discover_rerank_deduplicates_repeated_ids_and_handles_malformed_rows(config, monkeypatch):
+    seed_a = SiteSeed(url="https://a.example/docs", topic="t")
+    paper_a = _paper("2601.00001")
+    monkeypatch.setattr(
+        discover,
+        "llm_call",
+        lambda rc, workload_tag, prompt, **kwargs: LLM_Response(
+            text=(
+                '{"ranked_items":['
+                "null,"
+                '{"kind":"site","identifier":"https://a.example/docs","final_score":0.8,"rationale":"first"},'
+                '{"kind":"site","identifier":"https://a.example/docs","final_score":0.7,"rationale":"dup"},'
+                '{"kind":"paper","identifier":"2601.00001","final_score":0.9,"rationale":"valid"}'
+                "]}"
+            ),
+            input_tokens=1,
+            output_tokens=1,
+            model="grok-4.3",
+        ),
+    )
+
+    ranked = discover.discover_rerank("goal", [paper_a], [], [seed_a], config, None)
+    assert [(r.kind, r.identifier) for r in ranked] == [
+        ("paper", "2601.00001"),
+        ("site", "https://a.example/docs"),
+    ]
+    assert ranked[1].final_score == 0.8
+    assert ranked[1].rationale == "first"
+
+    # All rows malformed (no sites) -> empty list
+    monkeypatch.setattr(
+        discover,
+        "llm_call",
+        lambda rc, workload_tag, prompt, **kwargs: LLM_Response(
+            text='{"ranked_items":[null, "bad", {"kind":"paper","identifier":"unknown"}]}',
+            input_tokens=1,
+            output_tokens=1,
+            model="grok-4.3",
+        ),
+    )
+    assert discover.discover_rerank("goal", [paper_a], [], [], config, None) == []
 
 
 def test_rigor_threshold():

@@ -14,6 +14,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   errors or warnings) and add a typed OOXML boundary (`distill/library/_docx_xml.py`)
   for DOCX exporters.
 
+### Fixed
+
+- Preserve curated website seeds omitted by `discover` reranking across `--rigor`
+  filtering and the sizing menu while retaining per-source `--site-limit` caps
+  and explicit omission labels (#100).
+- Keep valid model-scored rows in video and paper reranks when another row has a
+  malformed numeric field, deduplicate repeated candidate IDs across video,
+  paper, and discover reranks, and label failed or empty model reranks as
+  `"rerank-failed"` instead of `"heuristic"` (#101).
+- Make positional chunk fallback budget-aware and monotonic across chunk counts,
+  returning all chunks that fit and evenly spacing start-to-end picks when over
+  budget (#107).
+- Replace `"clearly-excellent"` and `"Excellent"` score-cliff labels in
+  `discover` with honest largest-score-gap wording and align `detect_score_cliff`
+  strictly to `>` `min_drop` (#108).
+
 ## 0.20.10 (2026-12-06)
 
 ### Added

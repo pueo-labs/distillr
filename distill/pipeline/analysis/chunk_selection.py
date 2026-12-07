@@ -206,7 +206,7 @@ def _select_positional_order(
 ) -> list[ScoredChunk]:
     selected: list[ScoredChunk] = []
     tokens_used = 0
-    for chunk in _positional_spread(chunks):
+    for chunk in _positional_spread(chunks, context_window=context_window):
         chunk_tokens = estimate_tokens(chunk.text)
         if tokens_used + chunk_tokens > context_window:
             continue
@@ -420,7 +420,7 @@ def _select_structural(
             return [], "structural"
         mode: ChunkSelectionMode = "structural"
     else:
-        ranked = _positional_spread(chunks)
+        ranked = _positional_spread(chunks, context_window=context_window)
         mode = "positional_order"
 
     selected: list[ScoredChunk] = []
@@ -448,18 +448,58 @@ def _heading_pattern_hit(chunk: Chunk, patterns: tuple[str, ...]) -> int:
     return int(any(pattern in haystack for pattern in patterns))
 
 
-def _positional_spread(chunks: list[Chunk]) -> list[Chunk]:
-    """Mitigate lost-in-the-middle with start, end, and spaced middle chunks."""
+def _evenly_spaced_indices(count: int, k: int) -> list[int]:
+    """Return ``k`` deduplicated evenly spaced indices across ``[0, count - 1]``."""
+    if k <= 1:
+        return [0]
+    if k >= count:
+        return list(range(count))
+    return sorted({round(i * (count - 1) / (k - 1)) for i in range(k)})
+
+
+def _max_fitting_count(token_counts: list[int], context_window: int) -> int:
+    """Return the upper bound on how many chunks can fit inside ``context_window``."""
+    max_k = 0
+    running = 0
+    for cost in sorted(token_counts):
+        if running + cost > context_window:
+            break
+        running += cost
+        max_k += 1
+    return max_k
+
+
+def _positional_spread(
+    chunks: list[Chunk],
+    *,
+    context_window: int | None = None,
+) -> list[Chunk]:
+    """Select evenly spaced chunks that fill ``context_window`` while anchoring start and end.
+
+    Returns every chunk when all fit in budget (or when no budget is supplied).
+    Otherwise chooses the largest evenly spaced count ``k >= 2`` whose token sum
+    fits ``context_window``, always including the first and last chunk when they
+    fit together. Falls back to the first chunk that fits if even two endpoints
+    exceed the budget.
+    """
     count = len(chunks)
-    if count <= 3:
+    if count == 0 or (context_window is not None and context_window <= 0):
+        return []
+    if context_window is None:
         return list(chunks)
 
-    indices = {0, count - 1}
-    if count > 4:
-        step = max(1, (count - 2) // 3)
-        for index in range(step, count - 1, step):
-            indices.add(index)
-    return [chunks[index] for index in sorted(indices)]
+    token_counts = [estimate_tokens(chunk.text) for chunk in chunks]
+    if sum(token_counts) <= context_window:
+        return list(chunks)
+
+    max_k = min(count, _max_fitting_count(token_counts, context_window))
+    for k in range(max_k, 1, -1):
+        indices = _evenly_spaced_indices(count, k)
+        if sum(token_counts[idx] for idx in indices) <= context_window:
+            return [chunks[idx] for idx in indices]
+
+    first_fit = next((idx for idx, cost in enumerate(token_counts) if cost <= context_window), None)
+    return [chunks[first_fit]] if first_fit is not None else []
 
 
 _SECTION_HEADER_RE = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
