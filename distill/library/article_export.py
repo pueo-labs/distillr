@@ -10,10 +10,12 @@ import markdown
 from docx import Document
 from docx.document import Document as DocxDocument
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
-from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 from docx.styles.style import ParagraphStyle
+from docx.text.paragraph import Paragraph
+
+from distill.library._docx_xml import oxml_element, paragraph_xml
 
 
 def _styles(doc: DocxDocument) -> None:
@@ -43,7 +45,7 @@ class _ArticleParser(HTMLParser):
     def __init__(self, doc: DocxDocument):
         super().__init__(convert_charrefs=True)
         self.doc = doc
-        self.paragraph = None
+        self.paragraph: Paragraph | None = None
         self.bold = False
         self.italic = False
         self.href = ""
@@ -78,22 +80,22 @@ class _ArticleParser(HTMLParser):
         if self.paragraph is None:
             return
         if self.href.startswith("https://"):
-            link = OxmlElement("w:hyperlink")
+            link = oxml_element("w:hyperlink")
             link.set(
                 qn("r:id"), self.paragraph.part.relate_to(self.href, RT.HYPERLINK, is_external=True)
             )
-            run = OxmlElement("w:r")
-            properties = OxmlElement("w:rPr")
-            color = OxmlElement("w:color")
+            run = oxml_element("w:r")
+            properties = oxml_element("w:rPr")
+            color = oxml_element("w:color")
             color.set(qn("w:val"), "205B82")
             properties.append(color)
             run.append(properties)
-            text = OxmlElement("w:t")
+            text = oxml_element("w:t")
             text.set(qn("xml:space"), "preserve")
             text.text = data
             run.append(text)
             link.append(run)
-            self.paragraph._p.append(link)
+            paragraph_xml(self.paragraph).append(link)
         else:
             run = self.paragraph.add_run(data)
             run.bold, run.italic = self.bold, self.italic

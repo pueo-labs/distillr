@@ -64,6 +64,10 @@ class AdapterWorkloadRunSpec:
     capture_writer: WorkloadCaptureWriter | None = None
 
 
+def _empty_workload_reasons() -> list[str]:
+    return []
+
+
 @dataclass(frozen=True)
 class AdapterWorkloadRunResult:
     """Verified result from one adapter workload attempt."""
@@ -71,7 +75,7 @@ class AdapterWorkloadRunResult:
     adapter: str
     workload: AdapterWorkloadPackage | None
     adapter_result: AdapterRunResult | None
-    blocked_reasons: list[str] = field(default_factory=list)
+    blocked_reasons: list[str] = field(default_factory=_empty_workload_reasons)
 
     @property
     def ok(self) -> bool:
@@ -252,10 +256,14 @@ def get_default_capture_writer(adapter: str) -> WorkloadCaptureWriter | None:
     """Return a capture writer for known plan-quota adapters (structural mapping)."""
     adapter = adapter.lower()
 
-    def _make_writer(write_fn, spec_cls, json_field):
+    def _make_writer(
+        write_fn: Callable[[Any], Any],
+        spec_cls: Callable[..., Any],
+        json_field: str,
+    ) -> WorkloadCaptureWriter:
         def _writer(process: AdapterProcessResult, root: Path, wl: AdapterWorkloadPackage) -> None:
             try:
-                kwargs = {
+                kwargs: dict[str, Any] = {
                     "adapter_version": "unknown",
                     "auth_class": "included-plan",
                     "scratch_root": root,

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Literal, Self
+from typing import Any, Literal, Self, cast
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -124,12 +124,12 @@ def codex_jsonl_native_usage(
         if event_type == "turn.failed":
             saw_failed_turn = True
         if event_type == "turn.completed":
-            usage = event.get("usage")
-            if not isinstance(usage, Mapping):
+            usage = _as_dict_or_none(event.get("usage"))
+            if usage is None:
                 raise AdapterNativeUsageError(
                     f"codex JSONL turn.completed usage must be an object: {line_number}"
                 )
-            usage_events.append(dict(usage))
+            usage_events.append(usage)
 
     if not usage_events:
         raise AdapterNativeUsageError("codex JSONL usage not found")
@@ -281,7 +281,7 @@ def load_adapter_native_usage(
         raise AdapterNativeUsageError("adapter native usage is invalid structured data") from exc
     if not isinstance(payload, Mapping):
         raise AdapterNativeUsageError("adapter native usage must be a mapping")
-    return validate_adapter_native_usage(payload)
+    return validate_adapter_native_usage(cast("Mapping[str, Any]", payload))
 
 
 def _resolve_usage_path(path: Path, *, scratch_root: Path | None) -> Path:
@@ -297,19 +297,26 @@ def _resolve_usage_path(path: Path, *, scratch_root: Path | None) -> Path:
     return root.joinpath(*path.parts)
 
 
+def _as_dict_or_none(value: object) -> dict[str, Any] | None:
+    if not isinstance(value, Mapping):
+        return None
+    return {str(k): v for k, v in cast("Mapping[object, Any]", value).items()}
+
+
 def _parse_codex_jsonl_event(line: str, line_number: int) -> Mapping[str, Any] | None:
     text = line.strip()
     if not text:
         return None
     try:
-        event = json.loads(text)
+        event: object = json.loads(text)
     except json.JSONDecodeError as exc:
         raise AdapterNativeUsageError(
             f"codex JSONL usage line is invalid JSON: {line_number}"
         ) from exc
-    if not isinstance(event, Mapping):
+    parsed = _as_dict_or_none(event)
+    if parsed is None:
         raise AdapterNativeUsageError(f"codex JSONL usage line must be an object: {line_number}")
-    return event
+    return parsed
 
 
 def _parse_claude_json_events(json_output: str) -> list[dict[str, Any]]:
@@ -317,12 +324,13 @@ def _parse_claude_json_events(json_output: str) -> list[dict[str, Any]]:
     if not text:
         raise AdapterNativeUsageError("claude JSON output is empty")
     try:
-        payload = json.loads(text)
+        payload: object = json.loads(text)
     except json.JSONDecodeError:
         return _parse_claude_jsonl_events(text)
-    if not isinstance(payload, Mapping):
+    parsed = _as_dict_or_none(payload)
+    if parsed is None:
         raise AdapterNativeUsageError("claude JSON output must be an object or JSONL objects")
-    return [dict(payload)]
+    return [parsed]
 
 
 def _parse_claude_jsonl_events(text: str) -> list[dict[str, Any]]:
@@ -332,16 +340,17 @@ def _parse_claude_jsonl_events(text: str) -> list[dict[str, Any]]:
         if not stripped:
             continue
         try:
-            event = json.loads(stripped)
+            event: object = json.loads(stripped)
         except json.JSONDecodeError as exc:
             raise AdapterNativeUsageError(
                 f"claude JSON usage line is invalid JSON: {line_number}"
             ) from exc
-        if not isinstance(event, Mapping):
+        parsed = _as_dict_or_none(event)
+        if parsed is None:
             raise AdapterNativeUsageError(
                 f"claude JSON usage line must be an object: {line_number}"
             )
-        events.append(dict(event))
+        events.append(parsed)
     if not events:
         raise AdapterNativeUsageError("claude JSON output is empty")
     return events
@@ -352,24 +361,26 @@ def _claude_top_level_usage_events(events: list[dict[str, Any]]) -> list[dict[st
     for event in events:
         if "usage" not in event or event["usage"] is None:
             continue
-        if not isinstance(event["usage"], Mapping):
+        parsed = _as_dict_or_none(event["usage"])
+        if parsed is None:
             raise AdapterNativeUsageError("claude JSON usage must be an object")
-        usage_events.append(dict(event["usage"]))
+        usage_events.append(parsed)
     return usage_events
 
 
 def _claude_message_usage_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     usage_events: list[dict[str, Any]] = []
     for event in events:
-        message = event.get("message")
-        if not isinstance(message, Mapping):
+        msg_dict = _as_dict_or_none(event.get("message"))
+        if msg_dict is None:
             continue
-        usage = message.get("usage")
+        usage = msg_dict.get("usage")
         if usage is None:
             continue
-        if not isinstance(usage, Mapping):
+        parsed = _as_dict_or_none(usage)
+        if parsed is None:
             raise AdapterNativeUsageError("claude JSON message usage must be an object")
-        usage_events.append(dict(usage))
+        usage_events.append(parsed)
     return usage_events
 
 
@@ -390,7 +401,8 @@ def _message_model(events: list[dict[str, Any]]) -> str:
         message = event.get("message")
         if not isinstance(message, Mapping):
             continue
-        model = _optional_text(message.get("model"))
+        msg_dict = cast("Mapping[str, Any]", message)
+        model = _optional_text(msg_dict.get("model"))
         if model:
             return model
     return ""
@@ -531,14 +543,18 @@ def gemini_cli_json_native_usage(
     events = _parse_generic_json_events(json_output)
     usage_events: list[dict[str, Any]] = []
     for e in events:
-        if "usageMetadata" in e and isinstance(e["usageMetadata"], Mapping):
-            um = _normalize_gemini_usage_metadata(dict(e["usageMetadata"]))
-            usage_events.append(um)
-        elif "usage" in e and isinstance(e["usage"], Mapping):
-            usage_events.append(dict(e["usage"]))
+        um_raw = _as_dict_or_none(e.get("usageMetadata"))
+        if um_raw is not None:
+            usage_events.append(_normalize_gemini_usage_metadata(um_raw))
+            continue
+        usage_raw = _as_dict_or_none(e.get("usage"))
+        if usage_raw is not None:
+            usage_events.append(usage_raw)
 
-    if not usage_events and events and isinstance(events[0], Mapping) and "usage" in events[0]:
-        usage_events = [dict(events[0]["usage"])]
+    if not usage_events and events:
+        first_usage = _as_dict_or_none(events[0].get("usage"))
+        if first_usage is not None:
+            usage_events = [first_usage]
     if not usage_events:
         raise AdapterNativeUsageError("gemini-cli JSON usage not found")
 
@@ -619,18 +635,21 @@ def _parse_generic_json_events(text: str) -> list[dict[str, Any]]:
     except json.JSONDecodeError:
         obj = None
     if isinstance(obj, list):
-        return [dict(e) for e in obj if isinstance(e, Mapping)]
-    if isinstance(obj, Mapping):
-        return [dict(obj)]
+        raw_items = cast("list[object]", obj)
+        return [d for item in raw_items if (d := _as_dict_or_none(item)) is not None]
+    parsed_obj = _as_dict_or_none(obj)
+    if parsed_obj is not None:
+        return [parsed_obj]
     # JSONL fallback
     for _line_number, line in enumerate(stripped.splitlines(), start=1):
         s = line.strip()
         if not s:
             continue
         try:
-            e = json.loads(s)
-            if isinstance(e, Mapping):
-                events.append(dict(e))
+            e: object = json.loads(s)
+            parsed_line = _as_dict_or_none(e)
+            if parsed_line is not None:
+                events.append(parsed_line)
         except json.JSONDecodeError:
             # tolerant; ignore noise lines
             continue

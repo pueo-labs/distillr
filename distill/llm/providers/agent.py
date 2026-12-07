@@ -91,6 +91,24 @@ class AgentProvider:
         ).strip("_-")
         return tag or "unknown"
 
+    def task_root(self, task_dir: Path, directory_name: str) -> Path | None:
+        """Resolve a task subdirectory only when it remains under ops_dir/tasks."""
+        return self._task_root(task_dir, directory_name)
+
+    def ensure_task_dir(self, task_dir: Path, directory_name: str) -> None:
+        """Create a task subdirectory only when its resolved path is safe."""
+        self._ensure_task_dir(task_dir, directory_name)
+
+    @classmethod
+    def direct_pending_result_path(
+        cls,
+        result_path: Path,
+        pending_root: Path,
+        root_identity: tuple[int, int],
+    ) -> Path | None:
+        """Rebase a direct result child onto the validated canonical task root."""
+        return cls._direct_pending_result_path(result_path, pending_root, root_identity)
+
     def _task_root(self, task_dir: Path, directory_name: str) -> Path | None:
         """Resolve a task subdirectory only when it remains under ops_dir/tasks."""
         try:

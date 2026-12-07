@@ -83,6 +83,10 @@ class AdapterRunSpec:
     capture_writer: CaptureWriter | None = None
 
 
+def _empty_run_reasons() -> list[str]:
+    return []
+
+
 @dataclass(frozen=True)
 class AdapterRunResult:
     """Parsed and verified result from a scratch adapter attempt."""
@@ -96,7 +100,7 @@ class AdapterRunResult:
     stderr_tail: str = ""
     manifest: AdapterResultManifest | None = None
     workspace_check: AdapterWorkspaceWriteCheck | None = None
-    blocked_reasons: list[str] = field(default_factory=list)
+    blocked_reasons: list[str] = field(default_factory=_empty_run_reasons)
 
     @property
     def ok(self) -> bool:
@@ -214,14 +218,12 @@ def _run_spec_errors(spec: AdapterRunSpec) -> list[str]:
     if not spec.argv:
         errors.append("adapter argv is empty")
     if (
-        isinstance(spec.timeout_seconds, bool)
-        or not isinstance(spec.timeout_seconds, int)
+        type(spec.timeout_seconds) is not int
         or not 0 < spec.timeout_seconds <= _ADAPTER_RUN_MAX_SECONDS
     ):
         errors.append(f"adapter timeout must be between 1 and {_ADAPTER_RUN_MAX_SECONDS:,} seconds")
     if (
-        isinstance(spec.output_limit, bool)
-        or not isinstance(spec.output_limit, int)
+        type(spec.output_limit) is not int
         or not 0 < spec.output_limit <= _ADAPTER_RUN_MAX_OUTPUT_CHARS
     ):
         errors.append(
@@ -328,11 +330,7 @@ def _run_subprocess(
     timeout_seconds: int,
     stdin_text: str,
 ) -> AdapterProcessResult:
-    if (
-        isinstance(timeout_seconds, bool)
-        or not isinstance(timeout_seconds, int)
-        or not 0 < timeout_seconds <= _ADAPTER_RUN_MAX_SECONDS
-    ):
+    if type(timeout_seconds) is not int or not 0 < timeout_seconds <= _ADAPTER_RUN_MAX_SECONDS:
         return AdapterProcessResult(
             exit_code=_ADAPTER_RESOURCE_EXIT_CODE,
             stderr=(f"adapter timeout must be between 1 and {_ADAPTER_RUN_MAX_SECONDS:,} seconds"),

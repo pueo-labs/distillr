@@ -307,6 +307,9 @@ strict = [
     "distill/editorial",
     "distill/eval",
     "distill/web",
+    "distill/worker",
+    "distill/doctor",
+    "distill/library",
 ]
 exclude = [
     "**/__pycache__",

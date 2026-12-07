@@ -17,14 +17,23 @@ from docx.document import Document as DocxDocument
 from docx.enum.section import WD_SECTION
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
-from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.section import Section
 from docx.shared import Inches, Pt, RGBColor
 from docx.styles.style import ParagraphStyle
-from docx.table import Table, _Cell
+from docx.table import Table
 from docx.text.paragraph import Paragraph
 
+from distill.library._docx_xml import (
+    cell_properties_xml,
+    header_row_properties_xml,
+    oxml_element,
+    paragraph_properties_xml,
+    paragraph_xml,
+    run_xml,
+    section_properties_xml,
+    table_properties_xml,
+)
 from distill.library.paths import atomic_write_bytes
 from distill.library.synthesis_citations import (
     ReadingSynthesis,
@@ -197,21 +206,22 @@ def _add_page_number(section: Section) -> None:
 
 def _add_field(paragraph: Paragraph, instruction: str) -> None:
     run = paragraph.add_run()
-    begin = OxmlElement("w:fldChar")
+    r_xml = run_xml(run)
+    begin = oxml_element("w:fldChar")
     begin.set(qn("w:fldCharType"), "begin")
-    run._r.append(begin)
-    text = OxmlElement("w:instrText")
+    r_xml.append(begin)
+    text = oxml_element("w:instrText")
     text.set(qn("xml:space"), "preserve")
     text.text = instruction
-    run._r.append(text)
-    end = OxmlElement("w:fldChar")
+    r_xml.append(text)
+    end = oxml_element("w:fldChar")
     end.set(qn("w:fldCharType"), "end")
-    run._r.append(end)
+    r_xml.append(end)
 
 
 def _restart_page_numbers(section: Section) -> None:
-    sect_pr = section._sectPr
-    numbering = OxmlElement("w:pgNumType")
+    sect_pr = section_properties_xml(section)
+    numbering = oxml_element("w:pgNumType")
     numbering.set(qn("w:start"), "1")
     sect_pr.append(numbering)
 
@@ -396,36 +406,35 @@ def _render_table(document: DocxDocument, lines: list[str], index: int) -> int:
 
 
 def _format_table(table: Table) -> None:
-    tbl = table._tbl
-    tbl_pr = tbl.tblPr
+    tbl_pr = table_properties_xml(table)
     if tbl_pr is None:
         return
     # 6.7 in is the body text width. Word lays pct widths out 8 pt wider once
     # the cell margins below are included, so the table is set in twips.
-    width = OxmlElement("w:tblW")
+    width = oxml_element("w:tblW")
     width.set(qn("w:w"), "9648")
     width.set(qn("w:type"), "dxa")
     tbl_pr.append(width)
-    margins = OxmlElement("w:tblCellMar")
+    margins = oxml_element("w:tblCellMar")
     for edge, value in (("top", "60"), ("left", "80"), ("bottom", "60"), ("right", "80")):
-        node = OxmlElement(f"w:{edge}")
+        node = oxml_element(f"w:{edge}")
         node.set(qn("w:w"), value)
         node.set(qn("w:type"), "dxa")
         margins.append(node)
     tbl_pr.append(margins)
 
 
-def _shade(cell: _Cell, fill: str) -> None:
-    properties = cell._tc.get_or_add_tcPr()
-    shading = OxmlElement("w:shd")
+def _shade(cell: object, fill: str) -> None:
+    properties = cell_properties_xml(cell)
+    shading = oxml_element("w:shd")
     shading.set(qn("w:val"), "clear")
     shading.set(qn("w:fill"), fill)
     properties.append(shading)
 
 
 def _mark_header_row(table: Table) -> None:
-    properties = table.rows[0]._tr.get_or_add_trPr()
-    marker = OxmlElement("w:tblHeader")
+    properties = header_row_properties_xml(table)
+    marker = oxml_element("w:tblHeader")
     properties.append(marker)
 
 
@@ -480,8 +489,8 @@ def _add_code(document: DocxDocument, code: str) -> None:
 
 
 def _shade_paragraph(paragraph: Paragraph, fill: str) -> None:
-    properties = paragraph._p.get_or_add_pPr()
-    shading = OxmlElement("w:shd")
+    properties = paragraph_properties_xml(paragraph)
+    shading = oxml_element("w:shd")
     shading.set(qn("w:val"), "clear")
     shading.set(qn("w:fill"), fill)
     properties.append(shading)
@@ -600,24 +609,24 @@ def _add_citation_runs(paragraph: Paragraph, numbers: list[str], *, size: int, b
 
 def _add_hyperlink(paragraph: Paragraph, text: str, url: str) -> None:
     relation = paragraph.part.relate_to(url, RT.HYPERLINK, is_external=True)
-    hyperlink = OxmlElement("w:hyperlink")
+    hyperlink = oxml_element("w:hyperlink")
     hyperlink.set(qn("r:id"), relation)
-    run = OxmlElement("w:r")
-    properties = OxmlElement("w:rPr")
-    color = OxmlElement("w:color")
+    run = oxml_element("w:r")
+    properties = oxml_element("w:rPr")
+    color = oxml_element("w:color")
     color.set(qn("w:val"), "1F4E79")
-    underline = OxmlElement("w:u")
+    underline = oxml_element("w:u")
     underline.set(qn("w:val"), "single")
-    size = OxmlElement("w:sz")
+    size = oxml_element("w:sz")
     size.set(qn("w:val"), "21")
     properties.extend((color, underline, size))
     run.append(properties)
-    node = OxmlElement("w:t")
+    node = oxml_element("w:t")
     node.set(qn("xml:space"), "preserve")
     node.text = text
     run.append(node)
     hyperlink.append(run)
-    paragraph._p.append(hyperlink)
+    paragraph_xml(paragraph).append(hyperlink)
 
 
 def _muted(paragraph: Paragraph, text: str) -> None:
@@ -629,9 +638,9 @@ def _muted(paragraph: Paragraph, text: str) -> None:
 
 
 def _bottom_border(paragraph: Paragraph, color: str) -> None:
-    properties = paragraph._p.get_or_add_pPr()
-    borders = OxmlElement("w:pBdr")
-    bottom = OxmlElement("w:bottom")
+    properties = paragraph_properties_xml(paragraph)
+    borders = oxml_element("w:pBdr")
+    bottom = oxml_element("w:bottom")
     bottom.set(qn("w:val"), "single")
     bottom.set(qn("w:sz"), "8")
     bottom.set(qn("w:space"), "1")

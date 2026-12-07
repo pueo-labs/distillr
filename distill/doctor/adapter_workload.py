@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal, Self
+from typing import Any, Literal, Self, cast
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -158,7 +158,7 @@ def load_adapter_workload_package(
         raise AdapterWorkloadError("adapter workload is invalid structured data") from exc
     if not isinstance(payload, Mapping):
         raise AdapterWorkloadError("adapter workload package must be a mapping")
-    return validate_adapter_workload_package(payload)
+    return validate_adapter_workload_package(cast("Mapping[str, Any]", payload))
 
 
 def _normalize_workload_path(value: str) -> str:

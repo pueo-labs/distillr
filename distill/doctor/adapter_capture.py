@@ -6,10 +6,11 @@ import json
 import stat
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from distill.doctor.adapter_manifest import AdapterQuotaStop, AdapterResultManifest
 from distill.doctor.adapter_native_usage import (
+    AdapterNativeUsageRecord,
     antigravity_json_native_usage,
     claude_json_native_usage,
     codex_jsonl_native_usage,
@@ -354,7 +355,9 @@ def write_stdout_captured_result(spec: StdoutCaptureWriteSpec) -> AdapterResultM
     )
 
 
-def _write_native_usage_file(root: Path, path: Path, usage_record) -> Path:
+def _write_native_usage_file(
+    root: Path, path: Path, usage_record: AdapterNativeUsageRecord
+) -> Path:
     usage_path = _resolve_scratch_path(root, path)
     usage_path.parent.mkdir(parents=True, exist_ok=True)
     atomic_replace_json(usage_path, usage_record.to_dict())
@@ -384,7 +387,7 @@ def _claude_result_output(stdout_json: str) -> dict[str, Any] | str:
 
 def _manifest_output_value(value: Any) -> dict[str, Any] | str:
     if isinstance(value, dict):
-        return value
+        return cast("dict[str, Any]", value)
     if isinstance(value, str):
         return value
     return json.dumps(value, separators=(",", ":"), sort_keys=True)
