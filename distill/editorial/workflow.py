@@ -31,7 +31,7 @@ class EditorialReviewError(ValueError):
 
 
 def _history(workspace: Path) -> list[str]:
-    titles = []
+    titles: list[str] = []
     for path in sorted((workspace / "runs").glob("*/article.md"))[-20:]:
         with path.open(encoding="utf-8") as stream:
             titles.append(stream.readline(1000).strip().removeprefix("# "))

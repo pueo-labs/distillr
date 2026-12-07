@@ -5,6 +5,7 @@ import secrets
 import threading
 import webbrowser
 from pathlib import Path
+from typing import Protocol, cast
 
 import uvicorn
 from fastapi import FastAPI, Request
@@ -75,17 +76,20 @@ def create_app(config: DistillConfig) -> FastAPI:
     except ImportError:
         md_filter = _escape_all
 
-    templates.env.filters["markdown"] = md_filter
-    templates.env.filters["format_date"] = format_date
-    templates.env.filters["duration"] = duration_str
-    templates.env.filters["format_timestamp"] = format_run_timestamp
-    templates.env.filters["strip_frontmatter"] = strip_frontmatter
-    templates.env.globals["asset_version"] = str(
-        (WEB_DIR / "static" / "style.css").stat().st_mtime_ns
-    )
-    templates.env.globals["script_version"] = str(
-        (WEB_DIR / "static" / "app.js").stat().st_mtime_ns
-    )
+    class _JinjaEnv(Protocol):
+        filters: dict[str, object]
+        globals: dict[str, object]
+
+    jinja_env = cast(_JinjaEnv, templates.env)
+    filters = jinja_env.filters
+    globals_map = jinja_env.globals
+    filters["markdown"] = md_filter
+    filters["format_date"] = format_date
+    filters["duration"] = duration_str
+    filters["format_timestamp"] = format_run_timestamp
+    filters["strip_frontmatter"] = strip_frontmatter
+    globals_map["asset_version"] = str((WEB_DIR / "static" / "style.css").stat().st_mtime_ns)
+    globals_map["script_version"] = str((WEB_DIR / "static" / "app.js").stat().st_mtime_ns)
 
     app.state.templates = templates
 

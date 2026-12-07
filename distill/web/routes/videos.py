@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+from typing import cast
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -22,13 +23,13 @@ async def video_detail(request: Request, topic: str, channel: str, slug: str):
     vid_dir = (base / slug).resolve()
     if vid_dir != base and base not in vid_dir.parents:
         raise HTTPException(status_code=404)
-    meta: dict = {}
+    meta: dict[str, object] = {}
     meta_path = vid_dir / "metadata.json"
     with contextlib.suppress(*LENIENT_LOCAL_JSON_ERRORS):
         if meta_path.exists():
             raw = json.loads(meta_path.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
-                meta = raw
+                meta = cast(dict[str, object], raw)
 
     insights = read_local_utf8_text(find_artifact(vid_dir, "insights")) or ""
     transcript = read_local_utf8_text(find_artifact(vid_dir, "transcript", extension="txt")) or ""

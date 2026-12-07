@@ -1,6 +1,7 @@
 """Channel routes — channel detail with video list."""
 
 import json
+from typing import cast
 
 from fastapi import APIRouter, Request
 
@@ -12,11 +13,11 @@ from distill.parsing import read_local_utf8_text
 router = APIRouter()
 
 
-def _collect_videos(config: DistillConfig, topic: str, channel: str) -> list[dict]:
+def _collect_videos(config: DistillConfig, topic: str, channel: str) -> list[dict[str, object]]:
     videos_dir = config.videos_dir(topic, channel)
     if not videos_dir.exists():
         return []
-    vid_list = []
+    vid_list: list[dict[str, object]] = []
     for vid_dir in videos_dir.iterdir():
         if not vid_dir.is_dir():
             continue
@@ -29,12 +30,12 @@ def _collect_videos(config: DistillConfig, topic: str, channel: str) -> list[dic
             continue
         if not isinstance(raw, dict):
             continue
-        meta = raw
+        meta = cast(dict[str, object], raw)
         meta["_slug"] = vid_dir.name
         meta["_has_insights"] = artifact_exists(vid_dir, "insights")
         meta["_has_transcript"] = artifact_exists(vid_dir, "transcript", extension="txt")
         vid_list.append(meta)
-    vid_list.sort(key=lambda v: v.get("upload_date", ""), reverse=True)
+    vid_list.sort(key=lambda v: str(v.get("upload_date", "")), reverse=True)
     return vid_list
 
 

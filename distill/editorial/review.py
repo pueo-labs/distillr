@@ -54,7 +54,7 @@ class Review(EditorialModel):
 
 
 def structural_issues(article: str, sources: list[SourceReceipt]) -> list[str]:
-    issues = []
+    issues: list[str] = []
     if not article.startswith("# ") or len(re.findall(r"^# ", article, flags=re.M)) != 1:
         issues.append("Use exactly one opening Markdown H1 title.")
     if any(

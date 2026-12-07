@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 from distill.editorial.perspective import Perspective
 from distill.llm.cost import has_known_pricing
 from distill.llm.cost_policy import CostPolicyError, classify_provider, local_provider_endpoint
@@ -19,10 +21,10 @@ def local_available(provider: str, model: str) -> bool:
         response = httpx.get(url, timeout=3, follow_redirects=False, trust_env=False)
         response.raise_for_status()
         payload = response.json()
-        rows = payload.get("models" if provider == "ollama" else "data", [])
+        rows: list[object] = payload.get("models" if provider == "ollama" else "data", [])
+        key = "name" if provider == "ollama" else "id"
         return any(
-            isinstance(row, dict) and row.get("name" if provider == "ollama" else "id") == model
-            for row in rows
+            isinstance(row, dict) and cast(dict[str, object], row).get(key) == model for row in rows
         )
     except (httpx.HTTPError, ValueError, AttributeError, TypeError):
         return False
@@ -55,7 +57,7 @@ def select_routes(
                 "Every metered editorial model must have registered token pricing"
             )
         reason = "Explicit OpenRouter opt-in under per-run and persistent weekly dollar ceilings."
-    configs = {}
+    configs: dict[str, RouterConfig] = {}
     for role, model in models.items():
         config = base.model_copy(
             update={

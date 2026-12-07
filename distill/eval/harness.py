@@ -31,7 +31,7 @@ from distill.eval.recipe_contrast import ResearchRecipe, recipe_digest, runner_i
 from distill.eval.scoring import QualityScore, score_output
 from distill.library.paths import atomic_write_json
 from distill.llm import call as llm_call
-from distill.llm.call_execution import _provider_reasoning_effort
+from distill.llm.call_execution import provider_reasoning_effort as _provider_reasoning_effort
 from distill.llm.cost_policy import classify_provider, local_provider_endpoint
 from distill.llm.local_reasoning import (
     LocalReasoningConfigError,
@@ -662,7 +662,7 @@ def run_model_eval(
     return rows
 
 
-def _load_json(cache_dir: Path | None, key: str) -> dict | None:
+def _load_json(cache_dir: Path | None, key: str) -> dict[str, object] | None:
     if cache_dir is None:
         return None
     path = cache_dir / f"{key}.json"
@@ -674,7 +674,7 @@ def _load_json(cache_dir: Path | None, key: str) -> dict | None:
     return data or None
 
 
-def _save_json(cache_dir: Path | None, key: str, payload: dict) -> None:
+def _save_json(cache_dir: Path | None, key: str, payload: dict[str, object]) -> None:
     if cache_dir is None:
         return
     atomic_write_json(cache_dir / f"{key}.json", payload)

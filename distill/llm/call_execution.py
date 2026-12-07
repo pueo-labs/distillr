@@ -181,6 +181,9 @@ def _provider_reasoning_effort(
     return None
 
 
+provider_reasoning_effort = _provider_reasoning_effort
+
+
 def _run_provider_call(
     options: CallOptions,
     provider_name: str,

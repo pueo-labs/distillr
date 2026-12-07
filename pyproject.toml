@@ -303,6 +303,10 @@ strict = [
     "distill/concepts",
     "distill/claims",
     "distill/agent_skills",
+    "distill/cli_support",
+    "distill/editorial",
+    "distill/eval",
+    "distill/web",
 ]
 exclude = [
     "**/__pycache__",

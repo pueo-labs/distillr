@@ -6,6 +6,7 @@ import hashlib
 import os
 import subprocess
 from pathlib import Path
+from typing import cast
 
 from distill.library.paths import atomic_write_json
 from distill.parsing import strict_json_loads
@@ -43,20 +44,25 @@ def check_revision(executable: Path, original: Path, candidate: Path, report: Pa
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         check=False,
     )
-    payload = strict_json_loads(result.stdout.decode("utf-8"))
-    if not isinstance(payload, dict):
+    raw_payload = strict_json_loads(result.stdout.decode("utf-8"))
+    if not isinstance(raw_payload, dict):
         raise ValueError("Retonr returned an invalid report")
+    payload = cast(dict[str, object], raw_payload)
     atomic_write_json(report, payload)
-    record = payload.get("result")
+    raw_record = payload.get("result")
     if (
         result.returncode != 0
         or payload.get("schema_version") != 1
         or payload.get("command") != "check"
         or payload.get("status") != "ok"
-        or not isinstance(record, dict)
-        or record.get("schema_version") != 2
-        or record.get("status") not in {"rewritten", "unchanged_no_eligible_content"}
+        or not isinstance(raw_record, dict)
     ):
+        raise ValueError("Retonr did not accept this revision; see the saved check report")
+    record = cast(dict[str, object], raw_record)
+    if record.get("schema_version") != 2 or record.get("status") not in {
+        "rewritten",
+        "unchanged_no_eligible_content",
+    }:
         raise ValueError("Retonr did not accept this revision; see the saved check report")
     if (
         record.get("source_digest") != hashlib.sha256(original.read_bytes()).hexdigest()

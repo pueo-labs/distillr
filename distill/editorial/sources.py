@@ -59,7 +59,7 @@ def fetch_page(url: str) -> SourceReceipt:
 
 
 def _feed_items(url: str, cutoff: datetime, now: datetime) -> list[SourceReceipt]:
-    items = []
+    items: list[SourceReceipt] = []
     for item in fetch_feed(url).episodes:
         published = item.published_dt()
         if not published or not cutoff <= published <= now or not item.link.startswith("https://"):

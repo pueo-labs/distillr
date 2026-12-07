@@ -481,7 +481,7 @@ def render_markdown(
         "|---|---:|---:|---:|---:|---:|---:|",
     ]
     for s in summary.models:
-        marks = []
+        marks: list[str] = []
         if s.model == summary.anchor:
             marks.append("anchor")
         if s.model == summary.recommended:
