@@ -22,7 +22,7 @@ async def watchlist_page(request: Request):
     stale = collect_stale_topic_watches(topic_watches)
 
     # Enrich topic watches with projected cost
-    enriched_topic_watches = []
+    enriched_topic_watches: list[dict[str, object]] = []
     for entry in topic_watches:
         enriched_topic_watches.append(
             {

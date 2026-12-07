@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "distillr"
-version = "0.20.9"
+version = "0.20.10"
 description = "Current-source research corpus: discover, capture, verify, and synthesize public sources and local files into durable Markdown."
 readme = "README.md"
 license = "Apache-2.0"
@@ -303,6 +303,10 @@ strict = [
     "distill/concepts",
     "distill/claims",
     "distill/agent_skills",
+    "distill/cli_support",
+    "distill/editorial",
+    "distill/eval",
+    "distill/web",
 ]
 exclude = [
     "**/__pycache__",

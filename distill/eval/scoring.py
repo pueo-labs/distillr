@@ -43,7 +43,7 @@ class DimensionScore:
 class QualityScore:
     """Per-output deterministic quality. ``composite`` == mean of the dimensions."""
 
-    dimensions: list[DimensionScore] = field(default_factory=list)
+    dimensions: list[DimensionScore] = field(default_factory=lambda: list[DimensionScore]())
     composite: float = 0.0
 
 

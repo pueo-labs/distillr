@@ -31,6 +31,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass
+from typing import cast
 
 from distill.eval._models import provider_for_model
 from distill.llm import call as llm_call
@@ -309,8 +310,12 @@ def _parse_faithfulness(text: str) -> FaithfulnessVerdict | None:
     if label not in FAITHFULNESS_ORDINAL:
         return None
     raw_unsupported = data.get("unsupported", [])
-    unsupported = (
-        tuple(str(c).strip()[:200] for c in raw_unsupported if str(c).strip())
+    unsupported: tuple[str, ...] = (
+        tuple(
+            str(item).strip()[:200]
+            for item in cast(list[object], raw_unsupported)
+            if str(item).strip()
+        )
         if isinstance(raw_unsupported, list)
         else ()
     )

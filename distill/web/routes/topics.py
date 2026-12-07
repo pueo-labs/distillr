@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+from typing import cast
 
 from fastapi import APIRouter, Request
 
@@ -13,7 +14,7 @@ from distill.parsing import LENIENT_LOCAL_JSON_ERRORS, read_local_utf8_text
 router = APIRouter()
 
 
-def _topic_summary(config: DistillConfig, lib: Library, topic: str) -> dict:
+def _topic_summary(config: DistillConfig, lib: Library, topic: str) -> dict[str, object]:
     channels = lib.get_channels(topic)
     video_count = 0
     for ch in channels:
@@ -74,7 +75,7 @@ async def topic_detail(request: Request, topic: str):
     brief = read_local_utf8_text(find_artifact(topic_dir, "brief", identity=topic)) or ""
 
     # Gather sites
-    sites = []
+    sites: list[dict[str, object]] = []
     sites_dir = config.sites_dir(topic)
     if sites_dir.exists():
         for site_dir in sites_dir.iterdir():
@@ -89,19 +90,19 @@ async def topic_detail(request: Request, topic: str):
             sites.append({"name": site_dir.name, "page_count": page_count})
 
     # Gather papers
-    papers = []
+    papers: list[dict[str, object]] = []
     papers_dir = config.papers_dir(topic)
     if papers_dir.exists():
         for paper_dir in papers_dir.iterdir():
             if not paper_dir.is_dir():
                 continue
             meta_path = paper_dir / "metadata.json"
-            meta: dict = {}
+            meta: dict[str, object] = {}
             with contextlib.suppress(*LENIENT_LOCAL_JSON_ERRORS):
                 if meta_path.exists():
                     raw = json.loads(meta_path.read_text(encoding="utf-8"))
                     if isinstance(raw, dict):
-                        meta = raw
+                        meta = cast(dict[str, object], raw)
             papers.append(
                 {
                     "slug": paper_dir.name,

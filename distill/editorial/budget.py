@@ -70,7 +70,7 @@ class WeeklyLedger:
     def _used(events: list[BudgetEvent], week: str) -> float:
         starts = {e.reservation: e for e in events if e.kind == "reserve"}
         ends = {e.reservation: e for e in events if e.kind == "settle"}
-        costs = []
+        costs: list[float] = []
         for identity, start in starts.items():
             end = ends.get(identity)
             if end is None:
