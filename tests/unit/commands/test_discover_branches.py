@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -120,10 +121,15 @@ def test_ramp_up_source_website_file_routes_to_site_batch(
 
 
 def test_ramp_up_rejects_unknown_source(mock_config: DistillConfig) -> None:
-    result = runner.invoke(cli.app, ["ramp-up", "anything", "--source", "invalid"])
+    result = runner.invoke(
+        cli.app,
+        ["ramp-up", "anything", "--source", "invalid"],
+        env={"NO_COLOR": "1", "COLUMNS": "200"},
+    )
 
     assert result.exit_code == 2
-    assert "--source must be auto, youtube, website, or paper" in result.output
+    plain = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", result.output).replace("\u2502", " ").split())
+    assert "--source must be auto, youtube, website, or paper" in plain
 
 
 def test_ramp_up_source_paper_arxiv_id_routes_to_paper_command(
