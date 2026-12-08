@@ -13,6 +13,7 @@ from distill.web._helpers import (
     load_verify_summary,
     read_web_json,
     read_web_text,
+    relative_artifact_path,
     safe_http_url,
 )
 
@@ -26,7 +27,8 @@ async def video_detail(request: Request, topic: str, channel: str, slug: str):
 
     vid_dir = confine_subdir(config.videos_dir(topic, channel), slug)
     meta = read_web_json(vid_dir / "metadata.json", config.library_dir)
-    insights = read_web_text(find_artifact(vid_dir, "insights"), config.library_dir)
+    insights_path = find_artifact(vid_dir, "insights")
+    insights = read_web_text(insights_path, config.library_dir)
     transcript = read_web_text(
         find_artifact(vid_dir, "transcript", extension="txt"),
         config.library_dir,
@@ -34,6 +36,7 @@ async def video_detail(request: Request, topic: str, channel: str, slug: str):
     verify = load_verify_summary(vid_dir, config.library_dir)
     reading = estimate_reading_stats(insights)
     external_url = safe_http_url(meta.get("url"))
+    artifact_rel_path = relative_artifact_path(insights_path, config.library_dir)
 
     return templates.TemplateResponse(
         request,
@@ -49,5 +52,6 @@ async def video_detail(request: Request, topic: str, channel: str, slug: str):
             "transcript": transcript,
             "verify": verify,
             "reading": reading,
+            "artifact_rel_path": artifact_rel_path,
         },
     )

@@ -15,9 +15,26 @@
     <p class="subtitle">
       {{ topic.channel_count }} channel{{ '' if topic.channel_count == 1 else 's' }} &middot; {{ topic.video_count }} video{{ '' if topic.video_count == 1 else 's' }} &middot; {{ topic.site_count }} site{{ '' if topic.site_count == 1 else 's' }} &middot; {{ topic.paper_count }} paper{{ '' if topic.paper_count == 1 else 's' }}
     </p>
+    {% if evidence.insights_total or evidence.contested or evidence.flagged %}
+    <div class="trust-strip">
+      {% if evidence.insights_total %}
+      <a href="#view=evidence" class="badge {% if evidence.verified_pct >= 80 %}badge-green{% elif evidence.verified_pct > 0 %}badge-amber{% else %}badge-gray{% endif %}">
+        verified {{ evidence.clean }}/{{ evidence.insights_total }} ({{ evidence.verified_pct }}%)
+      </a>
+      {% endif %}
+      {% if evidence.flagged %}
+      <a href="#view=evidence" class="badge badge-red">{{ evidence.flagged|length }} flagged claim{{ '' if evidence.flagged|length == 1 else 's' }}</a>
+      {% endif %}
+      {% if evidence.contested %}
+      <a href="#view=evidence" class="badge {% if evidence.confirmed_contested %}badge-red{% else %}badge-amber{% endif %}">
+        {{ evidence.contested|length }} contested concept{{ '' if evidence.contested|length == 1 else 's' }}
+      </a>
+      {% endif %}
+    </div>
+    {% endif %}
   </div>
   <div class="page-actions">
-    <a href="/search?topic={{ topic.name|urlseg }}" class="btn btn-secondary btn-sm">Search this topic</a>
+    <a href="/search?topic={{ topic.name|urlseg }}" class="btn btn-secondary btn-sm">Search topic</a>
   </div>
 </header>
 
@@ -34,6 +51,9 @@
   {% if brief %}<button class="tab" id="topic-tab-brief" role="tab" aria-selected="false" aria-controls="tab-brief" tabindex="-1">Brief</button>{% endif %}
   {% if papers %}<button class="tab" id="topic-tab-papers" role="tab" aria-selected="false" aria-controls="tab-papers" tabindex="-1">Papers ({{ papers|length }})</button>{% endif %}
   {% if sites %}<button class="tab" id="topic-tab-sites" role="tab" aria-selected="false" aria-controls="tab-sites" tabindex="-1">Sites ({{ sites|length }})</button>{% endif %}
+  {% if evidence.insights_total or evidence.contested or evidence.flagged %}
+  <button class="tab" id="topic-tab-evidence" role="tab" aria-selected="false" aria-controls="tab-evidence" tabindex="-1">Evidence{% if evidence.flagged or evidence.contested %} ({{ (evidence.flagged|length) + (evidence.contested|length) }}){% endif %}</button>
+  {% endif %}
 </div>
 
 <div id="tab-channels" class="tab-content active" role="tabpanel" aria-labelledby="topic-tab-channels" tabindex="0">
@@ -57,6 +77,7 @@
       {% if synthesis_stats.minutes %}<span>{{ synthesis_stats.minutes }} min read &middot; {{ "{:,}".format(synthesis_stats.words) }} words</span>{% endif %}
     </div>
     <div class="reader-actions">
+      {% if synthesis_path %}<button type="button" class="btn btn-ghost btn-sm" data-copy-text="library/{{ synthesis_path }}">Copy path</button>{% endif %}
       <button type="button" class="btn btn-ghost btn-sm" data-font-toggle>Serif / Sans</button>
       <button type="button" class="btn btn-ghost btn-sm" data-focus-toggle>Focus (F)</button>
     </div>
@@ -78,6 +99,7 @@
       {% if report_stats.minutes %}<span>{{ report_stats.minutes }} min read &middot; {{ "{:,}".format(report_stats.words) }} words</span>{% endif %}
     </div>
     <div class="reader-actions">
+      {% if report_path %}<button type="button" class="btn btn-ghost btn-sm" data-copy-text="library/{{ report_path }}">Copy path</button>{% endif %}
       <button type="button" class="btn btn-ghost btn-sm" data-font-toggle>Serif / Sans</button>
       <button type="button" class="btn btn-ghost btn-sm" data-focus-toggle>Focus (F)</button>
     </div>
@@ -99,6 +121,7 @@
       {% if brief_stats.minutes %}<span>{{ brief_stats.minutes }} min read &middot; {{ "{:,}".format(brief_stats.words) }} words</span>{% endif %}
     </div>
     <div class="reader-actions">
+      {% if brief_path %}<button type="button" class="btn btn-ghost btn-sm" data-copy-text="library/{{ brief_path }}">Copy path</button>{% endif %}
       <button type="button" class="btn btn-ghost btn-sm" data-font-toggle>Serif / Sans</button>
       <button type="button" class="btn btn-ghost btn-sm" data-focus-toggle>Focus (F)</button>
     </div>
@@ -151,6 +174,72 @@
     </a>
     {% endfor %}
   </div>
+</div>
+{% endif %}
+
+{% if evidence.insights_total or evidence.contested or evidence.flagged %}
+<div id="tab-evidence" class="tab-content" role="tabpanel" aria-labelledby="topic-tab-evidence" tabindex="0" hidden>
+  <div class="card spaced-bottom">
+    <div class="card-head">
+      <h2>Verification Coverage</h2>
+      <span class="card-meta num">{{ evidence.clean }} clean / {{ evidence.insights_total }} insights ({{ evidence.verified_pct }}%)</span>
+    </div>
+    <div class="bar-track bar-track-wide" aria-hidden="true"><div class="bar-fill" style="width: {{ evidence.verified_pct }}%;"></div></div>
+    <div class="stat-pills spaced-top">
+      <span class="stat-pill"><strong>{{ evidence.checked }}</strong> checked</span>
+      <span class="stat-pill"><strong>{{ evidence.unverified }}</strong> unverified</span>
+      <span class="stat-pill"><strong>{{ evidence.flagged|length }}</strong> flagged claims</span>
+      <span class="stat-pill"><strong>{{ evidence.stale_count }}</strong> stale prompts</span>
+    </div>
+  </div>
+
+  {% if evidence.contested %}
+  <div class="card spaced-bottom">
+    <div class="card-head">
+      <h2>Contested Concepts</h2>
+      <span class="card-meta">{{ evidence.confirmed_contested }} confirmed &middot; {{ evidence.possible_contested }} possible</span>
+    </div>
+    <div class="contested-grid">
+      {% for item in evidence.contested %}
+      <div class="contested-card">
+        <div class="contested-head">
+          <span class="item-title">{{ item.name }}</span>
+          <div class="badge-row-inline">
+            {% if item.confirmed_disagreement %}<span class="badge badge-red">confirmed disagreement</span>{% else %}<span class="badge badge-amber">possible disagreement</span>{% endif %}
+            <span class="badge badge-gray">{{ item.kind }}</span>
+          </div>
+        </div>
+        <div class="contested-bounds num">{{ item.bounds_label }}</div>
+        <div class="contested-meta num">{{ item.source_count }} source{{ '' if item.source_count == 1 else 's' }}</div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if evidence.flagged %}
+  <div class="card table-card">
+    <div class="card-head">
+      <h2>Flagged Claims</h2>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <caption class="sr-only">Flagged claims in {{ topic.name }}</caption>
+        <thead><tr><th scope="col">Source</th><th scope="col">Type</th><th scope="col">Claim / Token</th><th scope="col">Context</th></tr></thead>
+        <tbody>
+          {% for flag in evidence.flagged %}
+          <tr>
+            <td><a href="{{ flag.url }}" class="table-link">{{ flag.label }}</a></td>
+            <td><span class="badge badge-red">{{ flag.kind }}</span></td>
+            <td class="mono">{{ flag.token }}</td>
+            <td class="muted">{{ flag.context }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
 </div>
 {% endif %}
 {% endblock %}

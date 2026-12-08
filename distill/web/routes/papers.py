@@ -14,6 +14,7 @@ from distill.web._helpers import (
     load_verify_summary,
     read_web_json,
     read_web_text,
+    relative_artifact_path,
     safe_http_url,
 )
 
@@ -29,10 +30,16 @@ async def paper_detail(request: Request, topic: str, slug: str):
         raise HTTPException(status_code=404)
 
     meta = read_web_json(paper_dir / "metadata.json", config.library_dir)
-    insights = read_web_text(find_artifact(paper_dir, "insights"), config.library_dir)
-    paper_text = read_web_text(find_artifact(paper_dir, "paper"), config.library_dir)
+    insights_path = find_artifact(paper_dir, "insights")
+    paper_path = find_artifact(paper_dir, "paper")
+    insights = read_web_text(insights_path, config.library_dir)
+    paper_text = read_web_text(paper_path, config.library_dir)
     verify = load_verify_summary(paper_dir, config.library_dir)
     reading = estimate_reading_stats(insights or paper_text)
+    artifact_rel_path = relative_artifact_path(
+        insights_path if insights else paper_path,
+        config.library_dir,
+    )
 
     title = str(meta.get("title") or slug.replace("-", " ").replace("_", " "))
     authors = format_authors(meta.get("authors"))
@@ -57,5 +64,6 @@ async def paper_detail(request: Request, topic: str, slug: str):
             "paper_text": paper_text,
             "verify": verify,
             "reading": reading,
+            "artifact_rel_path": artifact_rel_path,
         },
     )

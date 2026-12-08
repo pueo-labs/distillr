@@ -121,10 +121,12 @@ On top of the same corpus:
 - `distill report`: corpus-first sequential research reports, plus explicit
   accordion and Deep Research profiles.
 - `distill view` / `distill dashboard`: local read-only web desk and standalone
-  HTML export with instant BM25 search (`Ctrl+K` / `/`), multi-source readers
-  (papers, sites, videos, syntheses, reports, briefs) with verification badges,
-  Focus Mode, sticky Table of Contents, and 12 built-in themes (Dark, Light,
-  System, and validated user TOML palettes). See [`docs/themes.md`](docs/themes.md).
+  HTML export with monochrome-first House Dark/Light defaults (plus 10 more
+  built-in and user TOML palettes), instant BM25 search (`Ctrl+K` / `/`),
+  Evidence & Trust audit desk (verification coverage, flagged claims, credal
+  disagreement bounds), multi-source readers with side-by-side Split View (`S`),
+  Focus Mode (`F`), sticky Table of Contents, and 1-click path copy for agents.
+  See [`docs/themes.md`](docs/themes.md).
 - Agent & catalog interoperability: MCP server (`distill-mcp`), canonical Agent
   Skill + [Agent Plugins 1.0.0](https://agent-plugins.org/specification)
   portable package, and

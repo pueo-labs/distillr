@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import contextlib
 import math
+from datetime import datetime
 from pathlib import Path
 from typing import cast
 from urllib.parse import quote
 
 from fastapi import HTTPException
 
+from distill.config import DistillConfig
 from distill.library.confined import read_confined_text
 from distill.library.paths import find_artifact, strip_frontmatter
 from distill.library.verify_sidecar import ParsedVerifySidecar, parse_verify_sidecar
@@ -196,3 +198,100 @@ def resolve_search_result_target(rel_path: str) -> dict[str, str]:
         "label": f"{topic} ({section.lower()})",
         "section": section,
     }
+
+
+def _relative_display_path(path: Path, library_dir: Path) -> str:
+    try:
+        return path.relative_to(library_dir).as_posix()
+    except ValueError:
+        return path.name
+
+
+def relative_artifact_path(path: Path, library_dir: Path) -> str:
+    """Return a clean library-relative POSIX path when ``path`` exists, else empty."""
+    if not path.is_file():
+        return ""
+    return _relative_display_path(path, library_dir)
+
+
+def _doc_candidate(
+    config: DistillConfig,
+    path: Path,
+    *,
+    topic: str,
+    kind: str,
+    title: str,
+    url: str,
+) -> tuple[float, dict[str, str]] | None:
+    if not path.is_file():
+        return None
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return None
+    return (
+        mtime,
+        {
+            "title": title,
+            "topic": topic,
+            "kind": kind,
+            "url": url,
+            "updated": datetime.fromtimestamp(mtime).strftime("%b %d"),
+            "rel_path": _relative_display_path(path, config.library_dir),
+        },
+    )
+
+
+def _topic_doc_candidates(config: DistillConfig, topic: str) -> list[tuple[float, dict[str, str]]]:
+    entries: list[tuple[float, dict[str, str]]] = []
+    t_url = _q(topic)
+    topic_dir = config.topic_dir(topic)
+    for art_type, label, anchor in (
+        ("topic_synthesis", "Synthesis", "#view=synthesis"),
+        ("report", "Report", "#view=report"),
+        ("brief", "Brief", "#view=brief"),
+    ):
+        found = find_artifact(topic_dir, art_type, identity=topic)
+        item = _doc_candidate(
+            config,
+            found,
+            topic=topic,
+            kind=label,
+            title=f"{topic} {label.lower()}",
+            url=f"/topics/{t_url}{anchor}",
+        )
+        if item is not None:
+            entries.append(item)
+
+    papers_dir = config.papers_dir(topic)
+    if papers_dir.is_dir():
+        for paper_dir in papers_dir.iterdir():
+            if not paper_dir.is_dir():
+                continue
+            target_file = find_artifact(paper_dir, "insights")
+            if not target_file.is_file():
+                target_file = find_artifact(paper_dir, "paper")
+            meta = read_web_json(paper_dir / "metadata.json", config.library_dir)
+            title = str(meta.get("title") or paper_dir.name.replace("-", " "))
+            item = _doc_candidate(
+                config,
+                target_file,
+                topic=topic,
+                kind="Paper",
+                title=title,
+                url=f"/topics/{t_url}/papers/{_q(paper_dir.name)}",
+            )
+            if item is not None:
+                entries.append(item)
+    return entries
+
+
+def collect_recent_documents(
+    config: DistillConfig, topics: list[str], *, limit: int = 6
+) -> list[dict[str, str]]:
+    """Return the most recently updated readable documents across topics."""
+    candidates: list[tuple[float, dict[str, str]]] = []
+    for topic in topics[:12]:
+        candidates.extend(_topic_doc_candidates(config, topic))
+    candidates.sort(key=lambda pair: (-pair[0], pair[1]["title"].casefold()))
+    return [row for _, row in candidates[:limit]]

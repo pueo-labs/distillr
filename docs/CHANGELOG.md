@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Local web desk Evidence & Trust audit desk (`GET /evidence`, shortcut `g e`)
+  and per-topic Trust Strip + Evidence tab surfacing deterministic verification
+  coverage, clickable flagged verification claims, prompt staleness, and
+  contested concepts with credal bounds separating confirmed disagreement from
+  possible neutral ambiguity (`$0` spend).
+- Side-by-side Split View (`S`) receipt inspector in paper, video, and site
+  page readers comparing Insights against verbatim Source Paper, Transcript, or
+  Captured Content without switching tabs.
+- Dashboard Quick Search hero bar, 4-card Jump Back In recent documents strip,
+  1-click `Copy path` agent handoff button on readers, Command Palette quick
+  actions (mode switching, Appearance Studio, Focus, Split View), and `?`
+  Keyboard Shortcuts dialog.
+
+### Changed
+
+- Refined `house-dark.toml` and `house-light.toml` plus shared web desk styling
+  to a monochrome-first dark/light aesthetic (obsidian `#0c0d0f` / alabaster
+  `#f8f8f7` canvases, high-contrast monochrome primary actions, neutral active
+  states, and semantic colors reserved for verification and status signals),
+  retaining full WCAG 4.5:1 / 3:1 contrast compliance with zero repairs.
+- Refreshed `docs/assets/themes/` screenshots (`house-dark.png`,
+  `house-light.png`, `appearance-studio.png`, `reader-view.png`, and new
+  `evidence-desk.png`) and updated `README.md` and `docs/themes.md`.
+
 ## 0.20.13 (2026-12-07)
 
 ### Added

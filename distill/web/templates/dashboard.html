@@ -14,7 +14,7 @@
       <p class="subtitle">Local research desk over plain-Markdown corpus files</p>
     </div>
     <div class="page-actions">
-      <a href="/search" class="btn btn-secondary btn-sm">Search corpus</a>
+      <a href="/evidence" class="btn btn-secondary btn-sm">Evidence audit</a>
       <a href="/topics" class="btn btn-primary btn-sm">Browse topics</a>
     </div>
   </header>
@@ -33,6 +33,15 @@
   <p class="empty-state-note">These commands refuse API-billed routes. Use <code>distill --cost-mode paid-ok init</code> only when you intend live cloud-key validation.</p>
 </section>
 {% else %}
+<form method="get" action="/search" class="hero-search" role="search" aria-label="Quick corpus search">
+  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+  </svg>
+  <label for="dashboard-quick-search" class="sr-only">Search local corpus</label>
+  <input type="search" id="dashboard-quick-search" name="q" placeholder="Search claims, papers, videos, syntheses across your corpus ($0 BM25)..." autocomplete="off">
+  <button type="submit" class="btn btn-secondary btn-sm">Search</button>
+</form>
+
 <section class="metrics" aria-label="Corpus overview">
   <div class="card metric">
     <div class="label">Topics</div>
@@ -55,6 +64,27 @@
     <div class="metric-meta">Next sweep: ${{ "%.2f"|format(next_sweep_cost) }}</div>
   </div>
 </section>
+
+{% if recent_documents %}
+<section class="recent-docs-section" aria-labelledby="jump-back-title">
+  <div class="section-row-head">
+    <h2 id="jump-back-title">Jump Back In</h2>
+    <span class="card-meta">Recently updated corpus artifacts</span>
+  </div>
+  <div class="recent-docs-grid">
+    {% for doc in recent_documents %}
+    <a href="{{ doc.url }}" class="card doc-chip-card">
+      <div class="doc-chip-top">
+        <span class="badge badge-gray">{{ doc.kind }}</span>
+        <span class="muted small tabular">{{ doc.updated }}</span>
+      </div>
+      <div class="doc-chip-title">{{ doc.title }}</div>
+      <div class="muted small truncate">{{ doc.topic }}</div>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 
 <div class="bento-main">
   <section class="card">
@@ -136,7 +166,7 @@
   <section class="card">
     <div class="card-head">
       <h2>Needs Attention</h2>
-      <span class="card-meta">Evidence &amp; run health</span>
+      <a href="/evidence" class="card-link">Trust audit</a>
     </div>
     <div class="attention-stack">
       {% if latest_results.get('failed') %}
@@ -172,13 +202,13 @@
       {% for topic_name, cost, runs in topic_spend_rollups[:4] %}
       <li class="item-row">
         <a href="/topics/{{ topic_name|urlseg }}" class="item-title">{{ topic_name }}</a>
-        <span class="item-meta num">${{ "%.2f"|format(cost) }} &middot; {{ runs }} run{{ '' if runs == 1 else 's' }}</span>
+        <span class="item-meta num">${{ "%.2f"|format(cost) }} &middot; {{ runs }} runs</span>
       </li>
       {% endfor %}
       {% for source, cost, runs in source_spend_rollups[:3] %}
       <li class="item-row">
         <span class="item-title">{{ source }}</span>
-        <span class="item-meta num">${{ "%.2f"|format(cost) }} &middot; {{ runs }} run{{ '' if runs == 1 else 's' }}</span>
+        <span class="item-meta num">${{ "%.2f"|format(cost) }} &middot; {{ runs }} runs</span>
       </li>
       {% endfor %}
     </ul>
