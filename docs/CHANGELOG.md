@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.13 (2026-12-07)
+
 ### Added
 
 - Local web desk corpus search (`GET /search` and `GET /api/search`) backed by
@@ -16,12 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Read-only detail readers for papers (`/topics/{topic}/papers/{slug}`), sites
   (`/topics/{topic}/sites/{site}`), site pages
   (`/topics/{topic}/sites/{site}/pages/{page}`), and topic reports (new Report
-  tab on `/topics/{topic}`), all confined under `library/`.
+  tab on `/topics/{topic}`), all confined under `library/` with null-byte and
+  percent-encoded URL segment safety (`urlseg`).
 - Verification sidecar badges (`verified`, `flagged`, `unchecked`) and flagged
   claim callouts across paper, site page, channel, and video views.
-- Editorial reader controls: 68ch prose measure, auto-generated sticky Table of
-  Contents with scroll-spy, Serif/Sans prose font toggle, Focus reading mode
-  (`F`), live table/card filters, and live transcript line search.
+- Editorial reader controls: 68ch prose measure, reading progress hairline bar,
+  auto-generated sticky Table of Contents with active initial section and
+  scroll-spy, Serif/Sans prose font toggle, Focus reading mode (`F`), fenced
+  code-block Copy buttons, live table/card filters, and live transcript search.
 
 ### Changed
 
