@@ -347,7 +347,12 @@ def _indices_to_scored_chunks(
 ) -> list[ScoredChunk]:
     ranked_indices: list[int] = []
     for item in raw_indices:
-        if isinstance(item, int) and 0 <= item < len(chunks) and item not in ranked_indices:
+        if (
+            isinstance(item, int)
+            and not isinstance(item, bool)
+            and 0 <= item < len(chunks)
+            and item not in ranked_indices
+        ):
             ranked_indices.append(item)
 
     selected: list[ScoredChunk] = []

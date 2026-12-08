@@ -424,7 +424,7 @@ def _read_browser_worker_result(path: Path, root: Path, max_pages: int) -> SiteC
         raise ValueError("browser worker result is missing or unsafe")
     try:
         payload: object = json.loads(raw)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (RecursionError, UnicodeDecodeError, ValueError) as exc:
         raise ValueError("browser worker result is not valid JSON") from exc
     if (
         not _is_object_dict(payload)

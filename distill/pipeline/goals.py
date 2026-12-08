@@ -17,10 +17,12 @@ surfaces what's new).
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any, cast
 
-from distill.library.paths import atomic_write_text
+from distill.library.paths import atomic_write_text, text_write_lock
+from distill.parsing import strict_json_loads
 
 __all__ = ["goal_refresh_command", "load_topic_goals", "save_topic_goal"]
 
@@ -37,10 +39,17 @@ def load_topic_goals(library_dir: Path) -> dict[str, dict[str, Any]]:
     if not path.exists():
         return {}
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = strict_json_loads(path.read_text(encoding="utf-8"))
     except (OSError, RecursionError, UnicodeError, ValueError):
         return {}
-    return cast("dict[str, dict[str, Any]]", data) if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    raw = cast("dict[object, object]", data)
+    return {
+        key: cast("dict[str, Any]", value)
+        for key, value in raw.items()
+        if isinstance(key, str) and isinstance(value, dict)
+    }
 
 
 def save_topic_goal(
@@ -58,21 +67,22 @@ def save_topic_goal(
     """Persist (or update) one topic's goal association."""
     if not topic or not goal.strip():
         return
-    goals = load_topic_goals(library_dir)
-    goals[topic] = {
-        "goal": goal.strip(),
-        "goal_file": goal_file,
-        "site_seeds": site_seeds,
-        "trusted_sites": trusted_sites or [],
-        "site_crawl_depth": max(0, site_crawl_depth),
-        "site_crawl_pages": max(1, site_crawl_pages),
-        "saved_at": now_iso,
-    }
     path = _goals_path(library_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Atomic: a crash mid-write must not corrupt the whole goals file -- the
-    # corrupt-file recovery path reads {} and would silently drop every goal.
-    atomic_write_text(path, json.dumps(goals, indent=2))
+    with text_write_lock(path):
+        goals = load_topic_goals(library_dir)
+        goals[topic] = {
+            "goal": goal.strip(),
+            "goal_file": goal_file,
+            "site_seeds": site_seeds,
+            "trusted_sites": trusted_sites or [],
+            "site_crawl_depth": max(0, site_crawl_depth),
+            "site_crawl_pages": max(1, site_crawl_pages),
+            "saved_at": now_iso,
+        }
+        # Atomic: a crash mid-write must not corrupt the whole goals file -- the
+        # corrupt-file recovery path reads {} and would silently drop every goal.
+        atomic_write_text(path, json.dumps(goals, indent=2, allow_nan=False))
 
 
 def _quoted(path_str: str) -> str:
@@ -92,7 +102,8 @@ def goal_refresh_command(topic: str, entry: dict[str, Any]) -> str:
     if goal_file:
         cmd = f"distill discover --goal-file {_quoted(goal_file)} --topic {topic} --preview"
     else:
-        headline = str(entry.get("goal", "")).splitlines()[0][:120].replace('"', "'")
+        lines = str(entry.get("goal", "") or "").splitlines()
+        headline = (lines[0] if lines else "")[:120].replace('"', "'")
         cmd = f'distill discover "{headline}" --topic {topic} --preview'
     site_seeds = str(entry.get("site_seeds", "") or "")
     if site_seeds:
@@ -118,9 +129,15 @@ def goal_refresh_command(topic: str, entry: dict[str, Any]) -> str:
 
 
 def _int_value(value: object, *, default: int) -> int:
-    if isinstance(value, int | float | str):
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if math.isfinite(value) else default
+    if isinstance(value, str):
         try:
             return int(value)
-        except (TypeError, ValueError):
+        except ValueError:
             return default
     return default

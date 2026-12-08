@@ -44,7 +44,17 @@ def frontmatter_field(text: str, name: str) -> str:
     return match.group(1).strip() if match else ""
 
 
-def _read_stale_artifact(library_dir: Path, relative_path: str) -> str:
+def _read_stale_artifact(library_dir: Path, topic: str, relative_path: str) -> str:
+    if not relative_path:
+        return ""
+    topic_dir = library_dir / "topics" / topic
+    text = read_confined_text(
+        topic_dir / relative_path,
+        library_dir,
+        max_bytes=_MAX_STALE_ARTIFACT_BYTES,
+    )
+    if text is not None:
+        return text
     return (
         read_confined_text(
             library_dir / relative_path,
@@ -99,7 +109,7 @@ def reanalysis_guidance(
     records: list[ReanalysisGuidance] = []
     for item in stale:
         relative_path = str(item.get("insight", ""))
-        text = _read_stale_artifact(library_dir, relative_path)
+        text = _read_stale_artifact(library_dir, topic, relative_path)
         argv = _reanalysis_argv(
             topic,
             frontmatter_field(text, "source"),

@@ -35,8 +35,8 @@ Design discipline (foundational layer, same as the rest of ``distill.library``):
 
 from __future__ import annotations
 
-import json
 import logging
+import math
 import re
 import unicodedata
 from datetime import UTC, datetime
@@ -52,6 +52,7 @@ from distill.library.paths import (
     sanitize_topic,
     strip_frontmatter,
 )
+from distill.parsing import strict_json_loads
 
 logger = logging.getLogger(__name__)
 
@@ -260,8 +261,8 @@ def _score_named_row(line: str) -> tuple[int, str] | None:
     if not line:
         return None
     try:
-        row = json.loads(line)
-    except (json.JSONDecodeError, RecursionError):
+        row = strict_json_loads(line)
+    except (RecursionError, ValueError):
         return None
     if not isinstance(row, dict):
         return None
@@ -269,9 +270,14 @@ def _score_named_row(line: str) -> tuple[int, str] | None:
     name = str(row.get("name") or row.get("normalized_name") or "").strip()
     if not name:
         return None
+    raw_count = row.get("source_count", 0) or 0
+    if isinstance(raw_count, bool):
+        return None
+    if isinstance(raw_count, float) and not math.isfinite(raw_count):
+        return None
     try:
-        return (int(row.get("source_count", 0) or 0), name)
-    except (ValueError, TypeError):
+        return (int(raw_count), name)
+    except (OverflowError, TypeError, ValueError):
         return None
 
 
@@ -286,7 +292,7 @@ def top_named_things(jsonl_path: Path, limit: int) -> list[str]:
         return []
     try:
         lines = jsonl_path.read_text(encoding="utf-8").splitlines()
-    except OSError:
+    except (OSError, UnicodeError):
         return []
     scored = [s for s in (_score_named_row(line) for line in lines) if s is not None]
     scored.sort(key=lambda r: (-r[0], r[1].lower()))

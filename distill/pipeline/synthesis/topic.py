@@ -57,9 +57,9 @@ def _video_link_header(video_dir: Path) -> str:
     return emit_wiki_link(title, source_id, "insights")
 
 
-def _gather_video_insights(videos_dir: Path) -> str:
-    """Concatenate every video insight under a channel, each with a source link."""
-    parts: list[str] = []
+def _gather_video_insight_parts(videos_dir: Path) -> list[tuple[str, str]]:
+    """Collect per-video insights under a channel, each paired with its slug."""
+    parts: list[tuple[str, str]] = []
     for video_dir in sorted(videos_dir.iterdir()):
         if not video_dir.is_dir():
             continue
@@ -68,8 +68,8 @@ def _gather_video_insights(videos_dir: Path) -> str:
         if content is None:
             continue
         link = _video_link_header(video_dir)
-        parts.append(f"\n\n---\nSource: {link}\n{content}")
-    return "".join(parts)
+        parts.append((video_dir.name, f"\n\n---\nSource: {link}\n{content}"))
+    return parts
 
 
 def synthesize_channel(
@@ -90,7 +90,8 @@ def synthesize_channel(
     context_file = channel_dir / "channel_context.md"
     channel_context = read_local_utf8_text(context_file) or ""
 
-    all_insights = _gather_video_insights(videos_dir)
+    video_parts = _gather_video_insight_parts(videos_dir)
+    all_insights = "".join(body for _, body in video_parts)
     if not all_insights:
         console.print(f"  [yellow]No insights found for {channel_name}[/yellow]")
         return ""
@@ -126,8 +127,8 @@ def synthesize_channel(
     channel_receipts: list[tuple[str, str]] = []
     if channel_context.strip():
         channel_receipts.append((f"{channel_name}:context", channel_context))
-    for idx, insight_body in enumerate(all_insights):
-        channel_receipts.append((f"{channel_name}:insight-{idx}", insight_body))
+    for video_slug, insight_body in video_parts:
+        channel_receipts.append((f"{channel_name}:{video_slug}", insight_body))
 
     output_file = write_verified_synthesis(
         channel_dir,

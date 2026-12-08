@@ -241,7 +241,7 @@ def _parsed_file_hashes(raw_files: object) -> dict[str, str]:
 def _parsed_install_manifest(payload: bytes) -> tuple[str, str, dict[str, str]]:
     try:
         value = json.loads(payload.decode("utf-8"))
-    except (UnicodeError, json.JSONDecodeError) as exc:
+    except (RecursionError, UnicodeError, ValueError) as exc:
         raise SkillInstallError("Managed skill install manifest is invalid JSON") from exc
     if not isinstance(value, dict):
         raise SkillInstallError("Managed skill install manifest must be an object")

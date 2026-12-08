@@ -86,7 +86,10 @@ class JsonEnvelope:
     @classmethod
     def from_json(cls, s: str) -> JsonEnvelope:
         """Deserialize from JSON string."""
-        d = cast(dict[str, object], json.loads(s))
+        raw: object = json.loads(s)
+        if not isinstance(raw, dict):
+            raise ValueError("JSON envelope must be a JSON object")
+        d = cast(dict[str, object], raw)
         status = d.get("status")
         if not isinstance(status, str):
             raise ValueError("JSON envelope missing string status")

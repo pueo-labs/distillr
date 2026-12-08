@@ -423,7 +423,7 @@ def _parse_cost_log_append(
             receipt_cost = _validated_receipt_cost(
                 json.loads(line, parse_int=parse_bounded_json_int), receipt_id
             )
-        except (OverflowError, TypeError, UnicodeDecodeError, ValueError):
+        except (OverflowError, RecursionError, TypeError, UnicodeDecodeError, ValueError):
             verified = False
             continue
         if receipt_cost is None:

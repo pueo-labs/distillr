@@ -102,7 +102,7 @@ def _try_parse(text: str) -> dict[str, Any] | list[Any] | None:
             return result  # type: ignore[reportUnknownVariableType]
         if isinstance(result, list):
             return result  # type: ignore[reportUnknownVariableType]
-    except (json.JSONDecodeError, ValueError):
+    except (json.JSONDecodeError, RecursionError, ValueError):
         return None
     return None
 

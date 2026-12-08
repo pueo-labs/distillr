@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 
 import typer
 from rich.markup import escape
@@ -179,7 +180,10 @@ def audit_cmd(
         raise typer.Exit(0)
 
     link_result = check_links(config.library_dir)
-    broken_by_topic = _bucket_broken_links(link_result.broken_links)
+    broken_by_topic = _bucket_broken_links(
+        link_result.broken_links,
+        library_dir=config.library_dir,
+    )
 
     reports: list[AuditReport] = []
     for t in topics:
@@ -280,11 +284,21 @@ def _print_next_action_plan(plan: NextActionPlan) -> None:
         console.print(f"Check: {' '.join(action.verifier.command)}", markup=False, soft_wrap=True)
 
 
-def _bucket_broken_links(broken_links: list[BrokenLink]) -> dict[str, list[BrokenLink]]:
+def _bucket_broken_links(
+    broken_links: list[BrokenLink],
+    *,
+    library_dir: Path | None = None,
+) -> dict[str, list[BrokenLink]]:
     """Bucket one library-wide link scan per topic by source-file path."""
     by_topic: dict[str, list[BrokenLink]] = {}
     for bl in broken_links:
-        parts = bl.source_file.parts
+        path = bl.source_file
+        if library_dir is not None:
+            try:
+                path = path.relative_to(library_dir)
+            except ValueError:
+                continue
+        parts = path.parts
         if "topics" in parts and parts.index("topics") + 1 < len(parts):
             by_topic.setdefault(parts[parts.index("topics") + 1], []).append(bl)
     return by_topic

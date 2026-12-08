@@ -551,7 +551,8 @@ class TestPreviewGeneration:
 
         preview = _truncate_at_word("alpha beta gamma delta", 18)
 
-        assert preview == "alpha beta gamma..."
+        assert preview == "alpha beta..."
+        assert len(preview) <= 18
 
 
 class TestBM25RetrievalQuality:

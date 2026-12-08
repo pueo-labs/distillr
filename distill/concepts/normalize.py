@@ -95,6 +95,19 @@ _INVARIANT_WORDS = frozenset(
         "electronics",
         "diagnostics",
         "heuristics",
+        "https",
+        "flops",
+        "tflops",
+        "pflops",
+        "gflops",
+        "dbms",
+        "cors",
+        "iops",
+        "mips",
+        "tops",
+        "saas",
+        "paas",
+        "iaas",
     }
 )
 _TRAILING_PUNCT = re.compile(r"[\s\W_]+$")
@@ -153,6 +166,19 @@ def _threshold_floor_holds(
     )
 
 
+def _canonicalize_step(name: str) -> str:
+    cleaned = _LEADING_PUNCT.sub("", name)
+    cleaned = _TRAILING_PUNCT.sub("", cleaned)
+    cleaned = _INNER_WS.sub(" ", cleaned).strip()
+    if not cleaned:
+        return ""
+    # Strip possessive apostrophe-s so "OpenAI's" matches "openai"
+    while cleaned.lower().endswith("'s"):
+        cleaned = cleaned[:-2]
+    folded = _WORD_RE.sub(_depluralize_match, cleaned).lower()
+    return _TRAILING_PUNCT.sub("", folded).strip()
+
+
 def _canonicalize_impl(name: str) -> str:
     """Mechanical canonical form of a concept name.
 
@@ -166,17 +192,13 @@ def _canonicalize_impl(name: str) -> str:
     """
     if not name:
         return ""
-    cleaned = _LEADING_PUNCT.sub("", name)
-    cleaned = _TRAILING_PUNCT.sub("", cleaned)
-    cleaned = _INNER_WS.sub(" ", cleaned).strip()
-    if not cleaned:
-        return ""
-    # Strip possessive apostrophe-s so "OpenAI's" matches "openai"
-    while cleaned.lower().endswith("'s"):
-        cleaned = cleaned[:-2]
-    folded = _WORD_RE.sub(_depluralize_match, cleaned).lower()
-    folded = _TRAILING_PUNCT.sub("", folded).strip()
-    return folded
+    current = _canonicalize_step(name)
+    while current:
+        next_value = _canonicalize_step(current)
+        if next_value == current:
+            break
+        current = next_value
+    return current
 
 
 def _canonicalize_is_idempotent(result: str) -> bool:

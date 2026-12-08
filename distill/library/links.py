@@ -122,14 +122,16 @@ def check_links(library_dir: Path) -> LinkCheckResult:
         files_scanned += 1
         try:
             content = md_file.read_text(encoding="utf-8")
-        except OSError:
+        except (OSError, UnicodeError):
             logger.warning("Could not read file: %s", md_file)
             continue
 
         for line_num, line in enumerate(content.splitlines(), start=1):
             for match in WIKI_LINK_PATTERN.finditer(line):
-                total_links += 1
                 target_slug = match.group(1).strip()
+                if not target_slug:
+                    continue
+                total_links += 1
                 if target_slug not in file_index:
                     broken.append(
                         BrokenLink(

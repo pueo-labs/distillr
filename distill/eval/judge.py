@@ -152,7 +152,7 @@ def _winner(text: str) -> str | None:
         return None
     try:
         data = json.loads(match.group(0))
-    except json.JSONDecodeError:
+    except (RecursionError, ValueError):
         return None
     winner = str(data.get("winner", "")).strip().upper()
     if winner in ("A", "B"):
@@ -168,7 +168,7 @@ def _rationale(text: str) -> str:
         return ""
     try:
         return str(json.loads(match.group(0)).get("rationale", "")).strip()[:300]
-    except json.JSONDecodeError:
+    except (RecursionError, ValueError):
         return ""
 
 
@@ -304,7 +304,7 @@ def _parse_faithfulness(text: str) -> FaithfulnessVerdict | None:
         return None
     try:
         data = json.loads(match.group(0))
-    except json.JSONDecodeError:
+    except (RecursionError, ValueError):
         return None
     label = str(data.get("verdict", "")).strip().lower()
     if label not in FAITHFULNESS_ORDINAL:

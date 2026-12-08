@@ -10,7 +10,7 @@ distill.cli.
 
 from __future__ import annotations
 
-import json
+import math
 from pathlib import Path
 from typing import Any, cast
 
@@ -41,6 +41,7 @@ from distill.library.paths import find_artifact
 from distill.llm.cost_policy import CostPolicyError
 from distill.llm.errors import ProviderBusyTimeoutError
 from distill.llm.router import RouterConfig
+from distill.parsing import strict_json_loads
 from distill.pipeline.costs import (
     BudgetExceededError,
     estimate_routed_video_workflow_cost,
@@ -96,7 +97,7 @@ def _read_metadata(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {}
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = strict_json_loads(path.read_text(encoding="utf-8"))
     except (OSError, RecursionError, UnicodeError, ValueError):
         return {}
     if isinstance(data, dict):
@@ -116,7 +117,7 @@ def _metadata_int(metadata: dict[str, Any], key: str, default: int = 0) -> int:
     if isinstance(value, int):
         return value
     if isinstance(value, float):
-        return int(value)
+        return int(value) if math.isfinite(value) else default
     if isinstance(value, str):
         try:
             return int(value)
