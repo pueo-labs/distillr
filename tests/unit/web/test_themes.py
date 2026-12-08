@@ -90,11 +90,11 @@ def test_confined_ascii_slugs(slug):
         'name = "unterminated',
         _custom() + '\n[script]\ncode="alert(1)"',
         _custom().replace('variant = "dark"', 'variant = "other"'),
-        _custom().replace('text = "#ece6da"', 'text = "#16181d"'),
-        _custom().replace('success = "#8cc58a"', 'success = "#ee8a7f"'),
-        _custom().replace('text = "#ece6da"', 'text = "red"'),
+        _custom().replace('text = "#eceef0"', 'text = "#0c0d0f"'),
+        _custom().replace('success = "#6ee7a8"', 'success = "#f28b82"'),
+        _custom().replace('text = "#eceef0"', 'text = "red"'),
         _custom().replace("[colors]", "[other]"),
-        _custom().replace('focus = "#f59e0b"', 'untrusted = "#ffffff"'),
+        _custom().replace('focus = "#8ab4f8"', 'untrusted = "#ffffff"'),
     ],
 )
 def test_invalid_theme_is_refused_before_any_install(content):
@@ -116,7 +116,7 @@ def test_numeric_contrast_reference_values_and_lightness_repair():
 
 
 def test_theme_repair_is_reported_and_input_is_immutable():
-    parsed = theme.parse_theme(_custom().replace('accent = "#2dd4bf"', 'accent = "#555555"'))
+    parsed = theme.parse_theme(_custom().replace('accent = "#e4e6eb"', 'accent = "#555555"'))
     assert any("accent:" in repair for repair in parsed.repairs)
     with pytest.raises(TypeError):
         parsed.colors["text"] = "#000000"

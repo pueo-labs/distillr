@@ -14,7 +14,9 @@ from distill.web._helpers import (
     load_verify_summary,
     read_web_json,
     read_web_text,
+    relative_artifact_path,
 )
+from distill.web.routes.evidence import collect_topic_evidence
 
 router = APIRouter()
 
@@ -125,20 +127,16 @@ async def topic_detail(request: Request, topic: str):
     summary = _topic_summary(config, lib, topic)
     topic_dir = config.topic_dir(topic)
 
-    synthesis = read_web_text(
-        find_artifact(topic_dir, "topic_synthesis", identity=topic),
-        config.library_dir,
-    )
-    brief = read_web_text(
-        find_artifact(topic_dir, "brief", identity=topic),
-        config.library_dir,
-    )
-    report = read_web_text(
-        find_artifact(topic_dir, "report", identity=topic),
-        config.library_dir,
-    )
+    synthesis_path = find_artifact(topic_dir, "topic_synthesis", identity=topic)
+    brief_path = find_artifact(topic_dir, "brief", identity=topic)
+    report_path = find_artifact(topic_dir, "report", identity=topic)
+
+    synthesis = read_web_text(synthesis_path, config.library_dir)
+    brief = read_web_text(brief_path, config.library_dir)
+    report = read_web_text(report_path, config.library_dir)
     sites = _collect_sites(config, topic)
     papers = _collect_papers(config, topic)
+    evidence = collect_topic_evidence(config, topic)
 
     return templates.TemplateResponse(
         request,
@@ -147,12 +145,16 @@ async def topic_detail(request: Request, topic: str):
             "request": request,
             "topic": summary,
             "synthesis": synthesis,
+            "synthesis_path": relative_artifact_path(synthesis_path, config.library_dir),
             "synthesis_stats": estimate_reading_stats(synthesis),
             "brief": brief,
+            "brief_path": relative_artifact_path(brief_path, config.library_dir),
             "brief_stats": estimate_reading_stats(brief),
             "report": report,
+            "report_path": relative_artifact_path(report_path, config.library_dir),
             "report_stats": estimate_reading_stats(report),
             "sites": sites,
             "papers": papers,
+            "evidence": evidence,
         },
     )

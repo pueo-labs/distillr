@@ -15,6 +15,7 @@ from distill.web._helpers import (
     load_verify_summary,
     read_web_json,
     read_web_text,
+    relative_artifact_path,
     safe_http_url,
 )
 
@@ -86,10 +87,16 @@ async def site_page_detail(request: Request, topic: str, site: str, page: str):
         raise HTTPException(status_code=404)
 
     meta = read_web_json(page_dir / "metadata.json", config.library_dir)
-    insights = read_web_text(find_artifact(page_dir, "insights"), config.library_dir)
-    content = read_web_text(find_artifact(page_dir, "content"), config.library_dir)
+    insights_path = find_artifact(page_dir, "insights")
+    content_path = find_artifact(page_dir, "content")
+    insights = read_web_text(insights_path, config.library_dir)
+    content = read_web_text(content_path, config.library_dir)
     verify = load_verify_summary(page_dir, config.library_dir)
     reading = estimate_reading_stats(insights or content)
+    artifact_rel_path = relative_artifact_path(
+        insights_path if insights else content_path,
+        config.library_dir,
+    )
 
     return templates.TemplateResponse(
         request,
@@ -106,5 +113,6 @@ async def site_page_detail(request: Request, topic: str, site: str, page: str):
             "content": content,
             "verify": verify,
             "reading": reading,
+            "artifact_rel_path": artifact_rel_path,
         },
     )

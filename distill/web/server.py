@@ -130,6 +130,7 @@ def create_app(config: DistillConfig) -> FastAPI:
         channels,
         costs,
         dashboard,
+        evidence,
         papers,
         search,
         sites,
@@ -140,6 +141,7 @@ def create_app(config: DistillConfig) -> FastAPI:
 
     app.include_router(dashboard.router)
     app.include_router(topics.router)
+    app.include_router(evidence.router)
     app.include_router(channels.router)
     app.include_router(videos.router)
     app.include_router(papers.router)

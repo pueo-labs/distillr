@@ -1,8 +1,9 @@
-"""Dashboard route — main overview page."""
+"""Dashboard route - main overview page."""
 
 from fastapi import APIRouter, Request
 
 from distill.pipeline.dashboard_data import dashboard_snapshot
+from distill.web._helpers import collect_recent_documents
 
 router = APIRouter()
 
@@ -12,6 +13,7 @@ async def index(request: Request):
     config = request.app.state.config
     templates = request.app.state.templates
     snapshot = dashboard_snapshot(config)
+    recent_documents = collect_recent_documents(config, list(snapshot["topics"]), limit=4)
 
     from importlib.metadata import version
 
@@ -28,5 +30,10 @@ async def index(request: Request):
     return templates.TemplateResponse(
         request,
         "dashboard.html",
-        {"request": request, "version": ver, **snapshot},
+        {
+            "request": request,
+            "version": ver,
+            "recent_documents": recent_documents,
+            **snapshot,
+        },
     )

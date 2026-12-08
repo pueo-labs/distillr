@@ -57,14 +57,25 @@
       {% if reading.words %}<span>{{ "{:,}".format(reading.words) }} words</span>{% endif %}
     </div>
     <div class="reader-actions">
+      {% if artifact_rel_path %}<button type="button" class="btn btn-ghost btn-sm" data-copy-text="library/{{ artifact_rel_path }}">Copy path</button>{% endif %}
+      {% if transcript %}<button type="button" class="btn btn-ghost btn-sm" data-split-toggle aria-pressed="false">Split view (S)</button>{% endif %}
       <button type="button" class="btn btn-ghost btn-sm" data-font-toggle>Serif / Sans</button>
       <button type="button" class="btn btn-ghost btn-sm" data-focus-toggle>Focus (F)</button>
     </div>
   </div>
-  <div class="reader-layout" data-reader>
+  <div class="reader-layout" data-reader data-split-container>
     <article class="card reader-body">
       <div class="md-content">{{ insights|strip_frontmatter|markdown|safe }}</div>
     </article>
+    {% if transcript %}
+    <aside class="card split-receipt-pane" data-split-pane aria-label="Source transcript receipt" hidden>
+      <div class="split-pane-head">
+        <span class="badge badge-gray">source transcript</span>
+        <button type="button" class="icon-btn" data-split-toggle aria-label="Close split view">&times;</button>
+      </div>
+      <div class="transcript split-pane-scroll">{{ transcript }}</div>
+    </aside>
+    {% endif %}
     <aside class="reader-toc" data-toc aria-label="Table of contents" hidden></aside>
   </div>
   {% else %}

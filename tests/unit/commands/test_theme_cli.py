@@ -72,7 +72,7 @@ def test_theme_list_reports_repairs_and_invalid_dropped_files(monkeypatch):
     root = theme.user_themes_dir()
     root.mkdir(parents=True)
     (root / "custom.toml").write_text(
-        _custom().replace('accent = "#2dd4bf"', 'accent = "#555555"'), encoding="utf-8"
+        _custom().replace('accent = "#e4e6eb"', 'accent = "#555555"'), encoding="utf-8"
     )
     (root / "bad.toml").write_text("invalid TOML", encoding="utf-8")
     result = runner.invoke(cli.app, ["theme", "list"])

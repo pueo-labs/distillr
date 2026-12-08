@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% set active_nav = "evidence" %}
+
+{% block title %}Evidence &amp; Trust - Distill{% endblock %}
+
+{% block content %}
+<header class="page-header">
+  <div>
+    <h1>Evidence &amp; Trust</h1>
+    <p class="subtitle">Deterministic verification coverage, flagged claims, and credal disagreement bounds ($0 spend)</p>
+  </div>
+  <div class="page-actions">
+    <a href="/search" class="btn btn-secondary btn-sm">Search corpus</a>
+  </div>
+</header>
+
+{% if not topics %}
+<section class="card empty-state" aria-labelledby="empty-evidence-title">
+  <p class="eyebrow">Evidence audit</p>
+  <h2 id="empty-evidence-title">No topics to audit yet</h2>
+  <p>Once you capture sources into a topic, verification sidecars, contested concepts, and prompt staleness roll up here automatically.</p>
+  <ol class="cmd-steps">
+    <li><code>distill --cost-mode no-metered papers "topic" -n 5 --preview</code></li>
+    <li><code>distill audit all --report-only</code></li>
+  </ol>
+</section>
+{% else %}
+<section class="metrics" aria-label="Library trust summary">
+  <div class="card metric">
+    <div class="label">Verified Insights</div>
+    <div class="value">{% if total_insights %}{{ overall_verified_pct }}%{% else %}0%{% endif %}</div>
+    <div class="metric-meta">{{ total_clean }} clean / {{ total_insights }} total</div>
+  </div>
+  <div class="card metric">
+    <div class="label">Flagged Claims</div>
+    <div class="value">{{ total_flagged }}</div>
+    <div class="metric-meta">{% if total_flagged %}Requires receipt check{% else %}No flagged claims{% endif %}</div>
+  </div>
+  <div class="card metric">
+    <div class="label">Contested Concepts</div>
+    <div class="value">{{ total_contested }}</div>
+    <div class="metric-meta">{{ confirmed_contested }} confirmed &middot; {{ possible_contested }} possible</div>
+  </div>
+  <div class="card metric">
+    <div class="label">Prompt Staleness</div>
+    <div class="value">{{ total_stale }}</div>
+    <div class="metric-meta">Older prompt versions</div>
+  </div>
+</section>
+
+{% if all_contested %}
+<section class="card spaced-bottom" aria-labelledby="contested-heading">
+  <div class="card-head">
+    <h2 id="contested-heading">Contested Concepts &amp; Disagreement</h2>
+    <span class="card-meta">Credal bounds separate confirmed disagreement from neutral ambiguity</span>
+  </div>
+  <div class="contested-grid">
+    {% for item in all_contested %}
+    <div class="contested-card">
+      <div class="contested-head">
+        <a href="/topics/{{ item.topic|urlseg }}#view=evidence" class="item-title">{{ item.name }}</a>
+        <div class="badge-row-inline">
+          {% if item.confirmed_disagreement %}
+            <span class="badge badge-red">confirmed disagreement</span>
+          {% else %}
+            <span class="badge badge-amber">possible disagreement</span>
+          {% endif %}
+          <span class="badge badge-gray">{{ item.kind }}</span>
+        </div>
+      </div>
+      <div class="contested-bounds num">{{ item.bounds_label }}</div>
+      <div class="contested-meta">
+        <span>{{ item.topic }}</span>
+        <span class="sep">&middot;</span>
+        <span class="num">{{ item.source_count }} source{{ '' if item.source_count == 1 else 's' }}</span>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if all_flagged %}
+<section class="card table-card" aria-labelledby="flagged-heading">
+  <div class="card-head">
+    <h2 id="flagged-heading">Flagged Verification Claims</h2>
+    <span class="card-meta">{{ total_flagged }} unsupported item{{ '' if total_flagged == 1 else 's' }}</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <caption class="sr-only">Flagged verification claims across library</caption>
+      <thead>
+        <tr>
+          <th scope="col">Source</th>
+          <th scope="col">Topic</th>
+          <th scope="col">Type</th>
+          <th scope="col">Claim / Token</th>
+          <th scope="col">Context</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for flag in all_flagged %}
+        <tr>
+          <td><a href="{{ flag.url }}" class="table-link">{{ flag.label }}</a></td>
+          <td><a href="/topics/{{ flag.topic|urlseg }}">{{ flag.topic }}</a></td>
+          <td><span class="badge badge-red">{{ flag.kind }}</span></td>
+          <td class="mono">{{ flag.token }}</td>
+          <td class="muted">{{ flag.context }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<section class="card table-card" aria-labelledby="topic-coverage-heading">
+  <div class="card-head">
+    <h2 id="topic-coverage-heading">Trust Coverage by Topic</h2>
+    <span class="card-meta">CLI: <code>distill audit all --report-only</code></span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <caption class="sr-only">Trust coverage by topic</caption>
+      <thead>
+        <tr>
+          <th scope="col">Topic</th>
+          <th scope="col">Verification</th>
+          <th scope="col" class="num">Flagged</th>
+          <th scope="col" class="num">Contested</th>
+          <th scope="col" class="num">Stale</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in topic_rows %}
+        <tr>
+          <td><a href="/topics/{{ row.topic|urlseg }}#view=evidence" class="table-link">{{ row.topic }}</a></td>
+          <td>
+            <div class="trust-cell">
+              <span class="num">{{ row.clean }}/{{ row.insights_total }} ({{ row.verified_pct }}%)</span>
+              <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="width: {{ row.verified_pct }}%;"></div></div>
+            </div>
+          </td>
+          <td class="num">
+            {% if row.flagged %}<span class="badge badge-red">{{ row.flagged|length }}</span>{% else %}<span class="muted">0</span>{% endif %}
+          </td>
+          <td class="num">
+            {% if row.contested %}<span class="badge badge-amber">{{ row.contested|length }}</span>{% else %}<span class="muted">0</span>{% endif %}
+          </td>
+          <td class="num muted">{{ row.stale_count }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

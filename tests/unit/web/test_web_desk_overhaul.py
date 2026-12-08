@@ -390,3 +390,120 @@ def test_url_encoding_non_string_urls_and_topics_empty_branches(config):
     assert "1 channel tracked" in html
     assert "1 video · 1 paper · 1 site" in html
     assert "1 synthesis · 1 report · 1 brief" in html
+
+
+def test_evidence_desk_contested_concepts_recent_docs_and_split_view(config):
+    from distill.web._helpers import collect_recent_documents, relative_artifact_path
+    from distill.web.routes.evidence import collect_topic_evidence
+
+    client = TestClient(create_app(config), base_url="http://127.0.0.1:8899")
+
+    # Empty library evidence page
+    empty_ev = client.get("/evidence")
+    assert empty_ev.status_code == 200
+    assert "No topics to audit yet" in empty_ev.text
+    assert collect_topic_evidence(config, "missing")["insights_total"] == 0
+    assert relative_artifact_path(config.library_dir / "nope.md", config.library_dir) == ""
+
+    # Seed full topic + contested concepts (confirmed + possible disagreement)
+    from distill.library.insights import insight_content_sha256, verify_sidecar_for_insight
+
+    _seed_full_topic(config)
+    topic_dir = config.topic_dir("ai")
+    # Write a canonical content-bound v3 verify sidecar on the site page insight
+    page_dir = config.sites_dir("ai") / "docs.example.org" / "pages" / "guide"
+    page_insight = page_dir / "guide_Insights.md"
+    page_insights_text = "# Guide Insights\n\nSnapshots prevent silent overwrite.\n"
+    page_insight.write_text(page_insights_text, encoding="utf-8")
+    sidecar = verify_sidecar_for_insight(page_insight)
+    sidecar.write_text(
+        json.dumps(
+            {
+                "schema_version": 3,
+                "mode": "warn",
+                "insight": page_insight.name,
+                "insight_sha256": insight_content_sha256(page_insights_text),
+                "checked": 2,
+                "supported": 1,
+                "unsupported": [
+                    {"token": "99%", "kind": "percent", "context": "Not in page source"}
+                ],
+                "entailment": None,
+            }
+        ),
+        encoding="utf-8",
+    )
+    (topic_dir / "concepts.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "name": "Local Rerankers",
+                        "slug": "local-rerankers",
+                        "kind": "technique",
+                        "topic": "ai",
+                        "source_count": 4,
+                        "helpful_count": 3,
+                        "harmful_count": 2,
+                        "helpful_evidence": [2, 3],
+                        "harmful_evidence": [1, 2],
+                        "contested": True,
+                    }
+                ),
+                json.dumps(
+                    {
+                        "name": "Chunk Overlap",
+                        "slug": "chunk-overlap",
+                        "kind": "technique",
+                        "topic": "ai",
+                        "source_count": 2,
+                        "helpful_count": 1,
+                        "harmful_count": 1,
+                        "helpful_evidence": [0, 1],
+                        "harmful_evidence": [0, 1],
+                        "contested": True,
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    # Evidence desk aggregates verified insights, flagged claims, and contested concepts
+    ev_resp = client.get("/evidence")
+    assert ev_resp.status_code == 200
+    assert "Local Rerankers" in ev_resp.text
+    assert "confirmed disagreement" in ev_resp.text
+    assert "possible disagreement" in ev_resp.text
+    assert "Not in page source" in ev_resp.text
+    assert "/topics/ai#view=evidence" in ev_resp.text
+
+    # Topic detail exposes trust strip, Evidence tab, and Copy path
+    topic_resp = client.get("/topics/ai")
+    assert topic_resp.status_code == 200
+    assert "topic-tab-evidence" in topic_resp.text
+    assert "Local Rerankers" in topic_resp.text
+    assert "data-copy-text=" in topic_resp.text
+
+    # Paper reader exposes Split View + Copy path
+    paper_resp = client.get("/topics/ai/papers/paper-credal")
+    assert paper_resp.status_code == 200
+    assert "data-split-toggle" in paper_resp.text
+    assert "data-split-pane" in paper_resp.text
+    assert "data-copy-text=" in paper_resp.text
+
+    # Dashboard Jump Back In + Hero Search
+    dash_resp = client.get("/")
+    assert dash_resp.status_code == 200
+    assert "Jump Back In" in dash_resp.text
+    assert "Credal Bounds Paper" in dash_resp.text
+    assert 'class="hero-search"' in dash_resp.text
+
+    # Recent documents helper covers paper without insights (fallback to paper.md)
+    bare_paper = config.papers_dir("ai") / "paper-only"
+    bare_paper.mkdir(parents=True, exist_ok=True)
+    (bare_paper / "paper.md").write_text("# Raw Paper Only", encoding="utf-8")
+    docs = collect_recent_documents(config, ["ai"], limit=10)
+    assert any(d["kind"] == "Paper" for d in docs)
+    assert any(d["kind"] == "Synthesis" for d in docs)
