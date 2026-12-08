@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Direct-to-Split-View receipt triage: clicking any flagged verification claim
+  on `/evidence` or a topic's Evidence tab opens the exact paper, video, or site
+  page directly in Split View (`?split=1`) with Insights beside the verbatim
+  source.
+- Sequential source triage (`[` / `]` Prev/Next pager) on paper, video, and site
+  page readers, clickable 1-click Copy CLI chips on topic headers, verification
+  status filter pills (`All`, `Verified`, `Flagged`, `Unchecked`) with live
+  counts and empty-filter feedback across papers, videos, and site pages.
+- Corpus Search `origin` filter (`All origins`, `Source only`, `Derived only`)
+  on `/search` and `/api/search` with HTML-escaped `<mark>` query term
+  highlighting in search previews.
+- Responsive mobile header bar and slide-over sidebar drawer (`<= 860px`),
+  editorial `@media print` PDF stylesheet, Windows High Contrast
+  `forced-colors: active` borders, proportional spend bars in standalone
+  `distill dashboard` HTML exports, dedicated [`docs/web-desk.md`](web-desk.md)
+  guide, and dated automated accessibility receipt
+  [`docs/performance/accessibility-review-0.20.15.md`](performance/accessibility-review-0.20.15.md).
+
+### Fixed
+
+- **Corpus visibility across web desk**: switched read-only web inventory routes
+  (`server.py`, `topics.py`, `search.py`, `evidence.py`) from
+  `Library.get_topics()` to `Library.get_corpus_topics()` so direct-ingested
+  paper-only and site-only topics appear in the sidebar, `/topics`, `/search`,
+  `/api/search`, and `/evidence` without requiring a registered YouTube channel.
+- **Web security confinement and headers**: added `confine_subdir` path
+  confinement on `{topic}` and `{channel}` route segments across `topics.py`,
+  `channels.py`, `papers.py`, `videos.py`, and `sites.py`, plus
+  `X-Content-Type-Options: nosniff` and `X-Frame-Options: DENY` response headers.
+- **Accessibility and keyboard bugs**: demoted Markdown `#` headings to `<h2>`
+  in `md_filter` so every page has strictly one `<h1>`, fixed `h1 -> h3` heading
+  skips on verification callouts, fixed `g s` colliding with Split View `s` on
+  reader pages, prevented global shortcuts from firing behind open `<dialog>`
+  modals, prevented nested `<button>` injection inside CLI copy chips, paused
+  60-second HTMX dashboard refreshes while editing inputs or viewing modals,
+  surfaced external-unknown spend and multi-source topic counts on the live
+  dashboard, upgraded Command Palette to WAI-ARIA 1.2 combobox/listbox semantics
+  with `aria-activedescendant`, restored focus on close across all three modal
+  dialogs, added polite `aria-live` status announcements, and picked a smart
+  default active tab on topics with no channels.
+
 ## 0.20.14 (2026-12-07)
 
 ### Added

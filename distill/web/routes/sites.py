@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -17,6 +18,7 @@ from distill.web._helpers import (
     read_web_text,
     relative_artifact_path,
     safe_http_url,
+    sibling_source_nav,
 )
 
 router = APIRouter()
@@ -50,7 +52,8 @@ def _collect_site_pages(site_dir: Path, library_dir: Path) -> list[dict[str, obj
 async def site_detail(request: Request, topic: str, site: str):
     config: DistillConfig = request.app.state.config
     templates = request.app.state.templates
-    site_dir = confine_subdir(config.sites_dir(topic), site)
+    topic_dir = confine_subdir(config.topics_dir(), topic)
+    site_dir = confine_subdir(topic_dir / "sites", site)
     if not site_dir.is_dir():
         raise HTTPException(status_code=404)
 
@@ -81,7 +84,8 @@ async def site_detail(request: Request, topic: str, site: str):
 async def site_page_detail(request: Request, topic: str, site: str, page: str):
     config: DistillConfig = request.app.state.config
     templates = request.app.state.templates
-    site_dir = confine_subdir(config.sites_dir(topic), site)
+    topic_dir = confine_subdir(config.topics_dir(), topic)
+    site_dir = confine_subdir(topic_dir / "sites", site)
     page_dir = confine_subdir(site_dir / "pages", page)
     if not page_dir.is_dir():
         raise HTTPException(status_code=404)
@@ -95,6 +99,12 @@ async def site_page_detail(request: Request, topic: str, site: str, page: str):
     reading = estimate_reading_stats(insights or content)
     artifact_rel_path = relative_artifact_path(
         insights_path if insights else content_path,
+        config.library_dir,
+    )
+    prev_item, next_item = sibling_source_nav(
+        site_dir / "pages",
+        page,
+        f"/topics/{quote(topic, safe='')}/sites/{quote(site, safe='')}/pages",
         config.library_dir,
     )
 
@@ -114,5 +124,7 @@ async def site_page_detail(request: Request, topic: str, site: str, page: str):
             "verify": verify,
             "reading": reading,
             "artifact_rel_path": artifact_rel_path,
+            "prev_item": prev_item,
+            "next_item": next_item,
         },
     )

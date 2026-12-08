@@ -32,7 +32,7 @@
 
 {% if verify and verify.flags %}
 <section class="card evidence-callout" aria-label="Verification flags">
-  <h3>Flagged verification items</h3>
+  <h2>Flagged verification items</h2>
   <ul class="clean item-list">
     {% for flag in verify.flags %}
     <li><span class="badge badge-red">{{ flag.kind }}</span> <code>{{ flag.token }}</code> <span class="muted">{{ flag.context }}</span></li>
@@ -116,4 +116,25 @@
     </details>
   </div>
 </div>
+
+{% if prev_item or next_item %}
+<nav class="source-pager" aria-label="Adjacent papers">
+  <div>
+    {% if prev_item %}
+    <a href="{{ prev_item.url }}" class="source-pager-link" data-prev-source>
+      <span class="source-pager-dir">&larr; Previous paper <kbd class="kbd">[</kbd></span>
+      <span class="source-pager-title truncate">{{ prev_item.title }}</span>
+    </a>
+    {% endif %}
+  </div>
+  <div>
+    {% if next_item %}
+    <a href="{{ next_item.url }}" class="source-pager-link source-pager-next" data-next-source>
+      <span class="source-pager-dir">Next paper <kbd class="kbd">]</kbd> &rarr;</span>
+      <span class="source-pager-title truncate">{{ next_item.title }}</span>
+    </a>
+    {% endif %}
+  </div>
+</nav>
+{% endif %}
 {% endblock %}

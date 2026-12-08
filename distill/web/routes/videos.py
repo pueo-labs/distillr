@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, Request
 
 from distill.config import DistillConfig
@@ -15,6 +17,7 @@ from distill.web._helpers import (
     read_web_text,
     relative_artifact_path,
     safe_http_url,
+    sibling_source_nav,
 )
 
 router = APIRouter()
@@ -25,7 +28,9 @@ async def video_detail(request: Request, topic: str, channel: str, slug: str):
     config: DistillConfig = request.app.state.config
     templates = request.app.state.templates
 
-    vid_dir = confine_subdir(config.videos_dir(topic, channel), slug)
+    topic_dir = confine_subdir(config.topics_dir(), topic)
+    channel_dir = confine_subdir(topic_dir / "channels", channel)
+    vid_dir = confine_subdir(channel_dir / "videos", slug)
     meta = read_web_json(vid_dir / "metadata.json", config.library_dir)
     insights_path = find_artifact(vid_dir, "insights")
     insights = read_web_text(insights_path, config.library_dir)
@@ -37,6 +42,12 @@ async def video_detail(request: Request, topic: str, channel: str, slug: str):
     reading = estimate_reading_stats(insights)
     external_url = safe_http_url(meta.get("url"))
     artifact_rel_path = relative_artifact_path(insights_path, config.library_dir)
+    prev_item, next_item = sibling_source_nav(
+        config.videos_dir(topic, channel),
+        slug,
+        f"/topics/{quote(topic, safe='')}/channels/{quote(channel, safe='')}/videos",
+        config.library_dir,
+    )
 
     return templates.TemplateResponse(
         request,
@@ -53,5 +64,7 @@ async def video_detail(request: Request, topic: str, channel: str, slug: str):
             "verify": verify,
             "reading": reading,
             "artifact_rel_path": artifact_rel_path,
+            "prev_item": prev_item,
+            "next_item": next_item,
         },
     )

@@ -1,6 +1,7 @@
 """Distill local web server: read-only dashboard over the file-based library."""
 
 import ipaddress
+import re
 import secrets
 import threading
 import webbrowser
@@ -39,7 +40,7 @@ def create_app(config: DistillConfig) -> FastAPI:
         try:
             from distill.library import Library
 
-            nav_topics = Library(config).get_topics()[:12]
+            nav_topics = Library(config).get_corpus_topics()[:12]
         except Exception:
             nav_topics = []
         return {
@@ -75,12 +76,14 @@ def create_app(config: DistillConfig) -> FastAPI:
             # view -- a zero-click exfiltration beacon. Also restrict link
             # schemes and mark links noopener/nofollow. nh3 already strips
             # scripts and event handlers.
-            return nh3.clean(
+            cleaned = nh3.clean(
                 html,
                 tags=nh3.ALLOWED_TAGS - {"img"},
                 url_schemes={"http", "https", "mailto"},
                 link_rel="noopener noreferrer nofollow",
             )
+            # Keep one <h1> per page (the page header) by demoting Markdown # headings.
+            return re.sub(r"<(/?)h1(\b[^>]*)>", r"<\1h2\2>", cleaned)
 
     except ImportError:
         md_filter = _escape_all
@@ -124,6 +127,8 @@ def create_app(config: DistillConfig) -> FastAPI:
             "frame-ancestors 'none'"
         )
         response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
         return response
 
     from distill.web.routes import (

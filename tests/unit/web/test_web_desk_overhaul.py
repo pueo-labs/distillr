@@ -507,3 +507,160 @@ def test_evidence_desk_contested_concepts_recent_docs_and_split_view(config):
     docs = collect_recent_documents(config, ["ai"], limit=10)
     assert any(d["kind"] == "Paper" for d in docs)
     assert any(d["kind"] == "Synthesis" for d in docs)
+
+    # Flagged claim link on /evidence deep-links straight into Split View (?split=1)
+    assert "/topics/ai/sites/docs.example.org/pages/guide?split=1" in ev_resp.text
+
+
+def test_v3_search_origin_highlight_prev_next_and_smart_default_tab(config, tmp_path) -> None:
+    from distill.library.paths import artifact_path
+    from distill.web._helpers import sibling_source_nav, split_highlighted_preview
+    from distill.web.routes.evidence import _flag_target_url
+
+    # Non-source flag URL stays without ?split=1
+    synth_url, _ = _flag_target_url("ai", "ai_Topic_Synthesis.md")
+    assert "?split=1" not in synth_url
+
+    # Safe query term highlighting returns autoescaped segments without Markup
+    segments = split_highlighted_preview("Use <script>x</script> for bm25 ranking.", "bm25 bm25 a")
+    assert ("bm25", True) in segments
+    assert ("Use <script>x</script> for ", False) in segments
+    assert split_highlighted_preview("plain text", "a") == [("plain text", False)]
+    assert split_highlighted_preview("bm25", "bm25") == [("bm25", True)]
+    assert split_highlighted_preview("", "bm25") == []
+
+    # Sibling navigation edge cases
+    assert sibling_source_nav(tmp_path / "missing", "a", "/p", tmp_path) == (None, None)
+    sib_root = tmp_path / "sibs"
+    for name in ("alpha", "beta", "gamma"):
+        d = sib_root / name
+        d.mkdir(parents=True)
+        (d / "metadata.json").write_text(json.dumps({"title": f"Title {name}"}), encoding="utf-8")
+    (sib_root / "not-a-dir.txt").write_text("ignore", encoding="utf-8")
+    assert sibling_source_nav(sib_root, "missing", "/p", tmp_path) == (None, None)
+    p_first, n_first = sibling_source_nav(sib_root, "alpha", "/p", tmp_path)
+    assert p_first is None and n_first is not None and n_first["slug"] == "beta"
+    p_mid, n_mid = sibling_source_nav(sib_root, "beta", "/p", tmp_path)
+    assert p_mid is not None and p_mid["slug"] == "alpha"
+    assert n_mid is not None and n_mid["slug"] == "gamma"
+    p_last, n_last = sibling_source_nav(sib_root, "gamma", "/p", tmp_path)
+    assert p_last is not None and p_last["slug"] == "beta" and n_last is None
+
+    # Build topics exercising smart default tabs (papers/sites/report/brief/synth/empty)
+    for slug, title in (("paper-a", "Alpha Paper"), ("paper-b", "Beta Paper")):
+        pdir = config.papers_dir("papers-only") / slug
+        pdir.mkdir(parents=True, exist_ok=True)
+        (pdir / "metadata.json").write_text(json.dumps({"title": title}), encoding="utf-8")
+        (pdir / "paper.md").write_text("Exact credal calibration method.\n", encoding="utf-8")
+        (pdir / "paper_Insights.md").write_text(
+            "Summary of credal calibration method.\n", encoding="utf-8"
+        )
+
+    sdir = config.sites_dir("sites-only") / "docs" / "pages" / "page-a"
+    sdir.mkdir(parents=True, exist_ok=True)
+    (sdir / "content.md").write_text("# Docs Page", encoding="utf-8")
+
+    rdir = config.topic_dir("report-only")
+    rdir.mkdir(parents=True, exist_ok=True)
+    artifact_path(rdir, "report", identity="report-only").write_text(
+        "# Standalone Report", encoding="utf-8"
+    )
+
+    bdir = config.topic_dir("brief-only")
+    bdir.mkdir(parents=True, exist_ok=True)
+    artifact_path(bdir, "brief", identity="brief-only").write_text(
+        "# Standalone Brief", encoding="utf-8"
+    )
+
+    sydir = config.topic_dir("synth-only")
+    sydir.mkdir(parents=True, exist_ok=True)
+    artifact_path(sydir, "topic_synthesis", identity="synth-only").write_text(
+        "Credal synthesis summary.\n", encoding="utf-8"
+    )
+
+    config.topic_dir("empty-only").mkdir(parents=True, exist_ok=True)
+
+    client = TestClient(create_app(config), base_url="http://127.0.0.1:8899")
+
+    # Smart default tabs activate real content when channel_count == 0
+    assert (
+        'id="topic-tab-papers" role="tab" aria-selected="true"'
+        in client.get("/topics/papers-only").text
+    )
+    assert (
+        'id="topic-tab-sites" role="tab" aria-selected="true"'
+        in client.get("/topics/sites-only").text
+    )
+    assert (
+        'id="topic-tab-report" role="tab" aria-selected="true"'
+        in client.get("/topics/report-only").text
+    )
+    assert (
+        'id="topic-tab-brief" role="tab" aria-selected="true"'
+        in client.get("/topics/brief-only").text
+    )
+    assert (
+        'id="topic-tab-synthesis" role="tab" aria-selected="true"'
+        in client.get("/topics/synth-only").text
+    )
+    assert (
+        'id="topic-tab-channels" role="tab" aria-selected="true"'
+        in client.get("/topics/empty-only").text
+    )
+
+    # Prev/Next pager on paper reader + ARIA combobox + mobile drawer landmarks
+    paper_a = client.get("/topics/papers-only/papers/paper-a")
+    assert paper_a.status_code == 200
+    assert "data-next-source" in paper_a.text
+    assert "Beta Paper" in paper_a.text
+    assert 'role="combobox"' in paper_a.text
+    assert 'id="desk-status"' in paper_a.text
+    assert "data-sidebar-toggle" in paper_a.text
+
+    # Search origin filtering + <mark> preview highlighting
+    src_resp = client.get("/search", params={"q": "credal", "origin": "source"})
+    assert src_resp.status_code == 200
+    assert '<mark class="search-mark">' in src_resp.text
+
+    api_src = client.get("/api/search", params={"q": "credal", "origin": "source"})
+    assert api_src.status_code == 200
+    assert len(api_src.json()["results"]) >= 1
+    assert all(hit["origin"] == "source" for hit in api_src.json()["results"])
+
+    api_der = client.get("/api/search", params={"q": "credal", "origin": "derived"})
+    assert api_der.status_code == 200
+    assert len(api_der.json()["results"]) >= 1
+    assert all(hit["origin"] == "derived" for hit in api_der.json()["results"])
+
+    # Direct-ingested paper-only topics appear in /topics and /evidence without library.json registration
+    topics_list = client.get("/topics")
+    assert topics_list.status_code == 200
+    assert "papers-only" in topics_list.text
+    assert topics_list.headers["x-content-type-options"] == "nosniff"
+    assert topics_list.headers["x-frame-options"] == "DENY"
+
+    # Security confinement rejects traversal on {topic} and {channel} segments
+    for bad_url in (
+        "/topics/..%2Fescape",
+        "/topics/..%2Fescape/papers/a",
+        "/topics/..%2Fescape/sites/a",
+        "/topics/..%2Fescape/channels/a",
+        "/topics/papers-only/channels/..%2Fescape",
+        "/topics/papers-only/channels/..%2Fescape/videos/v",
+    ):
+        assert client.get(bad_url).status_code == 404
+
+    # Live dashboard shows real multi-source topic counts and external-unknown spend honesty
+    from distill.web.routes.dashboard import _recent_spend_label
+
+    dash_resp = client.get("/")
+    assert dash_resp.status_code == 200
+    assert "2 papers" in dash_resp.text
+    assert _recent_spend_label({"recent_spend": None, "recent_runs": []}) == "Unavailable"  # type: ignore[arg-type]
+    assert (
+        _recent_spend_label(
+            {"recent_spend": 1.25, "recent_runs": [{"cost_status": "external_unknown"}]}  # type: ignore[typeddict-item]
+        )
+        == "$1.25 + ext"
+    )
+    assert _recent_spend_label({"recent_spend": 1.25, "recent_runs": []}) == "$1.25"  # type: ignore[arg-type]

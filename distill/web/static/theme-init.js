@@ -211,12 +211,15 @@
     }
   });
 
+  var lastAppearanceTrigger = null;
+
   document.addEventListener("click", function (event) {
     if (!(event.target instanceof Element)) return;
     var openTrigger = event.target.closest("[data-appearance-open]");
     if (openTrigger) {
       var dialog = document.getElementById("appearance-dialog");
       if (dialog && typeof dialog.showModal === "function") {
+        lastAppearanceTrigger = openTrigger instanceof HTMLElement ? openTrigger : document.activeElement;
         dialog.showModal();
       }
       return;
@@ -280,6 +283,7 @@
     }
     (root || document).querySelectorAll("code").forEach(function (code) {
       if (!code.textContent.trim().startsWith("distill ")) return;
+      if (code.closest("button, [data-copy-text], pre")) return;
       if (code.dataset.copyAttached === "1") return;
       code.dataset.copyAttached = "1";
       var button = document.createElement("button");
@@ -304,6 +308,15 @@
   document.addEventListener("DOMContentLoaded", function () {
     sync();
     attachCopyButtons(document);
+    var apDialog = document.getElementById("appearance-dialog");
+    if (apDialog) {
+      apDialog.addEventListener("close", function () {
+        if (lastAppearanceTrigger instanceof HTMLElement && lastAppearanceTrigger.isConnected) {
+          lastAppearanceTrigger.focus();
+        }
+        lastAppearanceTrigger = null;
+      });
+    }
   });
 
   document.addEventListener("htmx:afterSwap", function (event) {

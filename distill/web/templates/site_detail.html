@@ -31,6 +31,17 @@
 </div>
 
 <div id="tab-pages" class="tab-content active" role="tabpanel" aria-labelledby="site-tab-pages" tabindex="0">
+  {% if pages %}
+  <div class="collection-toolbar">
+    <div class="filter-pills" role="group" aria-label="Filter pages by verification status" data-verify-filter-group="#site-pages-table" data-filter-item="tbody tr">
+      <button type="button" class="filter-pill active" data-verify-filter="all" aria-pressed="true">All</button>
+      <button type="button" class="filter-pill" data-verify-filter="verified" aria-pressed="false">Verified</button>
+      <button type="button" class="filter-pill" data-verify-filter="flagged" aria-pressed="false">Flagged</button>
+      <button type="button" class="filter-pill" data-verify-filter="unchecked" aria-pressed="false">Unchecked</button>
+    </div>
+    <span class="filter-count muted small" data-filter-count="#site-pages-table" hidden></span>
+  </div>
+  {% endif %}
   <div class="card table-card">
     <div class="table-wrap">
       <table id="site-pages-table">
@@ -44,7 +55,7 @@
         </thead>
         <tbody>
           {% for p in pages %}
-          <tr data-filter-text="{{ p.title }} {{ p.slug }}">
+          <tr data-filter-text="{{ p.title }} {{ p.slug }}" data-verify-status="{{ p.verify.status if p.verify else 'unchecked' }}">
             <td class="muted num">{{ loop.index }}</td>
             <td>
               <a href="/topics/{{ topic|urlseg }}/sites/{{ site|urlseg }}/pages/{{ p.slug|urlseg }}" class="table-link">{{ p.title }}</a>

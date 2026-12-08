@@ -45,6 +45,13 @@
 .accent { color: var(--accent); }
 .warn { color: var(--warning); }
 
+.spend-bar-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 0;
+}
+
 .footer {
   margin-top: 24px;
   padding: 18px 20px;

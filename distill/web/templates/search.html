@@ -29,6 +29,12 @@
       <option value="{{ opt }}"{% if selected_kind == opt %} selected{% endif %}>{{ opt }}</option>
       {% endfor %}
     </select>
+    <label for="search-origin" class="sr-only">Origin filter</label>
+    <select id="search-origin" name="origin" class="search-select">
+      <option value="">All origins</option>
+      <option value="source"{% if selected_origin == 'source' %} selected{% endif %}>Source only</option>
+      <option value="derived"{% if selected_origin == 'derived' %} selected{% endif %}>Derived only</option>
+    </select>
     <button type="submit" class="btn btn-primary">Search</button>
   </div>
 </form>
@@ -39,7 +45,12 @@
 </section>
 {% elif query %}
 <div class="search-summary">
-  <span><strong>{{ results|length }}</strong> match{{ 'es' if results|length != 1 else '' }} for <code>{{ query }}</code>{% if selected_topic %} in <strong>{{ selected_topic }}</strong>{% endif %}</span>
+  <span><strong>{{ results|length }}</strong> match{{ 'es' if results|length != 1 else '' }} for <code>{{ query }}</code>{% if selected_topic %} in <strong>{{ selected_topic }}</strong>{% endif %}{% if selected_origin %} ({{ selected_origin }} only){% endif %}</span>
+  <div class="filter-pills" role="group" aria-label="Filter results by origin">
+    <a href="/search?q={{ query|urlseg }}{% if selected_topic %}&amp;topic={{ selected_topic|urlseg }}{% endif %}{% if selected_kind %}&amp;kind={{ selected_kind|urlseg }}{% endif %}" class="filter-pill{% if not selected_origin %} active{% endif %}">All origins</a>
+    <a href="/search?q={{ query|urlseg }}{% if selected_topic %}&amp;topic={{ selected_topic|urlseg }}{% endif %}{% if selected_kind %}&amp;kind={{ selected_kind|urlseg }}{% endif %}&amp;origin=source" class="filter-pill{% if selected_origin == 'source' %} active{% endif %}">Source</a>
+    <a href="/search?q={{ query|urlseg }}{% if selected_topic %}&amp;topic={{ selected_topic|urlseg }}{% endif %}{% if selected_kind %}&amp;kind={{ selected_kind|urlseg }}{% endif %}&amp;origin=derived" class="filter-pill{% if selected_origin == 'derived' %} active{% endif %}">Derived</a>
+  </div>
 </div>
 
 <div class="search-results">
@@ -55,7 +66,7 @@
         <span class="score-pill num">BM25 {{ "%.2f"|format(hit.score) }}</span>
       </div>
     </div>
-    <p class="search-hit-preview">{{ hit.preview }}</p>
+    <p class="search-hit-preview">{% if hit.preview_segments is defined %}{% for seg_text, is_match in hit.preview_segments %}{% if is_match %}<mark class="search-mark">{{ seg_text }}</mark>{% else %}{{ seg_text }}{% endif %}{% endfor %}{% else %}{{ hit.preview }}{% endif %}</p>
     <div class="search-hit-meta">
       <span>{{ hit.topic }}</span>
       <span class="sep">&middot;</span>

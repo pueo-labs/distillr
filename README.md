@@ -122,11 +122,12 @@ On top of the same corpus:
   accordion and Deep Research profiles.
 - `distill view` / `distill dashboard`: local read-only web desk and standalone
   HTML export with monochrome-first House Dark/Light defaults (plus 10 more
-  built-in and user TOML palettes), instant BM25 search (`Ctrl+K` / `/`),
-  Evidence & Trust audit desk (verification coverage, flagged claims, credal
-  disagreement bounds), multi-source readers with side-by-side Split View (`S`),
-  Focus Mode (`F`), sticky Table of Contents, and 1-click path copy for agents.
-  See [`docs/themes.md`](docs/themes.md).
+  built-in and user TOML palettes), instant BM25 search (`Ctrl+K` / `/`) with
+  `source` vs `derived` origin filtering, Evidence & Trust audit desk (`g e`)
+  deep-linking flagged claims directly into side-by-side Split View (`S`),
+  sequential source triage (`[` / `]`), Focus Mode (`F`), mobile slide-over
+  drawer, editorial print stylesheet, and 1-click path/CLI copy for agents.
+  See [`docs/web-desk.md`](docs/web-desk.md) and [`docs/themes.md`](docs/themes.md).
 - Agent & catalog interoperability: MCP server (`distill-mcp`), canonical Agent
   Skill + [Agent Plugins 1.0.0](https://agent-plugins.org/specification)
   portable package, and
@@ -139,8 +140,10 @@ On top of the same corpus:
 ![Distill web desk in House Dark theme showing bento corpus overview, navigation, and library topics](docs/assets/themes/house-dark.png)
 
 *Local web desk in House Dark (one of 12 built-in palettes; exported dashboards
-use the same tokens and styles). See [`docs/themes.md`](docs/themes.md) for
-House Light, the Appearance Studio modal, and the split editorial reader.*
+use the same tokens and styles). See [`docs/web-desk.md`](docs/web-desk.md) for
+workflows, shortcuts, security, and accessibility, and
+[`docs/themes.md`](docs/themes.md) for House Light, Appearance Studio, the split
+reader, and the Evidence & Trust desk.*
 
 ## Private editorial workflow (opt-in)
 
@@ -180,6 +183,7 @@ See [`docs/design/research-desk-doctrine.md`](docs/design/research-desk-doctrine
 | [`docs/install.md`](docs/install.md) | Install, providers, local models, CPU prose checker |
 | [`docs/cost.md`](docs/cost.md) | Cost modes, budgets, and ledger policy |
 | [`docs/outputs.md`](docs/outputs.md) | Artifact layout and sidecars |
+| [`docs/web-desk.md`](docs/web-desk.md) | Local web desk (`distill view`), shortcuts, Split View, Evidence desk, and security |
 | [`docs/themes.md`](docs/themes.md) | Web desk appearance and custom TOML themes |
 | [`docs/mcp.md`](docs/mcp.md) | MCP tools and agent workflows |
 | [`docs/editorial.md`](docs/editorial.md) | Opt-in private editorial workflow |

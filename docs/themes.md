@@ -86,3 +86,5 @@ the split editorial reader with verification badges and sticky table of contents
 
 The [maintenance validation record](research/maintenance-2026-10-17.md)
 separates automated contrast and browser checks from semantic research quality.
+For full web desk workflows, keyboard shortcuts, security headers, and
+accessibility details, see [Local Web Desk and Standalone Dashboard](web-desk.md).

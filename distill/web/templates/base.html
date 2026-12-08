@@ -15,21 +15,39 @@
 </head>
 <body>
   <div class="reading-progress" data-reading-progress aria-hidden="true"></div>
+  <div id="desk-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   <a class="skip-link" href="#main-content">Skip to main content</a>
+  <header class="mobile-bar">
+    <button type="button" class="icon-btn mobile-menu-btn" data-sidebar-toggle aria-expanded="false" aria-controls="workspace-sidebar" aria-label="Open navigation menu">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+      </svg>
+    </button>
+    <a href="/" class="mobile-brand">Distill</a>
+    <button type="button" class="icon-btn" data-palette-open aria-label="Search corpus or jump (Ctrl+K)">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+      </svg>
+    </button>
+  </header>
+  <div class="sidebar-backdrop" data-sidebar-close hidden></div>
   <div class="layout" data-layout>
-    <aside class="sidebar" aria-label="Workspace">
+    <aside class="sidebar" id="workspace-sidebar" aria-label="Workspace">
       <div class="sidebar-top">
-        <a href="/" class="brand">
-          <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 5h16l-6 7v6l-4 2v-8L4 5z"/>
-            </svg>
-          </span>
-          <span class="brand-text">
-            <span class="logo">Distill</span>
-            <span class="tagline">Research Desk</span>
-          </span>
-        </a>
+        <div class="sidebar-brand-row">
+          <a href="/" class="brand">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 5h16l-6 7v6l-4 2v-8L4 5z"/>
+              </svg>
+            </span>
+            <span class="brand-text">
+              <span class="logo">Distill</span>
+              <span class="tagline">Research Desk</span>
+            </span>
+          </a>
+          <button type="button" class="icon-btn sidebar-close-btn" data-sidebar-close aria-label="Close navigation menu">&times;</button>
+        </div>
 
         <button type="button" class="search-trigger" data-palette-open aria-label="Search corpus or jump (Ctrl+K)">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -107,7 +125,7 @@
         <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
       </svg>
       <label for="palette-input" id="palette-title" class="sr-only">Search corpus or jump to a view</label>
-      <input type="search" id="palette-input" class="palette-input" placeholder="Search corpus (BM25), jump to a topic, or run an action..." autocomplete="off" spellcheck="false">
+      <input type="search" id="palette-input" class="palette-input" role="combobox" aria-expanded="false" aria-controls="palette-results" aria-autocomplete="list" placeholder="Search corpus (BM25), jump to a topic, or run an action..." autocomplete="off" spellcheck="false">
       <kbd class="kbd">Esc</kbd>
     </div>
     <div class="palette-body" id="palette-results" role="listbox" aria-label="Command palette results">
@@ -199,6 +217,7 @@
         <div class="shortcut-row"><span>Watchlist</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">w</kbd></span></div>
         <div class="shortcut-row"><span>Focus reading mode</span><span><kbd class="kbd">f</kbd></span></div>
         <div class="shortcut-row"><span>Side-by-side Split source view</span><span><kbd class="kbd">s</kbd></span></div>
+        <div class="shortcut-row"><span>Previous / next source</span><span><kbd class="kbd">[</kbd> / <kbd class="kbd">]</kbd></span></div>
         <div class="shortcut-row"><span>Close dialog or exit Focus</span><span><kbd class="kbd">Esc</kbd></span></div>
       </div>
     </div>
