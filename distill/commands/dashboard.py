@@ -611,23 +611,49 @@ def render_dashboard_html(version: str, snapshot: DashboardSnapshot) -> str:  # 
     recent_external_unknown = any(
         _cost_run_has_unknown_external_cost(entry) for entry in snapshot["recent_runs"]
     )
+    spend_value = (
+        f"${recent_spend:.2f} + external unknown"
+        if recent_external_unknown and recent_spend is not None
+        else (f"${recent_spend:.2f}" if recent_spend is not None else "Unavailable")
+    )
+
+    def _plural(count: int, singular: str, plural: str | None = None) -> str:
+        word = singular if count == 1 else (plural or f"{singular}s")
+        return f"{count} {word}"
+
     metrics = [
-        ("Topics", str(len(snapshot["topics"]))),
-        ("Channels", str(snapshot["total_channels"])),
-        ("Videos", str(snapshot["total_videos"])),
-        ("Sites", str(snapshot["site_count"])),
-        ("Papers", str(snapshot["paper_count"])),
+        (
+            "Topics",
+            str(len(snapshot["topics"])),
+            f"{_plural(snapshot['total_channels'], 'channel')} tracked",
+        ),
+        (
+            "Captured Sources",
+            str(snapshot["total_videos"] + snapshot["paper_count"] + snapshot["site_count"]),
+            f"{_plural(snapshot['total_videos'], 'video')} · "
+            f"{_plural(snapshot['paper_count'], 'paper')} · "
+            f"{_plural(snapshot['site_count'], 'site')}",
+        ),
+        (
+            "Compiled Outputs",
+            str(snapshot["synthesis_count"] + snapshot["report_count"] + snapshot["brief_count"]),
+            f"{_plural(snapshot['synthesis_count'], 'synthesis', 'syntheses')} · "
+            f"{_plural(snapshot['report_count'], 'report')} · "
+            f"{_plural(snapshot['brief_count'], 'brief')}",
+        ),
         (
             "Recent Spend",
-            f"${recent_spend:.2f} + external unknown"
-            if recent_external_unknown and recent_spend is not None
-            else (f"${recent_spend:.2f}" if recent_spend is not None else "Unavailable"),
+            spend_value,
+            f"Next sweep: ${snapshot['next_sweep_cost']:.2f}",
         ),
-        ("Next Sweep", f"${snapshot['next_sweep_cost']:.2f}"),
     ]
     metric_cards = "".join(
-        f"<div class='card metric'><div class='label'>{escape(label)}</div><div class='value'>{escape(value)}</div></div>"
-        for label, value in metrics
+        "<div class='card metric'>"
+        f"<div class='label'>{escape(label)}</div>"
+        f"<div class='value'>{escape(value)}</div>"
+        f"<div class='metric-meta'>{escape(meta)}</div>"
+        "</div>"
+        for label, value, meta in metrics
     )
 
     topic_lines = [
@@ -654,10 +680,10 @@ def render_dashboard_html(version: str, snapshot: DashboardSnapshot) -> str:  # 
     recent_rows = (
         "".join(
             "<tr>"
-            f"<td>{escape(_format_run_timestamp(_cost_run_text(entry, 'timestamp')))}</td>"
-            f"<td>{escape(_cost_run_text(entry, 'command', 'unknown'))}</td>"
-            f"<td>{escape(_cost_run_display(entry))}</td>"
-            f"<td>{_cost_run_float(entry, 'elapsed_seconds'):.1f}s</td>"
+            f"<td class='muted tabular'>{escape(_format_run_timestamp(_cost_run_text(entry, 'timestamp')))}</td>"
+            f"<td class='mono'>{escape(_cost_run_text(entry, 'command', 'unknown'))}</td>"
+            f"<td class='num'>{escape(_cost_run_display(entry))}</td>"
+            f"<td class='muted num'>{_cost_run_float(entry, 'elapsed_seconds'):.1f}s</td>"
             "</tr>"
             for entry in reversed(snapshot["recent_runs"])
         )
@@ -722,71 +748,80 @@ def render_dashboard_html(version: str, snapshot: DashboardSnapshot) -> str:  # 
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
   <main class="wrap" id="main-content" tabindex="-1">
-    <h1>Distill Dashboard</h1>
-    {appearance_controls(theme_collection)}
-    <div class="sub">v{escape(version)} · stay current / learn fast / build corpus</div>
-    <div class="grid metrics">{metric_cards}</div>
+    <header class="export-header">
+      <div>
+        <div class="page-title-row">
+          <h1>Distill Dashboard</h1>
+          <span class="version-pill">v{escape(version)}</span>
+        </div>
+        <div class="sub">Local research desk snapshot &middot; stay current / learn fast / build corpus</div>
+      </div>
+      {appearance_controls(theme_collection)}
+    </header>
+    <div class="metrics">{metric_cards}</div>
 
     <div class="grid cols3">
       <section class="card">
-        <h2>Stay Current</h2>
-        <ul>{list_items(topic_lines)}</ul>
-        <h2 style="margin-top:16px;">Channel Watches</h2>
-        <ul>{list_items(channel_watch_lines)}</ul>
-        <h2 style="margin-top:16px;">Topic Watches</h2>
-        <ul>{list_items(topic_watch_lines)}</ul>
+        <div class="card-head"><h2>Stay Current</h2></div>
+        <ul class="clean">{list_items(topic_lines)}</ul>
+        <h3 class="sub-heading">Channel Watches</h3>
+        <ul class="clean">{list_items(channel_watch_lines)}</ul>
+        <h3 class="sub-heading">Topic Watches</h3>
+        <ul class="clean">{list_items(topic_watch_lines)}</ul>
       </section>
 
       <section class="card">
-        <h2>Learn Fast</h2>
-        <ul>
+        <div class="card-head"><h2>Learn Fast</h2></div>
+        <ul class="clean">
           <li>{snapshot["synthesis_count"]} topic syntheses</li>
           <li>{snapshot["report_count"]} reports / {snapshot["brief_count"]} briefs</li>
           <li>{snapshot["page_count"]} site pages</li>
         </ul>
-        <h2 style="margin-top:16px;">What Changed</h2>
-        <ul>{list_items(changed_lines)}</ul>
+        <h3 class="sub-heading">What Changed</h3>
+        <ul class="clean">{list_items(changed_lines)}</ul>
       </section>
 
       <section class="card">
-        <h2>Build Corpus</h2>
-        <ul>
+        <div class="card-head"><h2>Build Corpus</h2></div>
+        <ul class="clean">
           <li>{snapshot["total_videos"]} video insights ({snapshot["full_videos"]} full / {snapshot["scan_videos"]} scan)</li>
           <li>{snapshot["site_count"]} sites / {snapshot["page_count"]} pages</li>
           <li>{len(snapshot["topics"])} topics / {snapshot["total_channels"]} channels</li>
         </ul>
-        <h2 style="margin-top:16px;">Top Spend (30d)</h2>
-        <ul>{list_items(topic_spend_lines)}</ul>
-        <h2 style="margin-top:16px;">By Source (30d)</h2>
-        <ul>{list_items(source_spend_lines)}</ul>
+        <h3 class="sub-heading">Top Spend (30d)</h3>
+        <ul class="clean">{list_items(topic_spend_lines)}</ul>
+        <h3 class="sub-heading">By Source (30d)</h3>
+        <ul class="clean">{list_items(source_spend_lines)}</ul>
       </section>
     </div>
 
-    <div class="grid cols3" style="margin-top:16px;">
-      <section class="card" style="grid-column: span 2;">
-        <h2>Recent Activity</h2>
-        <table>
-          <caption class="sr-only">Recent activity</caption>
-          <thead><tr><th scope="col">When</th><th scope="col">Command</th><th scope="col">Cost</th><th scope="col">Time</th></tr></thead>
-          <tbody>{recent_rows}</tbody>
-        </table>
+    <div class="export-bottom">
+      <section class="card table-card">
+        <div class="card-head"><h2>Recent Activity</h2></div>
+        <div class="table-wrap">
+          <table>
+            <caption class="sr-only">Recent activity</caption>
+            <thead><tr><th scope="col">When</th><th scope="col">Command</th><th scope="col" class="num">Cost</th><th scope="col" class="num">Time</th></tr></thead>
+            <tbody>{recent_rows}</tbody>
+          </table>
+        </div>
       </section>
       <section class="card">
-        <h2>Needs Attention</h2>
-        <ul>{list_items(attention_lines)}</ul>
+        <div class="card-head"><h2>Needs Attention</h2></div>
+        <ul class="clean">{list_items(attention_lines)}</ul>
       </section>
     </div>
 
-    <div class="footer" aria-labelledby="local-evidence-title">
+    <footer class="footer" aria-labelledby="local-evidence-title">
       <h2 id="local-evidence-title">Local evidence</h2>
       <ul>
-        <li>Latest run: <span class="accent">{escape(evidence_paths["latest_run"])}</span></li>
-        <li>Run errors: <span class="accent">{escape(evidence_paths["latest_run_errors"])}</span></li>
-        <li>Debug log: <span class="accent">{escape(evidence_paths["debug_log"])}</span></li>
-        <li>Phase telemetry: <span class="accent">{escape(evidence_paths["phase_telemetry"])}</span></li>
-        <li>Cost ledger: <span class="accent">{escape(evidence_paths["cost_ledger"])}</span></li>
+        <li>Latest run: <span class="accent mono">{escape(evidence_paths["latest_run"])}</span></li>
+        <li>Run errors: <span class="accent mono">{escape(evidence_paths["latest_run_errors"])}</span></li>
+        <li>Debug log: <span class="accent mono">{escape(evidence_paths["debug_log"])}</span></li>
+        <li>Phase telemetry: <span class="accent mono">{escape(evidence_paths["phase_telemetry"])}</span></li>
+        <li>Cost ledger: <span class="accent mono">{escape(evidence_paths["cost_ledger"])}</span></li>
       </ul>
-    </div>
+    </footer>
   </main>
 </body>
 </html>"""

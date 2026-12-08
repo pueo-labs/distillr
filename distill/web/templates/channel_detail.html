@@ -1,15 +1,31 @@
 {% extends "base.html" %}
 {% set active_nav = "topics" %}
+{% set active_topic = topic %}
 
 {% block title %}{{ channel }} - Distill{% endblock %}
 
 {% block content %}
-<div class="breadcrumb">
-  <a href="/topics">Topics</a><span class="sep">/</span><a href="/topics/{{ topic }}">{{ topic }}</a><span class="sep">/</span>{{ channel }}
-</div>
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="/topics">Topics</a><span class="sep">/</span><a href="/topics/{{ topic|urlseg }}">{{ topic }}</a><span class="sep">/</span><span aria-current="page">{{ channel }}</span>
+</nav>
 
-<h1>{{ channel }}</h1>
-<p class="subtitle">{{ video_count }} videos{% if ch_info and (ch_info.url or '').startswith(('http://', 'https://')) %} &middot; <a href="{{ ch_info.url }}" target="_blank" rel="noopener noreferrer">YouTube</a>{% endif %}</p>
+<header class="page-header">
+  <div>
+    <h1>{{ channel }}</h1>
+    <p class="subtitle">
+      {{ video_count }} video{{ 's' if video_count != 1 else '' }}
+      {% if channel_url %}
+      &middot; <a href="{{ channel_url }}" target="_blank" rel="noopener noreferrer">Open channel</a>
+      {% endif %}
+    </p>
+  </div>
+  {% if videos %}
+  <div class="page-actions">
+    <label for="video-filter" class="sr-only">Filter videos</label>
+    <input type="search" id="video-filter" class="filter-input" placeholder="Filter videos..." data-filter-input="#channel-videos-table" data-filter-item="tbody tr">
+  </div>
+  {% endif %}
+</header>
 
 <div class="tabs" role="tablist" aria-label="Channel views">
   <button class="tab active" id="channel-tab-videos" role="tab" aria-selected="true" aria-controls="tab-videos" tabindex="0">Videos ({{ video_count }})</button>
@@ -18,49 +34,83 @@
 </div>
 
 <div id="tab-videos" class="tab-content active" role="tabpanel" aria-labelledby="channel-tab-videos" tabindex="0">
-  <table>
-    <caption class="sr-only">Videos in {{ channel }}</caption>
-    <thead>
-      <tr><th scope="col">#</th><th scope="col">Title</th><th scope="col">Date</th><th scope="col">Duration</th><th scope="col">Status</th></tr>
-    </thead>
-    <tbody>
-      {% for v in videos %}
-      <tr>
-        <td style="color:var(--muted)">{{ loop.index }}</td>
-        <td>
-          <a href="/topics/{{ topic }}/channels/{{ channel }}/videos/{{ v._slug }}">
-            {{ v.get('title', 'Unknown') }}
-          </a>
-        </td>
-        <td style="color:var(--muted)">{{ v.get('upload_date', '')|format_date }}</td>
-        <td style="color:var(--muted)">{{ v.get('duration', 0)|duration }}</td>
-        <td>
-          {% if v._has_insights %}
-            <span class="badge badge-green">complete</span>
-          {% elif v._has_transcript %}
-            <span class="badge badge-amber">transcript</span>
+  <div class="card table-card">
+    <div class="table-wrap">
+      <table id="channel-videos-table">
+        <caption class="sr-only">Videos in {{ channel }}</caption>
+        <thead>
+          <tr>
+            <th scope="col" class="num">#</th>
+            <th scope="col">Title</th>
+            <th scope="col">Date</th>
+            <th scope="col" class="num">Duration</th>
+            <th scope="col">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for v in videos %}
+          <tr data-filter-text="{{ v.get('title', 'Unknown') }}">
+            <td class="muted num">{{ loop.index }}</td>
+            <td>
+              <a href="/topics/{{ topic|urlseg }}/channels/{{ channel|urlseg }}/videos/{{ v._slug|urlseg }}" class="table-link">
+                {{ v.get('title', 'Unknown') }}
+              </a>
+            </td>
+            <td class="muted tabular">{{ v.get('upload_date', '')|format_date }}</td>
+            <td class="muted num">{{ v.get('duration', 0)|duration }}</td>
+            <td>
+              <span class="badge-row-inline">
+                {% if v._has_insights %}
+                  <span class="badge badge-green">complete</span>
+                {% elif v._has_transcript %}
+                  <span class="badge badge-amber">transcript</span>
+                {% else %}
+                  <span class="badge badge-red">missing</span>
+                {% endif %}
+                {% if v._verify %}
+                  {% if v._verify.status == 'verified' %}<span class="badge badge-info">verified</span>
+                  {% elif v._verify.status == 'flagged' %}<span class="badge badge-red">{{ v._verify.flag_count }} flagged</span>{% endif %}
+                {% endif %}
+              </span>
+            </td>
+          </tr>
           {% else %}
-            <span class="badge badge-red">missing</span>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+          <tr><td colspan="5" class="muted">No videos captured yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
 </div>
 
 {% if synthesis %}
 <div id="tab-synthesis" class="tab-content" role="tabpanel" aria-labelledby="channel-tab-synthesis" tabindex="0" hidden>
-  <div class="card">
-    <div class="md-content">{{ synthesis|strip_frontmatter|markdown|safe }}</div>
+  <div class="reader-toolbar">
+    <div class="reader-meta">
+      <span class="badge badge-info">channel synthesis</span>
+      {% if synthesis_stats.minutes %}<span>{{ synthesis_stats.minutes }} min read &middot; {{ "{:,}".format(synthesis_stats.words) }} words</span>{% endif %}
+    </div>
+    <div class="reader-actions">
+      <button type="button" class="btn btn-ghost btn-sm" data-font-toggle>Serif / Sans</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-focus-toggle>Focus (F)</button>
+    </div>
+  </div>
+  <div class="reader-layout" data-reader>
+    <article class="card reader-body">
+      <div class="md-content">{{ synthesis|strip_frontmatter|markdown|safe }}</div>
+    </article>
+    <aside class="reader-toc" data-toc aria-label="Table of contents" hidden></aside>
   </div>
 </div>
 {% endif %}
 
 {% if context %}
 <div id="tab-context" class="tab-content" role="tabpanel" aria-labelledby="channel-tab-context" tabindex="0" hidden>
-  <div class="card">
-    <div class="md-content">{{ context|strip_frontmatter|markdown|safe }}</div>
+  <div class="reader-layout" data-reader>
+    <article class="card reader-body">
+      <div class="md-content">{{ context|strip_frontmatter|markdown|safe }}</div>
+    </article>
+    <aside class="reader-toc" data-toc aria-label="Table of contents" hidden></aside>
   </div>
 </div>
 {% endif %}

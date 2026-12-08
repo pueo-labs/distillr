@@ -1,59 +1,39 @@
-"""Video routes — individual video detail."""
+# pyright: strict
+"""Video routes - individual video detail."""
 
-import contextlib
-from typing import cast
+from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 
-from distill.library.confined import read_confined_text
+from distill.config import DistillConfig
 from distill.library.paths import find_artifact
-from distill.parsing import LENIENT_LOCAL_JSON_ERRORS, strict_json_loads
-
-_MAX_WEB_METADATA_BYTES = 512 * 1024
-_MAX_WEB_ARTIFACT_BYTES = 4 * 1024 * 1024
+from distill.web._helpers import (
+    confine_subdir,
+    estimate_reading_stats,
+    load_verify_summary,
+    read_web_json,
+    read_web_text,
+    safe_http_url,
+)
 
 router = APIRouter()
 
 
 @router.get("/topics/{topic}/channels/{channel}/videos/{slug}")
 async def video_detail(request: Request, topic: str, channel: str, slug: str):
-    config = request.app.state.config
+    config: DistillConfig = request.app.state.config
     templates = request.app.state.templates
 
-    # slug is a raw URL path param; confine it under the channel's videos/ dir
-    # so a percent-encoded "../" cannot read arbitrary filesystem locations.
-    base = config.videos_dir(topic, channel).resolve()
-    vid_dir = (base / slug).resolve()
-    if vid_dir != base and base not in vid_dir.parents:
-        raise HTTPException(status_code=404)
-    meta: dict[str, object] = {}
-    meta_text = read_confined_text(
-        vid_dir / "metadata.json",
+    vid_dir = confine_subdir(config.videos_dir(topic, channel), slug)
+    meta = read_web_json(vid_dir / "metadata.json", config.library_dir)
+    insights = read_web_text(find_artifact(vid_dir, "insights"), config.library_dir)
+    transcript = read_web_text(
+        find_artifact(vid_dir, "transcript", extension="txt"),
         config.library_dir,
-        max_bytes=_MAX_WEB_METADATA_BYTES,
     )
-    if meta_text is not None:
-        with contextlib.suppress(*LENIENT_LOCAL_JSON_ERRORS):
-            raw = strict_json_loads(meta_text)
-            if isinstance(raw, dict):
-                meta = cast(dict[str, object], raw)
-
-    insights = (
-        read_confined_text(
-            find_artifact(vid_dir, "insights"),
-            config.library_dir,
-            max_bytes=_MAX_WEB_ARTIFACT_BYTES,
-        )
-        or ""
-    )
-    transcript = (
-        read_confined_text(
-            find_artifact(vid_dir, "transcript", extension="txt"),
-            config.library_dir,
-            max_bytes=_MAX_WEB_ARTIFACT_BYTES,
-        )
-        or ""
-    )
+    verify = load_verify_summary(vid_dir, config.library_dir)
+    reading = estimate_reading_stats(insights)
+    external_url = safe_http_url(meta.get("url"))
 
     return templates.TemplateResponse(
         request,
@@ -64,7 +44,10 @@ async def video_detail(request: Request, topic: str, channel: str, slug: str):
             "channel": channel,
             "slug": slug,
             "meta": meta,
+            "external_url": external_url,
             "insights": insights,
             "transcript": transcript,
+            "verify": verify,
+            "reading": reading,
         },
     )

@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% set active_nav = "topics" %}
+{% set active_topic = topic %}
+
+{% block title %}{{ title }} - Distill{% endblock %}
+
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="/topics">Topics</a><span class="sep">/</span><a href="/topics/{{ topic|urlseg }}">{{ topic }}</a><span class="sep">/</span><a href="/topics/{{ topic|urlseg }}#view=papers">Papers</a><span class="sep">/</span><span aria-current="page">{{ slug }}</span>
+</nav>
+
+<header class="page-header">
+  <div>
+    <h1>{{ title }}</h1>
+    <p class="subtitle">
+      {% if authors %}{{ authors }}{% endif %}
+      {% if published %}{% if authors %} &middot; {% endif %}<span class="num">{{ published }}</span>{% endif %}
+      {% if arxiv_id %} &middot; <span class="mono">{{ arxiv_id }}</span>{% endif %}
+      {% if reading.minutes %} &middot; {{ reading.minutes }} min read{% endif %}
+      {% if external_url %} &middot; <a href="{{ external_url }}" target="_blank" rel="noopener noreferrer">Open source</a>{% endif %}
+    </p>
+  </div>
+  <div class="badge-row">
+    <span class="badge badge-info">paper</span>
+    {% if verify %}
+      {% if verify.status == 'verified' %}<span class="badge badge-green">verified ({{ verify.checked }} claim{{ '' if verify.checked == 1 else 's' }})</span>
+      {% elif verify.status == 'flagged' %}<span class="badge badge-red">{{ verify.flag_count }} flagged claim{{ '' if verify.flag_count == 1 else 's' }}</span>
+      {% else %}<span class="badge badge-gray">unchecked</span>{% endif %}
+    {% endif %}
+  </div>
+</header>
+
+{% if verify and verify.flags %}
+<section class="card evidence-callout" aria-label="Verification flags">
+  <h3>Flagged verification items</h3>
+  <ul class="clean item-list">
+    {% for flag in verify.flags %}
+    <li><span class="badge badge-red">{{ flag.kind }}</span> <code>{{ flag.token }}</code> <span class="muted">{{ flag.context }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<div class="tabs" role="tablist" aria-label="Paper views">
+  {% if insights %}<button class="tab active" id="paper-tab-insights" role="tab" aria-selected="true" aria-controls="tab-insights" tabindex="0">Insights</button>{% endif %}
+  {% if paper_text %}<button class="tab{% if not insights %} active{% endif %}" id="paper-tab-source" role="tab" aria-selected="{{ 'false' if insights else 'true' }}" aria-controls="tab-source" tabindex="{{ '-1' if insights else '0' }}">Source Paper</button>{% endif %}
+  <button class="tab{% if not insights and not paper_text %} active{% endif %}" id="paper-tab-metadata" role="tab" aria-selected="{{ 'true' if (not insights and not paper_text) else 'false' }}" aria-controls="tab-metadata" tabindex="{{ '0' if (not insights and not paper_text) else '-1' }}">Metadata</button>
+</div>
+
+{% if insights %}
+<div id="tab-insights" class="tab-content active" role="tabpanel" aria-labelledby="paper-tab-insights" tabindex="0">
+  <div class="reader-toolbar">
+    <div class="reader-meta">
+      <span class="badge badge-green">paper insights</span>
+      {% if reading.words %}<span>{{ "{:,}".format(reading.words) }} words</span>{% endif %}
+    </div>
+    <div class="reader-actions">
+      <button type="button" class="btn btn-ghost btn-sm" data-font-toggle>Serif / Sans</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-focus-toggle>Focus (F)</button>
+    </div>
+  </div>
+  <div class="reader-layout" data-reader>
+    <article class="card reader-body">
+      <div class="md-content">{{ insights|strip_frontmatter|markdown|safe }}</div>
+    </article>
+    <aside class="reader-toc" data-toc aria-label="Table of contents" hidden></aside>
+  </div>
+</div>
+{% endif %}
+
+{% if paper_text %}
+<div id="tab-source" class="tab-content{% if not insights %} active{% endif %}" role="tabpanel" aria-labelledby="paper-tab-source" tabindex="0"{% if insights %} hidden{% endif %}>
+  <div class="reader-toolbar">
+    <div class="reader-meta"><span class="badge badge-gray">extracted paper</span></div>
+    <div class="reader-actions">
+      <button type="button" class="btn btn-ghost btn-sm" data-font-toggle>Serif / Sans</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-focus-toggle>Focus (F)</button>
+    </div>
+  </div>
+  <div class="reader-layout" data-reader>
+    <article class="card reader-body">
+      <div class="md-content">{{ paper_text|strip_frontmatter|markdown|safe }}</div>
+    </article>
+    <aside class="reader-toc" data-toc aria-label="Table of contents" hidden></aside>
+  </div>
+</div>
+{% endif %}
+
+<div id="tab-metadata" class="tab-content{% if not insights and not paper_text %} active{% endif %}" role="tabpanel" aria-labelledby="paper-tab-metadata" tabindex="0"{% if insights or paper_text %} hidden{% endif %}>
+  <div class="card">
+    <h2>Paper Metadata</h2>
+    <dl class="meta-grid">
+      {% for key, val in meta.items() %}
+      {% if val is string or val is number %}
+      <div class="meta-pair">
+        <dt>{{ key }}</dt>
+        <dd class="mono">{{ val }}</dd>
+      </div>
+      {% endif %}
+      {% endfor %}
+    </dl>
+    <details class="raw-json">
+      <summary>Raw JSON</summary>
+      <pre class="code-block">{{ meta|tojson(indent=2) }}</pre>
+    </details>
+  </div>
+</div>
+{% endblock %}

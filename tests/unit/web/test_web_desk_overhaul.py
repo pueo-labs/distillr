@@ -1,0 +1,392 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+from distill.library import Library
+from distill.web._helpers import (
+    confine_subdir,
+    estimate_reading_stats,
+    format_authors,
+    load_verify_summary,
+    read_web_json,
+    resolve_search_result_target,
+    safe_http_url,
+)
+from distill.web.server import create_app
+from distill.web.theme import Theme, ThemeCollection
+from distill.web.theme_ui import appearance_controls
+
+
+def _seed_full_topic(config):
+    lib = Library(config)
+    lib.add_channel("ai", "https://www.youtube.com/@Lab", "Lab")
+
+    topic_dir = config.topic_dir("ai")
+    topic_dir.mkdir(parents=True, exist_ok=True)
+    (topic_dir / "topic_synthesis.md").write_text(
+        "---\ntype: synthesis\n---\n# AI Synthesis\n\n## Findings\n\nBitemporal graphs improve recall.\n",
+        encoding="utf-8",
+    )
+    (topic_dir / "report.md").write_text(
+        "# AI Deep Report\n\n## Scope\n\nDetailed corpus analysis.\n",
+        encoding="utf-8",
+    )
+    (topic_dir / "brief.md").write_text(
+        "# AI Brief\n\n## Highlights\n\nQuick summary.\n",
+        encoding="utf-8",
+    )
+
+    # Paper with verified sidecar + authors list > 4
+    paper_dir = config.papers_dir("ai") / "paper-credal"
+    paper_dir.mkdir(parents=True, exist_ok=True)
+    (paper_dir / "metadata.json").write_text(
+        json.dumps(
+            {
+                "title": "Credal Bounds Paper",
+                "authors": ["A. One", "B. Two", "C. Three", "D. Four", "E. Five"],
+                "published": "2026-11-10",
+                "arxiv_id": "2611.00001",
+                "url": "https://arxiv.org/abs/2611.00001",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (paper_dir / "paper.md").write_text("# Source Paper\n\nCredal bounds body.", encoding="utf-8")
+    (paper_dir / "insights.md").write_text(
+        "---\ntype: insights\n---\n# Paper Insights\n\nCredal bounds key claim.",
+        encoding="utf-8",
+    )
+    (paper_dir / "verify.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 3,
+                "mode": "warn",
+                "checked": 5,
+                "supported": 5,
+                "unsupported": [],
+                "entailment": None,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # Site + page with flagged sidecar + site synthesis
+    site_dir = config.sites_dir("ai") / "docs.example.org"
+    page_dir = site_dir / "pages" / "guide"
+    page_dir.mkdir(parents=True, exist_ok=True)
+    (site_dir / "manifest.json").write_text(
+        json.dumps({"seed_url": "https://docs.example.org/"}),
+        encoding="utf-8",
+    )
+    (site_dir / "synthesis.md").write_text(
+        "# Docs Site Synthesis\n\nOverview of docs.",
+        encoding="utf-8",
+    )
+    (page_dir / "metadata.json").write_text(
+        json.dumps(
+            {
+                "title": "Temporal Query Guide",
+                "url": "https://docs.example.org/guide",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (page_dir / "content.md").write_text(
+        "# Temporal Query Guide\n\nQuerying historical snapshots.",
+        encoding="utf-8",
+    )
+    (page_dir / "insights.md").write_text(
+        "# Guide Insights\n\nSnapshots prevent silent overwrite.",
+        encoding="utf-8",
+    )
+    (page_dir / "verify.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 3,
+                "mode": "warn",
+                "checked": 2,
+                "supported": 1,
+                "unsupported": [
+                    {"token": "99%", "kind": "percent", "context": "Not in page source"}
+                ],
+                "entailment": None,
+            }
+        ),
+        encoding="utf-8",
+    )
+    # Stray non-dir file inside sites/papers/pages to exercise skip branches
+    (config.sites_dir("ai") / "note.txt").write_text("ignore", encoding="utf-8")
+    (site_dir / "pages" / "note.txt").write_text("ignore", encoding="utf-8")
+    (config.papers_dir("ai") / "note.txt").write_text("ignore", encoding="utf-8")
+
+
+def test_helpers_cover_confinement_authors_urls_reading_and_verify(tmp_path):
+    base = tmp_path / "base"
+    base.mkdir()
+    child = base / "valid-slug"
+    child.mkdir()
+    assert confine_subdir(base, "valid-slug") == child.resolve()
+
+    for bad in ("", ".", "..", "a/b", "a\\b", "a\x00b"):
+        with pytest.raises(HTTPException) as exc:
+            confine_subdir(base, bad)
+        assert exc.value.status_code == 404
+
+    # Symlink escaping base directory must raise 404
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    escape_link = base / "escape"
+    try:
+        escape_link.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pass
+    else:
+        with pytest.raises(HTTPException) as exc:
+            confine_subdir(base, "escape")
+        assert exc.value.status_code == 404
+
+    assert read_web_json(base / "missing.json", tmp_path) == {}
+    (base / "list.json").write_text("[]", encoding="utf-8")
+    assert read_web_json(base / "list.json", tmp_path) == {}
+    (base / "bad.json").write_text("{bad", encoding="utf-8")
+    assert read_web_json(base / "bad.json", tmp_path) == {}
+
+    assert format_authors(["A", "B", "C", "D", "E"], limit=3) == "A, B, C +2 more"
+    assert format_authors(["A", " ", "B"], limit=4) == "A, B"
+    assert format_authors("  Single Author  ") == "Single Author"
+    assert format_authors(123) == ""
+
+    assert safe_http_url("https://example.org/a") == "https://example.org/a"
+    assert safe_http_url("javascript:alert(1)") == ""
+    assert safe_http_url(42) == ""
+
+    assert estimate_reading_stats("") == {"words": 0, "minutes": 0}
+    assert estimate_reading_stats("---\ntitle: x\n---\n\n") == {"words": 0, "minutes": 0}
+    stats = estimate_reading_stats("word " * 450)
+    assert stats["words"] == 450
+    assert stats["minutes"] == 3
+
+    # Verify sidecar states: missing, malformed, unchecked (0 checked), flagged, verified
+    assert load_verify_summary(child, tmp_path) is None
+    (child / "verify.json").write_text(json.dumps({"schema_version": 99}), encoding="utf-8")
+    assert load_verify_summary(child, tmp_path) is None
+    (child / "verify.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 3,
+                "mode": "warn",
+                "checked": 0,
+                "supported": 0,
+                "unsupported": [],
+                "entailment": None,
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert load_verify_summary(child, tmp_path)["status"] == "unchecked"
+
+
+def test_resolve_search_result_target_covers_all_corpus_shapes():
+    assert resolve_search_result_target("outside/file.md")["url"] == "/topics"
+    assert (
+        resolve_search_result_target("topics/ai/channels/Lab/videos/vid-1/insights.md")["url"]
+        == "/topics/ai/channels/Lab/videos/vid-1"
+    )
+    assert (
+        resolve_search_result_target("topics/ai/channels/Lab/synthesis.md")["url"]
+        == "/topics/ai/channels/Lab#view=synthesis"
+    )
+    assert (
+        resolve_search_result_target("topics/ai/papers/p-1/paper.md")["url"]
+        == "/topics/ai/papers/p-1"
+    )
+    assert (
+        resolve_search_result_target("topics/ai/sites/docs.org/pages/intro/content.md")["url"]
+        == "/topics/ai/sites/docs.org/pages/intro"
+    )
+    assert (
+        resolve_search_result_target("topics/ai/sites/docs.org/synthesis.md")["url"]
+        == "/topics/ai/sites/docs.org"
+    )
+    assert resolve_search_result_target("topics/ai/brief.md")["url"] == "/topics/ai#view=brief"
+    assert resolve_search_result_target("topics/ai/report.md")["url"] == "/topics/ai#view=report"
+    assert (
+        resolve_search_result_target("topics/ai/topic_synthesis.md")["url"]
+        == "/topics/ai#view=synthesis"
+    )
+
+
+def test_paper_site_report_and_search_routes(config):
+    _seed_full_topic(config)
+    client = TestClient(create_app(config), base_url="http://127.0.0.1:8899")
+
+    # Topic detail exposes Report tab and clickable paper/site links
+    topic_resp = client.get("/topics/ai")
+    assert topic_resp.status_code == 200
+    assert "AI Deep Report" in topic_resp.text
+    assert "/topics/ai/papers/paper-credal" in topic_resp.text
+    assert "/topics/ai/sites/docs.example.org" in topic_resp.text
+    assert "verified (5)" in topic_resp.text
+
+    # Paper reader + 404 on missing/traversal
+    paper_resp = client.get("/topics/ai/papers/paper-credal")
+    assert paper_resp.status_code == 200
+    assert "Credal Bounds Paper" in paper_resp.text
+    assert "A. One, B. Two, C. Three, D. Four +1 more" in paper_resp.text
+    assert "verified (5 claims)" in paper_resp.text
+    assert client.get("/topics/ai/papers/does-not-exist").status_code == 404
+    assert client.get("/topics/ai/papers/..%2Fsecret").status_code == 404
+
+    # Site detail + page detail + 404 guards
+    site_resp = client.get("/topics/ai/sites/docs.example.org")
+    assert site_resp.status_code == 200
+    assert "Temporal Query Guide" in site_resp.text
+    assert "Docs Site Synthesis" in site_resp.text
+    assert "/topics/ai/sites/docs.example.org/pages/guide" in site_resp.text
+    assert client.get("/topics/ai/sites/missing.example").status_code == 404
+
+    page_resp = client.get("/topics/ai/sites/docs.example.org/pages/guide")
+    assert page_resp.status_code == 200
+    assert "Temporal Query Guide" in page_resp.text
+    assert "1 flagged claim" in page_resp.text
+    assert "Not in page source" in page_resp.text
+    assert client.get("/topics/ai/sites/docs.example.org/pages/missing").status_code == 404
+
+    # Empty site pages dir branch
+    empty_site = config.sites_dir("ai") / "empty.example"
+    empty_site.mkdir(parents=True, exist_ok=True)
+    assert client.get("/topics/ai/sites/empty.example").status_code == 200
+
+    # Search HTML + JSON API (matching, topic filter, kind filter, nonexistent topic, empty, invalid)
+    assert client.get("/search").status_code == 200
+    html_search = client.get("/search", params={"q": "credal"})
+    assert html_search.status_code == 200
+    assert "Credal Bounds Paper" in html_search.text
+    assert "/topics/ai/papers/paper-credal" in html_search.text
+
+    api_resp = client.get("/api/search", params={"q": "credal", "topic": "ai", "kind": "paper"})
+    assert api_resp.status_code == 200
+    payload = api_resp.json()
+    assert len(payload["results"]) == 1
+    assert payload["results"][0]["label"] == "Credal Bounds Paper"
+
+    # Nonexistent topic returns empty cleanly
+    miss_topic = client.get("/api/search", params={"q": "credal", "topic": "nonexistent"})
+    assert miss_topic.status_code == 200
+    assert miss_topic.json()["results"] == []
+
+    # Over-length query fails cleanly with 400
+    long_resp = client.get("/api/search", params={"q": "x" * 5000})
+    assert long_resp.status_code == 400
+    assert long_resp.json()["error"]
+
+
+def test_search_on_empty_library_and_theme_ui_single_variant(config, monkeypatch):
+    client = TestClient(create_app(config), base_url="http://127.0.0.1:8899")
+    assert client.get("/api/search", params={"q": "anything"}).json()["results"] == []
+
+    # Single-variant ThemeCollection skips empty variant group cleanly
+    dark_only = ThemeCollection(
+        (
+            Theme(
+                name="Solo Dark",
+                slug="solo-dark",
+                variant="dark",
+                colors={"bg": "#111111", "surface": "#222222"},
+            ),
+        )
+    )
+    html = appearance_controls(dark_only)
+    assert "Dark palettes" in html
+    assert "Light palettes" not in html
+
+    # Fail-soft nav_topics when Library.get_topics raises
+    monkeypatch.setattr(
+        Library, "get_topics", lambda _self: (_ for _ in ()).throw(OSError("disk error"))
+    )
+    resp = client.get("/costs")
+    assert resp.status_code == 200
+
+
+def test_web_edge_branches_for_topics_and_server_helpers(config):
+    from distill.web.server import _is_loopback_host_header, _split_host_header
+
+    lib = Library(config)
+    lib.add_channel("empty-topic", "https://www.youtube.com/@Empty", "Empty")
+    # Video dir without insights + site without pages dir + non-dir entries
+    vdir = config.videos_dir("empty-topic", "Empty")
+    vdir.mkdir(parents=True, exist_ok=True)
+    (vdir / "file.txt").write_text("x", encoding="utf-8")
+    (vdir / "no-insights").mkdir()
+    site_no_pages = config.sites_dir("empty-topic") / "plain.example"
+    site_no_pages.mkdir(parents=True, exist_ok=True)
+    papers_dir = config.papers_dir("empty-topic")
+    papers_dir.mkdir(parents=True, exist_ok=True)
+    (papers_dir / "file.txt").write_text("x", encoding="utf-8")
+
+    client = TestClient(create_app(config), base_url="http://127.0.0.1:8899")
+    resp = client.get("/topics/empty-topic")
+    assert resp.status_code == 200
+    assert "plain.example" in resp.text
+
+    # Host header edge cases (IPv6 bracket errors, zone id, extra colons)
+    assert _split_host_header("[]") is None
+    assert _split_host_header("[::1]:8000") == ("::1", "8000")
+    assert _is_loopback_host_header("[fe80::1%25eth0]:8899") is False
+    assert _is_loopback_host_header("localhost:70000") is False
+
+
+def test_url_encoding_non_string_urls_and_topics_empty_branches(config):
+    import shutil
+
+    from distill.commands.dashboard import render_dashboard_html
+    from distill.pipeline.dashboard_data import dashboard_snapshot
+
+    lib = Library(config)
+    lib.add_channel("bare", "https://www.youtube.com/@aiml", "AI & ML #1")
+    empty_site = config.sites_dir("bare") / "empty.example"
+    empty_site.mkdir(parents=True, exist_ok=True)
+
+    vid_dir = config.videos_dir("bare", "AI & ML #1") / "vid-nonstring"
+    vid_dir.mkdir(parents=True, exist_ok=True)
+    (vid_dir / "metadata.json").write_text(
+        json.dumps({"title": "Edge Case Video", "url": 12345}),
+        encoding="utf-8",
+    )
+
+    client = TestClient(create_app(config), base_url="http://127.0.0.1:8899")
+    # Topic with no papers dir, empty site (no pages dir), and special-char channel name
+    topic_resp = client.get("/topics/bare")
+    assert topic_resp.status_code == 200
+    assert "/topics/bare/channels/AI%20%26%20ML%20%231" in topic_resp.text
+
+    # Channel without videos dir on a second channel exercises 27->25
+    lib.add_channel("bare", "https://www.youtube.com/@novids", "NoVids")
+    novids_dir = config.videos_dir("bare", "NoVids")
+    if novids_dir.exists():
+        shutil.rmtree(novids_dir)
+    assert client.get("/topics/bare").status_code == 200
+
+    # Video detail handles non-string metadata url safely (no HTTP 500)
+    vid_resp = client.get("/topics/bare/channels/AI%20%26%20ML%20%231/videos/vid-nonstring")
+    assert vid_resp.status_code == 200
+    assert "Edge Case Video" in vid_resp.text
+    assert "Watch on YouTube" not in vid_resp.text
+
+    # Standalone dashboard export uses clean singular labels
+    snapshot = dashboard_snapshot(config)
+    snapshot["total_channels"] = 1
+    snapshot["total_videos"] = 1
+    snapshot["paper_count"] = 1
+    snapshot["site_count"] = 1
+    snapshot["synthesis_count"] = 1
+    snapshot["report_count"] = 1
+    snapshot["brief_count"] = 1
+    html = render_dashboard_html("0.20.12", snapshot)
+    assert "1 channel tracked" in html
+    assert "1 video · 1 paper · 1 site" in html
+    assert "1 synthesis · 1 report · 1 brief" in html

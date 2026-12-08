@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Local web desk corpus search (`GET /search` and `GET /api/search`) backed by
+  deterministic whole-word BM25 (`distill.pipeline.search.search_corpus`, `$0`
+  spend) with explicit `source` vs `derived` origin labels and a keyboard-first
+  Command Palette (`Ctrl+K` / `Cmd+K` / `/`).
+- Read-only detail readers for papers (`/topics/{topic}/papers/{slug}`), sites
+  (`/topics/{topic}/sites/{site}`), site pages
+  (`/topics/{topic}/sites/{site}/pages/{page}`), and topic reports (new Report
+  tab on `/topics/{topic}`), all confined under `library/`.
+- Verification sidecar badges (`verified`, `flagged`, `unchecked`) and flagged
+  claim callouts across paper, site page, channel, and video views.
+- Editorial reader controls: 68ch prose measure, auto-generated sticky Table of
+  Contents with scroll-spy, Serif/Sans prose font toggle, Focus reading mode
+  (`F`), live table/card filters, and live transcript line search.
+
+### Changed
+
+- Overhauled the optional local web desk (`distill view`) and standalone HTML
+  export (`distill dashboard`) with paired sans-serif UI chrome, tabular numeric
+  alignment, refined subtle-border surface elevation derived from the 12
+  built-in and user TOML themes, a balanced 4-card bento KPI header, proportional
+  cost rollup bars, and a native `<dialog>` Appearance Studio modal replacing
+  the cramped sidebar accordion.
+- Updated `docs/assets/themes/` screenshots (`house-dark.png`, `house-light.png`,
+  `appearance-studio.png`, `reader-view.png`) and `docs/themes.md`.
+
 ## 0.20.12 (2026-12-07)
 
 ### Added

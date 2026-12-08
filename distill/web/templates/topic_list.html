@@ -4,37 +4,55 @@
 {% block title %}Topics - Distill{% endblock %}
 
 {% block content %}
-<h1>Topics</h1>
-<p class="subtitle">{{ topics|length }} topics in your library</p>
+<header class="page-header">
+  <div>
+    <h1>Topics</h1>
+    <p class="subtitle">{{ topics|length }} topic{{ 's' if topics|length != 1 else '' }} in your library</p>
+  </div>
+  {% if topics %}
+  <div class="page-actions">
+    <label for="topic-filter" class="sr-only">Filter topics</label>
+    <input type="search" id="topic-filter" class="filter-input" placeholder="Filter topics..." data-filter-input="#topics-grid" data-filter-item=".topic-link-card">
+  </div>
+  {% endif %}
+</header>
 
-<div class="topic-grid">
+{% if topics %}
+<div class="topic-grid" id="topics-grid">
   {% for t in topics %}
-  <a href="/topics/{{ t.name }}" style="text-decoration:none;color:inherit;">
-    <div class="card topic-card">
+  <a href="/topics/{{ t.name|urlseg }}" class="card topic-card topic-link-card" data-filter-text="{{ t.name }}">
+    <div class="topic-card-top">
       <div class="name">{{ t.name }}</div>
-      <div class="stats">
-        {{ t.channel_count }} channels &middot; {{ t.video_count }} videos<br>
-        {% if t.site_count %}{{ t.site_count }} sites &middot; {% endif %}
-        {% if t.paper_count %}{{ t.paper_count }} papers &middot; {% endif %}
-        {% if t.has_synthesis %}<span class="badge badge-green">synthesis</span> {% endif %}
-        {% if t.has_report %}<span class="badge badge-green">report</span> {% endif %}
-        {% if t.has_brief %}<span class="badge badge-green">brief</span> {% endif %}
-      </div>
+      <span class="topic-count num">{{ t.total_sources }} source{{ 's' if t.total_sources != 1 else '' }}</span>
     </div>
+    <div class="stats">
+      <span>{{ t.channel_count }} ch</span>
+      <span>{{ t.video_count }} video{{ '' if t.video_count == 1 else 's' }}</span>
+      {% if t.paper_count %}<span>{{ t.paper_count }} paper{{ '' if t.paper_count == 1 else 's' }}</span>{% endif %}
+      {% if t.site_count %}<span>{{ t.site_count }} site{{ '' if t.site_count == 1 else 's' }}</span>{% endif %}
+    </div>
+    {% if t.has_synthesis or t.has_report or t.has_brief %}
+    <div class="badge-row">
+      {% if t.has_synthesis %}<span class="badge badge-green">synthesis</span>{% endif %}
+      {% if t.has_report %}<span class="badge badge-info">report</span>{% endif %}
+      {% if t.has_brief %}<span class="badge badge-amber">brief</span>{% endif %}
+    </div>
+    {% endif %}
   </a>
-  {% else %}
-  <section class="card empty-state" aria-labelledby="empty-topics-title">
-    <p class="eyebrow">Start here</p>
-    <h2 id="empty-topics-title">No topics yet</h2>
-    <p>Set up Distill, then preview a source before ingesting into a topic.</p>
-    <ol>
-      <li><code>distill --cost-mode no-metered init</code></li>
-      <li><code>distill --cost-mode no-metered doctor</code></li>
-      <li><code>distill --cost-mode no-metered papers "topic" -n 5 --preview</code></li>
-      <li><code>distill --cost-mode no-metered latest "topic" -n 5 --preview</code></li>
-    </ol>
-    <p class="empty-state-note">These commands refuse API-billed routes. Use <code>paid-ok</code> only when you intend cloud model work.</p>
-  </section>
   {% endfor %}
 </div>
+{% else %}
+<section class="card empty-state" aria-labelledby="empty-topics-title">
+  <p class="eyebrow">Start here</p>
+  <h2 id="empty-topics-title">No topics yet</h2>
+  <p>Set up Distill, then preview a source before ingesting into a topic.</p>
+  <ol class="cmd-steps">
+    <li><code>distill --cost-mode no-metered init</code></li>
+    <li><code>distill --cost-mode no-metered doctor</code></li>
+    <li><code>distill --cost-mode no-metered papers "topic" -n 5 --preview</code></li>
+    <li><code>distill --cost-mode no-metered latest "topic" -n 5 --preview</code></li>
+  </ol>
+  <p class="empty-state-note">These commands refuse API-billed routes. Use <code>paid-ok</code> only when you intend cloud model work.</p>
+</section>
+{% endif %}
 {% endblock %}

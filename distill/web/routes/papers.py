@@ -1,0 +1,61 @@
+# pyright: strict
+"""Paper routes - individual paper detail reader."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, Request
+
+from distill.config import DistillConfig
+from distill.library.paths import find_artifact
+from distill.web._helpers import (
+    confine_subdir,
+    estimate_reading_stats,
+    format_authors,
+    load_verify_summary,
+    read_web_json,
+    read_web_text,
+    safe_http_url,
+)
+
+router = APIRouter()
+
+
+@router.get("/topics/{topic}/papers/{slug}")
+async def paper_detail(request: Request, topic: str, slug: str):
+    config: DistillConfig = request.app.state.config
+    templates = request.app.state.templates
+    paper_dir = confine_subdir(config.papers_dir(topic), slug)
+    if not paper_dir.is_dir():
+        raise HTTPException(status_code=404)
+
+    meta = read_web_json(paper_dir / "metadata.json", config.library_dir)
+    insights = read_web_text(find_artifact(paper_dir, "insights"), config.library_dir)
+    paper_text = read_web_text(find_artifact(paper_dir, "paper"), config.library_dir)
+    verify = load_verify_summary(paper_dir, config.library_dir)
+    reading = estimate_reading_stats(insights or paper_text)
+
+    title = str(meta.get("title") or slug.replace("-", " ").replace("_", " "))
+    authors = format_authors(meta.get("authors"))
+    external_url = safe_http_url(meta.get("url") or meta.get("pdf_url"))
+    published = str(meta.get("published") or meta.get("year") or "")
+    arxiv_id = str(meta.get("arxiv_id") or "")
+
+    return templates.TemplateResponse(
+        request,
+        "paper_detail.html",
+        {
+            "request": request,
+            "topic": topic,
+            "slug": slug,
+            "title": title,
+            "authors": authors,
+            "published": published,
+            "arxiv_id": arxiv_id,
+            "external_url": external_url,
+            "meta": meta,
+            "insights": insights,
+            "paper_text": paper_text,
+            "verify": verify,
+            "reading": reading,
+        },
+    )

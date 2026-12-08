@@ -1,17 +1,20 @@
-"""Channel routes — channel detail with video list."""
+# pyright: strict
+"""Channel routes - channel detail with video list."""
 
-from typing import cast
+from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
 from distill.config import DistillConfig
 from distill.library import Library
-from distill.library.confined import read_confined_text
 from distill.library.paths import artifact_exists, find_artifact
-from distill.parsing import LENIENT_LOCAL_JSON_ERRORS, strict_json_loads
-
-_MAX_WEB_METADATA_BYTES = 512 * 1024
-_MAX_WEB_ARTIFACT_BYTES = 4 * 1024 * 1024
+from distill.web._helpers import (
+    estimate_reading_stats,
+    load_verify_summary,
+    read_web_json,
+    read_web_text,
+    safe_http_url,
+)
 
 router = APIRouter()
 
@@ -24,23 +27,13 @@ def _collect_videos(config: DistillConfig, topic: str, channel: str) -> list[dic
     for vid_dir in videos_dir.iterdir():
         if not vid_dir.is_dir():
             continue
-        meta_text = read_confined_text(
-            vid_dir / "metadata.json",
-            config.library_dir,
-            max_bytes=_MAX_WEB_METADATA_BYTES,
-        )
-        if meta_text is None:
+        meta = read_web_json(vid_dir / "metadata.json", config.library_dir)
+        if not meta:
             continue
-        try:
-            raw = strict_json_loads(meta_text)
-        except LENIENT_LOCAL_JSON_ERRORS:
-            continue
-        if not isinstance(raw, dict):
-            continue
-        meta = cast(dict[str, object], raw)
         meta["_slug"] = vid_dir.name
         meta["_has_insights"] = artifact_exists(vid_dir, "insights")
         meta["_has_transcript"] = artifact_exists(vid_dir, "transcript", extension="txt")
+        meta["_verify"] = load_verify_summary(vid_dir, config.library_dir)
         vid_list.append(meta)
     vid_list.sort(key=lambda v: str(v.get("upload_date", "")), reverse=True)
     return vid_list
@@ -48,31 +41,20 @@ def _collect_videos(config: DistillConfig, topic: str, channel: str) -> list[dic
 
 @router.get("/topics/{topic}/channels/{channel}")
 async def channel_detail(request: Request, topic: str, channel: str):
-    config = request.app.state.config
+    config: DistillConfig = request.app.state.config
     templates = request.app.state.templates
     lib = Library(config)
 
     ch_info = lib.get_channel_by_name(topic, channel)
+    channel_url = safe_http_url(ch_info.url if ch_info else None)
     videos = _collect_videos(config, topic, channel)
     channel_dir = config.channel_dir(topic, channel)
 
-    synthesis = (
-        read_confined_text(
-            find_artifact(channel_dir, "synthesis", identity=f"{topic}_{channel}"),
-            config.library_dir,
-            max_bytes=_MAX_WEB_ARTIFACT_BYTES,
-        )
-        or ""
+    synthesis = read_web_text(
+        find_artifact(channel_dir, "synthesis", identity=f"{topic}_{channel}"),
+        config.library_dir,
     )
-
-    context = (
-        read_confined_text(
-            channel_dir / "channel_context.md",
-            config.library_dir,
-            max_bytes=_MAX_WEB_ARTIFACT_BYTES,
-        )
-        or ""
-    )
+    context = read_web_text(channel_dir / "channel_context.md", config.library_dir)
 
     return templates.TemplateResponse(
         request,
@@ -82,8 +64,10 @@ async def channel_detail(request: Request, topic: str, channel: str):
             "topic": topic,
             "channel": channel,
             "ch_info": ch_info,
+            "channel_url": channel_url,
             "videos": videos,
             "synthesis": synthesis,
+            "synthesis_stats": estimate_reading_stats(synthesis),
             "context": context,
             "video_count": len(videos),
         },

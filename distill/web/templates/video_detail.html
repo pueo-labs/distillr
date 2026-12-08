@@ -1,25 +1,47 @@
 {% extends "base.html" %}
 {% set active_nav = "topics" %}
+{% set active_topic = topic %}
 
 {% block title %}{{ meta.get('title', 'Video') }} - Distill{% endblock %}
 
 {% block content %}
-<div class="breadcrumb">
-  <a href="/topics">Topics</a><span class="sep">/</span><a href="/topics/{{ topic }}">{{ topic }}</a><span class="sep">/</span><a href="/topics/{{ topic }}/channels/{{ channel }}">{{ channel }}</a><span class="sep">/</span>Video
-</div>
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="/topics">Topics</a><span class="sep">/</span><a href="/topics/{{ topic|urlseg }}">{{ topic }}</a><span class="sep">/</span><a href="/topics/{{ topic|urlseg }}/channels/{{ channel|urlseg }}">{{ channel }}</a><span class="sep">/</span><span aria-current="page">Video</span>
+</nav>
 
-<h1>{{ meta.get('title', 'Unknown Video') }}</h1>
-<p class="subtitle">
-  {{ meta.get('upload_date', '')|format_date }}
-  &middot; {{ meta.get('duration', 0)|duration }}
-  &middot; {{ channel }}
-  {% if meta.get('url', '').startswith(('http://', 'https://')) %}
-  &middot; <a href="{{ meta.url }}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a>
-  {% endif %}
-  {% if meta.get('analysis_mode') %}
-  &middot; <span class="badge badge-gray">{{ meta.analysis_mode }}</span>
-  {% endif %}
-</p>
+<header class="page-header">
+  <div>
+    <h1>{{ meta.get('title', 'Unknown Video') }}</h1>
+    <p class="subtitle">
+      <span class="num">{{ meta.get('upload_date', '')|format_date }}</span>
+      &middot; <span class="num">{{ meta.get('duration', 0)|duration }}</span>
+      &middot; {{ channel }}
+      {% if reading.minutes %}&middot; {{ reading.minutes }} min read{% endif %}
+      {% if external_url %}
+      &middot; <a href="{{ external_url }}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a>
+      {% endif %}
+    </p>
+  </div>
+  <div class="badge-row">
+    {% if meta.get('analysis_mode') %}<span class="badge badge-gray">{{ meta.analysis_mode }}</span>{% endif %}
+    {% if verify %}
+      {% if verify.status == 'verified' %}<span class="badge badge-green">verified ({{ verify.checked }} claim{{ '' if verify.checked == 1 else 's' }})</span>
+      {% elif verify.status == 'flagged' %}<span class="badge badge-red">{{ verify.flag_count }} flagged claim{{ '' if verify.flag_count == 1 else 's' }}</span>
+      {% else %}<span class="badge badge-gray">unchecked</span>{% endif %}
+    {% endif %}
+  </div>
+</header>
+
+{% if verify and verify.flags %}
+<section class="card evidence-callout" aria-label="Verification flags">
+  <h3>Flagged verification items</h3>
+  <ul class="clean item-list">
+    {% for flag in verify.flags %}
+    <li><span class="badge badge-red">{{ flag.kind }}</span> <code>{{ flag.token }}</code> <span class="muted">{{ flag.context }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 
 <div class="tabs" role="tablist" aria-label="Video views">
   <button class="tab active" id="video-tab-insights" role="tab" aria-selected="true" aria-controls="tab-insights" tabindex="0">Insights</button>
@@ -29,26 +51,60 @@
 
 <div id="tab-insights" class="tab-content active" role="tabpanel" aria-labelledby="video-tab-insights" tabindex="0">
   {% if insights %}
-  <div class="card">
-    <div class="md-content">{{ insights|strip_frontmatter|markdown|safe }}</div>
+  <div class="reader-toolbar">
+    <div class="reader-meta">
+      <span class="badge badge-info">video insights</span>
+      {% if reading.words %}<span>{{ "{:,}".format(reading.words) }} words</span>{% endif %}
+    </div>
+    <div class="reader-actions">
+      <button type="button" class="btn btn-ghost btn-sm" data-font-toggle>Serif / Sans</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-focus-toggle>Focus (F)</button>
+    </div>
+  </div>
+  <div class="reader-layout" data-reader>
+    <article class="card reader-body">
+      <div class="md-content">{{ insights|strip_frontmatter|markdown|safe }}</div>
+    </article>
+    <aside class="reader-toc" data-toc aria-label="Table of contents" hidden></aside>
   </div>
   {% else %}
-  <div class="card"><p style="color:var(--muted)">No insights generated yet.</p></div>
+  <div class="card empty-inline"><p class="muted">No insights generated yet.</p></div>
   {% endif %}
 </div>
 
 {% if transcript %}
 <div id="tab-transcript" class="tab-content" role="tabpanel" aria-labelledby="video-tab-transcript" tabindex="0" hidden>
   <div class="card">
-    <div class="transcript">{{ transcript }}</div>
-    <p style="color:var(--muted);margin-top:8px;font-size:0.85rem;">{{ transcript|length|string }} characters</p>
+    <div class="card-head">
+      <h2>Source Transcript</h2>
+      <div class="transcript-controls">
+        <label for="transcript-search" class="sr-only">Filter transcript lines</label>
+        <input type="search" id="transcript-search" class="filter-input" placeholder="Search transcript..." data-transcript-filter="#transcript-body">
+        <span class="card-meta tabular" data-transcript-status>{{ "{:,}".format(transcript|length) }} characters</span>
+      </div>
+    </div>
+    <div class="transcript" id="transcript-body">{{ transcript }}</div>
   </div>
 </div>
 {% endif %}
 
 <div id="tab-metadata" class="tab-content" role="tabpanel" aria-labelledby="video-tab-metadata" tabindex="0" hidden>
   <div class="card">
-    <pre style="font-size:0.88rem;">{{ meta|tojson(indent=2) }}</pre>
+    <h2>Captured Metadata</h2>
+    <dl class="meta-grid">
+      {% for key, val in meta.items() %}
+      {% if val is string or val is number %}
+      <div class="meta-pair">
+        <dt>{{ key }}</dt>
+        <dd class="mono">{{ val }}</dd>
+      </div>
+      {% endif %}
+      {% endfor %}
+    </dl>
+    <details class="raw-json">
+      <summary>Raw JSON</summary>
+      <pre class="code-block">{{ meta|tojson(indent=2) }}</pre>
+    </details>
   </div>
 </div>
 {% endblock %}

@@ -4,16 +4,23 @@
 {% block title %}Costs - Distill{% endblock %}
 
 {% block content %}
-<h1>Costs</h1>
-{% if cost_history.complete and cost_aggregate_available %}
-<p class="subtitle">Total spend: ${{ "%.2f"|format(total_spend) }}</p>
-{% else %}
-<p class="subtitle">Totals and rollups are unavailable. Retained valid runs are shown below.</p>
-<section class="card" role="status" aria-labelledby="cost-integrity-title">
+<header class="page-header">
+  <div>
+    <h1>Costs</h1>
+    {% if cost_history.complete and cost_aggregate_available %}
+    <p class="subtitle">Total spend: <span class="num">${{ "%.2f"|format(total_spend) }}</span> across {{ total_runs }} logged run{{ 's' if total_runs != 1 else '' }}</p>
+    {% else %}
+    <p class="subtitle">Totals and rollups are unavailable. Retained valid runs are shown below.</p>
+    {% endif %}
+  </div>
+</header>
+
+{% if not (cost_history.complete and cost_aggregate_available) %}
+<section class="card evidence-callout" role="status" aria-labelledby="cost-integrity-title">
   <p class="eyebrow">Evidence warning</p>
   <h2 id="cost-integrity-title">{% if cost_history.complete %}Cost total is unavailable{% else %}Cost history is incomplete{% endif %}</h2>
   <p>{{ cost_history_message }}</p>
-  <p>Repair the ledger before relying on historical totals, topic rollups, or source rollups.</p>
+  <p class="muted">Repair the ledger before relying on historical totals, topic rollups, or source rollups.</p>
 </section>
 {% endif %}
 
@@ -22,7 +29,7 @@
   <p class="eyebrow">Operator view</p>
   <h2 id="empty-costs-title">No spend recorded yet</h2>
   <p>Cost rows appear after a real or preview run that uses a model route. Local operational evidence stays on disk; Distill does not phone home for product analytics.</p>
-  <ol>
+  <ol class="cmd-steps">
     <li>Ledger: <code>{{ cost_log_path }}</code> (legacy: <code>{{ legacy_cost_log_path }}</code>)</li>
     <li>Per-call tokens: <code>{{ telemetry_path }}</code></li>
     <li>CLI: <code>distill costs</code> or <code>distill --json costs</code></li>
@@ -31,90 +38,117 @@
   <p class="empty-state-note">If you expected spend here, run <code>distill --cost-mode no-metered doctor</code> and confirm the active library path and cost mode.</p>
 </section>
 {% else %}
+{% if topic_rollups or source_rollups %}
 <div class="grid-2">
   {% if topic_rollups %}
-  <div class="card">
-    <h2>By Topic (30d)</h2>
-    <table>
-      <caption class="sr-only">Cost by topic over 30 days</caption>
-      <thead><tr><th scope="col">Topic</th><th scope="col">Cost</th><th scope="col">Runs</th></tr></thead>
-      <tbody>
-        {% for topic_name, cost, runs in topic_rollups %}
-        <tr>
-          <td><a href="/topics/{{ topic_name }}">{{ topic_name }}</a></td>
-          <td>${{ "%.2f"|format(cost) }}</td>
-          <td>{{ runs }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  <section class="card table-card">
+    <div class="card-head">
+      <h2>By Topic (30d)</h2>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <caption class="sr-only">Cost by topic over 30 days</caption>
+        <thead><tr><th scope="col">Topic</th><th scope="col" class="num">Cost</th><th scope="col" class="num">Runs</th></tr></thead>
+        <tbody>
+          {% for topic_name, cost, runs in topic_rollups %}
+          {% set pct = ((cost / max_topic_cost) * 100) if max_topic_cost > 0 else 0 %}
+          <tr>
+            <td>
+              <a href="/topics/{{ topic_name|urlseg }}" class="table-link">{{ topic_name }}</a>
+              <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="width: {{ '%.1f'|format(pct) }}%;"></div></div>
+            </td>
+            <td class="num">${{ "%.2f"|format(cost) }}</td>
+            <td class="num muted">{{ runs }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
   {% endif %}
 
   {% if source_rollups %}
-  <div class="card">
-    <h2>By Source (30d)</h2>
+  <section class="card table-card">
+    <div class="card-head">
+      <h2>By Source (30d)</h2>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <caption class="sr-only">Cost by source over 30 days</caption>
+        <thead><tr><th scope="col">Source</th><th scope="col" class="num">Cost</th><th scope="col" class="num">Runs</th></tr></thead>
+        <tbody>
+          {% for source, cost, runs in source_rollups %}
+          {% set pct = ((cost / max_source_cost) * 100) if max_source_cost > 0 else 0 %}
+          <tr>
+            <td>
+              <span>{{ source }}</span>
+              <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="width: {{ '%.1f'|format(pct) }}%;"></div></div>
+            </td>
+            <td class="num">${{ "%.2f"|format(cost) }}</td>
+            <td class="num muted">{{ runs }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if biggest_prompts %}
+<section class="card table-card">
+  <div class="card-head">
+    <h2>Biggest Prompts</h2>
+    <span class="card-meta">Top token calls from local telemetry</span>
+  </div>
+  <div class="table-wrap">
     <table>
-      <caption class="sr-only">Cost by source over 30 days</caption>
-      <thead><tr><th scope="col">Source</th><th scope="col">Cost</th><th scope="col">Runs</th></tr></thead>
+      <caption class="sr-only">Largest prompts by token count</caption>
+      <thead><tr><th scope="col">When</th><th scope="col">Workload</th><th scope="col">Call Type</th><th scope="col">Model</th><th scope="col">Provider</th><th scope="col" class="num">Tokens</th><th scope="col" class="num">Time</th></tr></thead>
       <tbody>
-        {% for source, cost, runs in source_rollups %}
+        {% for record in biggest_prompts %}
         <tr>
-          <td>{{ source }}</td>
-          <td>${{ "%.2f"|format(cost) }}</td>
-          <td>{{ runs }}</td>
+          <td class="muted tabular">{{ record.timestamp|format_timestamp }}</td>
+          <td>{{ record.workload_tag or '-' }}</td>
+          <td><span class="badge badge-gray">{{ record.call_type or '-' }}</span></td>
+          <td class="mono">{{ record.model or '-' }}</td>
+          <td>{{ record.provider or '-' }}</td>
+          <td class="num">{{ record.tokens_label }}</td>
+          <td class="muted num">{{ "%.1f"|format(record.elapsed_seconds|float) }}s</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-  {% endif %}
-</div>
-
-{% if biggest_prompts %}
-<div class="card" style="margin-top:16px;">
-  <h2>Biggest Prompts</h2>
-  <table>
-    <caption class="sr-only">Largest prompts by token count</caption>
-    <thead><tr><th scope="col">When</th><th scope="col">Workload</th><th scope="col">Call Type</th><th scope="col">Model</th><th scope="col">Provider</th><th scope="col">Tokens</th><th scope="col">Time</th></tr></thead>
-    <tbody>
-      {% for record in biggest_prompts %}
-      <tr>
-        <td>{{ record.timestamp|format_timestamp }}</td>
-        <td>{{ record.workload_tag or '-' }}</td>
-        <td>{{ record.call_type or '-' }}</td>
-        <td>{{ record.model or '-' }}</td>
-        <td>{{ record.provider or '-' }}</td>
-        <td>{{ record.tokens_label }}</td>
-        <td>{{ "%.1f"|format(record.elapsed_seconds|float) }}s</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
+</section>
 {% endif %}
 
-<div class="card" style="margin-top:16px;">
-  <h2>Recent Runs</h2>
-  <table>
-    <caption class="sr-only">Recent costed runs</caption>
-    <thead><tr><th scope="col">When</th><th scope="col">Command</th><th scope="col">Topic</th><th scope="col">Cost</th><th scope="col">Time</th><th scope="col">Videos</th></tr></thead>
-    <tbody>
-      {% for entry in entries %}
-      {% set meta = entry.get('metadata', {}) or {} %}
-      <tr>
-        <td>{{ entry.get('timestamp', '')|format_timestamp }}</td>
-        <td>{{ entry.get('command', 'unknown') }}</td>
-        <td>{% if meta.get('topic') %}<a href="/topics/{{ meta.topic }}">{{ meta.topic }}</a>{% else %}-{% endif %}</td>
-        <td>${{ "%.2f"|format(entry.get('actual_cost', 0)|float) }}</td>
-        <td>{{ "%.1f"|format(entry.get('elapsed_seconds', 0)|float) }}s</td>
-        <td>{{ meta.get('videos_processed', '-') }}</td>
-      </tr>
-      {% else %}
-      <tr><td colspan="6" style="color:var(--muted)">No runs logged yet</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
+<section class="card table-card">
+  <div class="card-head">
+    <h2>Recent Runs</h2>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <caption class="sr-only">Recent costed runs</caption>
+      <thead><tr><th scope="col">When</th><th scope="col">Command</th><th scope="col">Topic</th><th scope="col" class="num">Cost</th><th scope="col" class="num">Time</th><th scope="col" class="num">Videos</th></tr></thead>
+      <tbody>
+        {% for entry in entries %}
+        {% set meta = entry.get('metadata', {}) or {} %}
+        <tr>
+          <td class="muted tabular">{{ entry.get('timestamp', '')|format_timestamp }}</td>
+          <td class="mono">{{ entry.get('command', 'unknown') }}</td>
+          <td>{% if meta.get('topic') %}<a href="/topics/{{ meta.topic|urlseg }}" class="table-link">{{ meta.topic }}</a>{% else %}-{% endif %}</td>
+          <td class="num">${{ "%.2f"|format(entry.get('actual_cost', 0)|float) }}</td>
+          <td class="muted num">{{ "%.1f"|format(entry.get('elapsed_seconds', 0)|float) }}s</td>
+          <td class="muted num">{{ meta.get('videos_processed', '-') }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="muted">No runs logged yet</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% endif %}
 {% endblock %}
