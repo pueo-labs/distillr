@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% set active_nav = "topics" %}
+{% set active_topic = topic %}
+
+{% block title %}{{ site }} - Distill{% endblock %}
+
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="/topics">Topics</a><span class="sep">/</span><a href="/topics/{{ topic|urlseg }}">{{ topic }}</a><span class="sep">/</span><a href="/topics/{{ topic|urlseg }}#view=sites">Sites</a><span class="sep">/</span><span aria-current="page">{{ site }}</span>
+</nav>
+
+<header class="page-header">
+  <div>
+    <h1>{{ site }}</h1>
+    <p class="subtitle">
+      {{ page_count }} captured page{{ 's' if page_count != 1 else '' }}
+      {% if seed_url %} &middot; <a href="{{ seed_url }}" target="_blank" rel="noopener noreferrer">Open site</a>{% endif %}
+    </p>
+  </div>
+  {% if pages %}
+  <div class="page-actions">
+    <label for="site-page-filter" class="sr-only">Filter pages</label>
+    <input type="search" id="site-page-filter" class="filter-input" placeholder="Filter pages..." data-filter-input="#site-pages-table" data-filter-item="tbody tr">
+  </div>
+  {% endif %}
+</header>
+
+<div class="tabs" role="tablist" aria-label="Site views">
+  <button class="tab active" id="site-tab-pages" role="tab" aria-selected="true" aria-controls="tab-pages" tabindex="0">Pages ({{ page_count }})</button>
+  {% if synthesis %}<button class="tab" id="site-tab-synthesis" role="tab" aria-selected="false" aria-controls="tab-synthesis" tabindex="-1">Site Synthesis</button>{% endif %}
+</div>
+
+<div id="tab-pages" class="tab-content active" role="tabpanel" aria-labelledby="site-tab-pages" tabindex="0">
+  <div class="card table-card">
+    <div class="table-wrap">
+      <table id="site-pages-table">
+        <caption class="sr-only">Captured pages in {{ site }}</caption>
+        <thead>
+          <tr>
+            <th scope="col" class="num">#</th>
+            <th scope="col">Page</th>
+            <th scope="col">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in pages %}
+          <tr data-filter-text="{{ p.title }} {{ p.slug }}">
+            <td class="muted num">{{ loop.index }}</td>
+            <td>
+              <a href="/topics/{{ topic|urlseg }}/sites/{{ site|urlseg }}/pages/{{ p.slug|urlseg }}" class="table-link">{{ p.title }}</a>
+              {% if p.url %}<div class="muted small truncate">{{ p.url }}</div>{% endif %}
+            </td>
+            <td>
+              <span class="badge-row-inline">
+                {% if p.has_insights %}<span class="badge badge-green">insights</span>
+                {% elif p.has_content %}<span class="badge badge-amber">captured</span>
+                {% else %}<span class="badge badge-gray">empty</span>{% endif %}
+                {% if p.verify %}
+                  {% if p.verify.status == 'verified' %}<span class="badge badge-info">verified</span>
+                  {% elif p.verify.status == 'flagged' %}<span class="badge badge-red">{{ p.verify.flag_count }} flagged</span>{% endif %}
+                {% endif %}
+              </span>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="3" class="muted">No captured pages yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+{% if synthesis %}
+<div id="tab-synthesis" class="tab-content" role="tabpanel" aria-labelledby="site-tab-synthesis" tabindex="0" hidden>
+  <div class="reader-toolbar">
+    <div class="reader-meta"><span class="badge badge-info">site synthesis</span></div>
+    <div class="reader-actions">
+      <button type="button" class="btn btn-ghost btn-sm" data-font-toggle>Serif / Sans</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-focus-toggle>Focus (F)</button>
+    </div>
+  </div>
+  <div class="reader-layout" data-reader>
+    <article class="card reader-body">
+      <div class="md-content">{{ synthesis|strip_frontmatter|markdown|safe }}</div>
+    </article>
+    <aside class="reader-toc" data-toc aria-label="Table of contents" hidden></aside>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

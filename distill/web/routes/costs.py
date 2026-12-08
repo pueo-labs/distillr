@@ -1,7 +1,11 @@
-"""Cost routes — spending history and rollups."""
+# pyright: strict
+"""Cost routes - spending history and rollups."""
+
+from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
+from distill.config import DistillConfig
 from distill.llm.telemetry import top_n_by_tokens
 from distill.pipeline.cost_history import (
     cost_history_integrity_message,
@@ -19,10 +23,9 @@ router = APIRouter()
 
 @router.get("/costs")
 async def costs_page(request: Request):
-    config = request.app.state.config
+    config: DistillConfig = request.app.state.config
     templates = request.app.state.templates
 
-    # Check new location first, fall back to old
     ops_log = config.library_dir / ".distill" / "cost_log.jsonl"
     legacy_log = config.library_dir / "cost_log.jsonl"
     cost_log = select_cost_log_path(config.library_dir) or ops_log
@@ -35,6 +38,8 @@ async def costs_page(request: Request):
         topic_cost_rollups(all_entries, days=30, limit=10) if aggregate_available else []
     )
     source_rollups = source_cost_rollups(all_entries, days=30) if aggregate_available else []
+    max_topic_cost = max((cost for _, cost, _ in topic_rollups), default=0.0)
+    max_source_cost = max((cost for _, cost, _ in source_rollups), default=0.0)
     biggest_prompts = [
         {
             "timestamp": record.timestamp,
@@ -55,6 +60,7 @@ async def costs_page(request: Request):
         {
             "request": request,
             "entries": list(reversed(recent_entries)),
+            "total_runs": len(all_entries),
             "total_spend": total_spend,
             "cost_aggregate_available": aggregate_available,
             "cost_history": cost_scan.coverage(),
@@ -70,6 +76,8 @@ async def costs_page(request: Request):
             ),
             "topic_rollups": topic_rollups,
             "source_rollups": source_rollups,
+            "max_topic_cost": max_topic_cost,
+            "max_source_cost": max_source_cost,
             "biggest_prompts": biggest_prompts,
             "cost_log_path": str(ops_log),
             "legacy_cost_log_path": str(legacy_log),

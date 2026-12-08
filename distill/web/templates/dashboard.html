@@ -5,8 +5,19 @@
 
 {% block content %}
 <div id="dashboard-content" hx-get="/" hx-trigger="every 60s" hx-select="#dashboard-content" hx-swap="outerHTML">
-  <h1>Dashboard</h1>
-  <p class="subtitle">v{{ version }}</p>
+  <header class="page-header">
+    <div>
+      <div class="page-title-row">
+        <h1>Dashboard</h1>
+        <span class="version-pill">v{{ version }}</span>
+      </div>
+      <p class="subtitle">Local research desk over plain-Markdown corpus files</p>
+    </div>
+    <div class="page-actions">
+      <a href="/search" class="btn btn-secondary btn-sm">Search corpus</a>
+      <a href="/topics" class="btn btn-primary btn-sm">Browse topics</a>
+    </div>
+  </header>
 
 {% set has_corpus = topics or total_videos or site_count or paper_count %}
 {% if not has_corpus %}
@@ -14,7 +25,7 @@
   <p class="eyebrow">Start here</p>
   <h2 id="empty-dashboard-title">Build your first corpus</h2>
   <p>Initialize Distill, verify the local setup, then preview a source before you ingest it.</p>
-  <ol>
+  <ol class="cmd-steps">
     <li><code>distill --cost-mode no-metered init</code></li>
     <li><code>distill --cost-mode no-metered doctor</code></li>
     <li><code>distill --cost-mode no-metered papers "topic" -n 5 --preview</code></li>
@@ -22,157 +33,190 @@
   <p class="empty-state-note">These commands refuse API-billed routes. Use <code>distill --cost-mode paid-ok init</code> only when you intend live cloud-key validation.</p>
 </section>
 {% else %}
-<div class="metrics">
-  {% for label, value in [
-    ("Topics", topics|length|string),
-    ("Channels", total_channels|string),
-    ("Videos", total_videos|string),
-    ("Sites", site_count|string),
-    ("Papers", paper_count|string),
-    ("Recent Spend", "$%.2f"|format(recent_spend) if recent_spend is not none else "Unavailable"),
-    ("Next Sweep", "$%.2f"|format(next_sweep_cost))
-  ] %}
+<section class="metrics" aria-label="Corpus overview">
   <div class="card metric">
-    <div class="label">{{ label }}</div>
-    <div class="value">{{ value }}</div>
+    <div class="label">Topics</div>
+    <div class="value">{{ topics|length }}</div>
+    <div class="metric-meta">{{ total_channels }} channel{{ '' if total_channels == 1 else 's' }} tracked</div>
   </div>
-  {% endfor %}
-</div>
+  <div class="card metric">
+    <div class="label">Captured Sources</div>
+    <div class="value">{{ total_videos + paper_count + site_count }}</div>
+    <div class="metric-meta">{{ total_videos }} video{{ '' if total_videos == 1 else 's' }} &middot; {{ paper_count }} paper{{ '' if paper_count == 1 else 's' }} &middot; {{ site_count }} site{{ '' if site_count == 1 else 's' }}</div>
+  </div>
+  <div class="card metric">
+    <div class="label">Compiled Outputs</div>
+    <div class="value">{{ synthesis_count + report_count + brief_count }}</div>
+    <div class="metric-meta">{{ synthesis_count }} synthes{{ 'is' if synthesis_count == 1 else 'es' }} &middot; {{ report_count }} report{{ '' if report_count == 1 else 's' }} &middot; {{ brief_count }} brief{{ '' if brief_count == 1 else 's' }}</div>
+  </div>
+  <div class="card metric">
+    <div class="label">Recent Spend</div>
+    <div class="value">{% if recent_spend is not none %}${{ "%.2f"|format(recent_spend) }}{% else %}Unavailable{% endif %}</div>
+    <div class="metric-meta">Next sweep: ${{ "%.2f"|format(next_sweep_cost) }}</div>
+  </div>
+</section>
 
-<div class="grid-3">
-  <div class="card">
-    <h2>Stay Current</h2>
-    <ul class="clean">
+<div class="bento-main">
+  <section class="card">
+    <div class="card-head">
+      <h2>Stay Current</h2>
+      <a href="/topics" class="card-link">All topics</a>
+    </div>
+    <ul class="clean item-list">
       {% for t in topics[:8] %}
-      <li><a href="/topics/{{ t }}">{{ t }}</a> <span style="color:var(--muted)">{{ lib.get_channels(t)|length }} ch</span></li>
+      <li class="item-row">
+        <a href="/topics/{{ t|urlseg }}" class="item-title">{{ t }}</a>
+        <span class="item-meta">{{ lib.get_channels(t)|length }} ch</span>
+      </li>
       {% endfor %}
     </ul>
 
     {% if watchlist %}
-    <h3 style="margin-top:16px;">Channel Watches</h3>
-    <ul class="clean">
+    <h3 class="sub-heading">Channel Watches</h3>
+    <ul class="clean item-list">
       {% for w in watchlist[:6] %}
-      <li><a href="/topics/{{ w.topic }}/channels/{{ w.name }}">{{ w.name }}</a> <span style="color:var(--muted)">{{ w.topic }} / {{ w.days }}d</span></li>
+      <li class="item-row">
+        <a href="/topics/{{ w.topic|urlseg }}/channels/{{ w.name|urlseg }}" class="item-title">{{ w.name }}</a>
+        <span class="item-meta">{{ w.topic }} &middot; {{ w.days }}d</span>
+      </li>
       {% endfor %}
     </ul>
     {% endif %}
 
     {% if topic_watchlist %}
-    <h3 style="margin-top:16px;">Topic Watches</h3>
-    <ul class="clean">
+    <h3 class="sub-heading">Topic Watches</h3>
+    <ul class="clean item-list">
       {% for tw in topic_watchlist[:6] %}
-      <li>
-        {{ tw.name }}
-        <span style="color:var(--muted)">{{ tw.cadence }} / {{ tw.days }}d / {{ tw.limit }} picks</span>
-        {% if tw.paused %}<span class="badge badge-amber">paused</span>{% endif %}
+      <li class="item-row">
+        <span class="item-title">{{ tw.name }}</span>
+        <span class="item-meta">
+          {{ tw.cadence }} &middot; {{ tw.days }}d &middot; {{ tw.limit }} picks
+          {% if tw.paused %}<span class="badge badge-amber">paused</span>{% endif %}
+        </span>
       </li>
       {% endfor %}
     </ul>
     {% endif %}
-  </div>
+  </section>
 
-  <div class="card">
-    <h2>Learn Fast</h2>
-    <ul class="clean">
-      <li>{{ synthesis_count }} topic syntheses</li>
-      <li>{{ report_count }} reports / {{ brief_count }} briefs</li>
-      <li>{{ page_count }} site pages</li>
-    </ul>
-
-    <h3 style="margin-top:16px;">What Changed</h3>
-    <ul class="clean">
+  <section class="card">
+    <div class="card-head">
+      <h2>What Changed</h2>
+      <span class="card-meta">{{ synthesis_count }} synthes{{ 'is' if synthesis_count == 1 else 'es' }} &middot; {{ page_count }} page{{ '' if page_count == 1 else 's' }}</span>
+    </div>
+    <ul class="clean item-list">
       {% if topic_changes %}
         {% for topic_name, summary in topic_changes %}
-        <li><a href="/topics/{{ topic_name }}">{{ topic_name }}</a> &middot; {{ summary }}</li>
+        <li class="change-row">
+          <a href="/topics/{{ topic_name|urlseg }}" class="item-title">{{ topic_name }}</a>
+          <span class="change-summary">{{ summary }}</span>
+        </li>
         {% endfor %}
       {% elif recent_artifacts %}
         {% for mtime, kind, label in recent_artifacts %}
-        <li>{{ kind }}: {{ label }} <span style="color:var(--muted)">{{ mtime.strftime('%b %d %I:%M %p') }}</span></li>
+        <li class="item-row">
+          <span class="item-title"><span class="badge badge-gray">{{ kind }}</span> {{ label }}</span>
+          <span class="item-meta tabular">{{ mtime.strftime('%b %d %I:%M %p') }}</span>
+        </li>
         {% endfor %}
       {% else %}
-        <li style="color:var(--muted)">No recent changes</li>
+        <li class="muted-note">No recent changes recorded</li>
       {% endif %}
     </ul>
-  </div>
 
-  <div class="card">
-    <h2>Build Corpus</h2>
-    <ul class="clean">
-      <li>{{ total_videos }} video insights ({{ full_videos }} full / {{ scan_videos }} scan)</li>
-      <li>{{ site_count }} sites / {{ page_count }} pages</li>
-      <li>{{ paper_count }} papers</li>
-    </ul>
+    <h3 class="sub-heading">Corpus Composition</h3>
+    <div class="stat-pills">
+      <span class="stat-pill"><strong>{{ total_videos }}</strong> video{{ '' if total_videos == 1 else 's' }} ({{ full_videos }} full / {{ scan_videos }} scan)</span>
+      <span class="stat-pill"><strong>{{ site_count }}</strong> site{{ '' if site_count == 1 else 's' }} ({{ page_count }} page{{ '' if page_count == 1 else 's' }})</span>
+      <span class="stat-pill"><strong>{{ paper_count }}</strong> paper{{ '' if paper_count == 1 else 's' }}</span>
+      <span class="stat-pill"><strong>{{ report_count }}</strong> report{{ '' if report_count == 1 else 's' }} / <strong>{{ brief_count }}</strong> brief{{ '' if brief_count == 1 else 's' }}</span>
+    </div>
+  </section>
 
-    {% if topic_spend_rollups %}
-    <h3 style="margin-top:16px;">Top Spend (30d)</h3>
-    <ul class="clean">
-      {% for topic_name, cost, runs in topic_spend_rollups %}
-      <li>{{ topic_name }} &middot; ${{ "%.2f"|format(cost) }} / {{ runs }} runs</li>
+  <section class="card">
+    <div class="card-head">
+      <h2>Needs Attention</h2>
+      <span class="card-meta">Evidence &amp; run health</span>
+    </div>
+    <div class="attention-stack">
+      {% if latest_results.get('failed') %}
+      <div class="attention-item">Latest run failed items: {{ latest_results.failed }}</div>
+      {% endif %}
+      {% if latest_issues %}
+      <div class="attention-item">Latest run issues: {{ latest_issues|length }}</div>
+      {% endif %}
+      {% for msg in stale_topic_watches[:5] %}
+      <div class="attention-item">{{ msg }}</div>
+      {% endfor %}
+      {% for msg in corpus_health_warnings[:5] %}
+      <div class="attention-item">{{ msg }}</div>
+      {% endfor %}
+      {% for msg in budget_messages[:5] %}
+      <div class="attention-item">{{ msg }}</div>
+      {% endfor %}
+      {% for item in cost_warnings[:5] %}
+      <div class="attention-item">{{ item.message }}</div>
+      {% endfor %}
+      {% if not latest_results.get('failed') and not latest_issues and not stale_topic_watches and not corpus_health_warnings and not budget_messages and not cost_warnings %}
+        {% if recent_runs %}
+        <div class="attention-item ok">No immediate issues from the latest run logs</div>
+        {% else %}
+        <div class="attention-item ok">No run issues logged yet. Issues appear after ingest or watch runs.</div>
+        {% endif %}
+      {% endif %}
+    </div>
+
+    {% if topic_spend_rollups or source_spend_rollups %}
+    <h3 class="sub-heading">30-Day Spend</h3>
+    <ul class="clean item-list">
+      {% for topic_name, cost, runs in topic_spend_rollups[:4] %}
+      <li class="item-row">
+        <a href="/topics/{{ topic_name|urlseg }}" class="item-title">{{ topic_name }}</a>
+        <span class="item-meta num">${{ "%.2f"|format(cost) }} &middot; {{ runs }} run{{ '' if runs == 1 else 's' }}</span>
+      </li>
+      {% endfor %}
+      {% for source, cost, runs in source_spend_rollups[:3] %}
+      <li class="item-row">
+        <span class="item-title">{{ source }}</span>
+        <span class="item-meta num">${{ "%.2f"|format(cost) }} &middot; {{ runs }} run{{ '' if runs == 1 else 's' }}</span>
+      </li>
       {% endfor %}
     </ul>
     {% endif %}
-
-    {% if source_spend_rollups %}
-    <h3 style="margin-top:16px;">By Source (30d)</h3>
-    <ul class="clean">
-      {% for source, cost, runs in source_spend_rollups %}
-      <li>{{ source }} &middot; ${{ "%.2f"|format(cost) }} / {{ runs }} runs</li>
-      {% endfor %}
-    </ul>
-    {% endif %}
-  </div>
+  </section>
 </div>
 
-<div class="grid-2">
-  <div class="card">
+<section class="card table-card">
+  <div class="card-head">
     <h2>Recent Activity</h2>
+    <a href="/costs" class="card-link">Full cost ledger</a>
+  </div>
+  <div class="table-wrap">
     <table>
       <caption class="sr-only">Recent activity</caption>
-      <thead><tr><th scope="col">When</th><th scope="col">Command</th><th scope="col">Cost</th><th scope="col">Time</th></tr></thead>
+      <thead>
+        <tr>
+          <th scope="col">When</th>
+          <th scope="col">Command</th>
+          <th scope="col" class="num">Cost</th>
+          <th scope="col" class="num">Time</th>
+        </tr>
+      </thead>
       <tbody>
         {% for entry in recent_runs|reverse %}
         <tr>
-          <td>{{ entry.get('timestamp', '')|format_timestamp }}</td>
-          <td>{{ entry.get('command', 'unknown') }}</td>
-          <td>${{ "%.2f"|format(entry.get('actual_cost', 0)|float) }}</td>
-          <td>{{ "%.1f"|format(entry.get('elapsed_seconds', 0)|float) }}s</td>
+          <td class="muted tabular">{{ entry.get('timestamp', '')|format_timestamp }}</td>
+          <td class="mono">{{ entry.get('command', 'unknown') }}</td>
+          <td class="num">${{ "%.2f"|format(entry.get('actual_cost', 0)|float) }}</td>
+          <td class="muted num">{{ "%.1f"|format(entry.get('elapsed_seconds', 0)|float) }}s</td>
         </tr>
         {% else %}
-        <tr><td colspan="4" style="color:var(--muted)">No runs logged yet</td></tr>
+        <tr><td colspan="4" class="muted">No runs logged yet</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-
-  <div class="card">
-    <h2>Needs Attention</h2>
-    {% if latest_results.get('failed') %}
-    <div class="attention-item">Latest run failed items: {{ latest_results.failed }}</div>
-    {% endif %}
-    {% if latest_issues %}
-    <div class="attention-item">Latest run issues: {{ latest_issues|length }}</div>
-    {% endif %}
-    {% for msg in stale_topic_watches[:5] %}
-    <div class="attention-item">{{ msg }}</div>
-    {% endfor %}
-    {% for msg in corpus_health_warnings[:5] %}
-    <div class="attention-item">{{ msg }}</div>
-    {% endfor %}
-    {% for msg in budget_messages[:5] %}
-    <div class="attention-item">{{ msg }}</div>
-    {% endfor %}
-    {% for item in cost_warnings[:5] %}
-    <div class="attention-item">{{ item.message }}</div>
-    {% endfor %}
-    {% if not latest_results.get('failed') and not latest_issues and not stale_topic_watches and not corpus_health_warnings and not budget_messages and not cost_warnings %}
-      {% if recent_runs %}
-      <div class="attention-item ok">No immediate issues from the latest run logs</div>
-      {% else %}
-      <div class="attention-item ok">No run issues logged yet. Issues appear after ingest or watch runs.</div>
-      {% endif %}
-    {% endif %}
-  </div>
-</div>
+</section>
 {% endif %}
 </div>
 {% endblock %}

@@ -120,9 +120,11 @@ On top of the same corpus:
   neutral-only mentions.
 - `distill report`: corpus-first sequential research reports, plus explicit
   accordion and Deep Research profiles.
-- `distill view` / `distill dashboard`: local web desk and standalone HTML
-  export with 12 built-in themes (Dark, Light, System, and validated user TOML
-  palettes). See [`docs/themes.md`](docs/themes.md).
+- `distill view` / `distill dashboard`: local read-only web desk and standalone
+  HTML export with instant BM25 search (`Ctrl+K` / `/`), multi-source readers
+  (papers, sites, videos, syntheses, reports, briefs) with verification badges,
+  Focus Mode, sticky Table of Contents, and 12 built-in themes (Dark, Light,
+  System, and validated user TOML palettes). See [`docs/themes.md`](docs/themes.md).
 - Agent & catalog interoperability: MCP server (`distill-mcp`), canonical Agent
   Skill + [Agent Plugins 1.0.0](https://agent-plugins.org/specification)
   portable package, and
@@ -132,10 +134,11 @@ On top of the same corpus:
   [`docs/interoperability.md`](docs/interoperability.md) and
   [`docs/mcp.md`](docs/mcp.md).
 
-![Distill web desk in House Dark theme showing topic corpus overview and navigation](docs/assets/themes/house-dark.png)
+![Distill web desk in House Dark theme showing bento corpus overview, navigation, and library topics](docs/assets/themes/house-dark.png)
 
 *Local web desk in House Dark (one of 12 built-in palettes; exported dashboards
-use the same tokens and styles).*
+use the same tokens and styles). See [`docs/themes.md`](docs/themes.md) for
+House Light, the Appearance Studio modal, and the split editorial reader.*
 
 ## Private editorial workflow (opt-in)
 

@@ -1,18 +1,20 @@
-"""Topic routes — list and detail views."""
+# pyright: strict
+"""Topic routes - list and detail views."""
 
-import contextlib
-from typing import cast
+from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
 from distill.config import DistillConfig
 from distill.library import Library
-from distill.library.confined import read_confined_text
 from distill.library.paths import artifact_exists, find_artifact
-from distill.parsing import LENIENT_LOCAL_JSON_ERRORS, strict_json_loads
-
-_MAX_WEB_METADATA_BYTES = 512 * 1024
-_MAX_WEB_ARTIFACT_BYTES = 4 * 1024 * 1024
+from distill.web._helpers import (
+    estimate_reading_stats,
+    format_authors,
+    load_verify_summary,
+    read_web_json,
+    read_web_text,
+)
 
 router = APIRouter()
 
@@ -47,15 +49,66 @@ def _topic_summary(config: DistillConfig, lib: Library, topic: str) -> dict[str,
         "video_count": video_count,
         "site_count": site_count,
         "paper_count": paper_count,
+        "total_sources": video_count + site_count + paper_count,
         "has_synthesis": has_synthesis,
         "has_report": has_report,
         "has_brief": has_brief,
     }
 
 
+def _collect_sites(config: DistillConfig, topic: str) -> list[dict[str, object]]:
+    sites: list[dict[str, object]] = []
+    sites_dir = config.sites_dir(topic)
+    if not sites_dir.exists():
+        return sites
+    for site_dir in sorted(sites_dir.iterdir(), key=lambda p: p.name.casefold()):
+        if not site_dir.is_dir():
+            continue
+        page_count = 0
+        pages_dir = site_dir / "pages"
+        if pages_dir.exists():
+            page_count = sum(
+                1 for p in pages_dir.iterdir() if p.is_dir() and artifact_exists(p, "content")
+            )
+        has_synthesis = artifact_exists(
+            site_dir, "site_synthesis", identity=f"{topic}_{site_dir.name}"
+        )
+        sites.append(
+            {
+                "name": site_dir.name,
+                "page_count": page_count,
+                "has_synthesis": has_synthesis,
+            }
+        )
+    return sites
+
+
+def _collect_papers(config: DistillConfig, topic: str) -> list[dict[str, object]]:
+    papers: list[dict[str, object]] = []
+    papers_dir = config.papers_dir(topic)
+    if not papers_dir.exists():
+        return papers
+    for paper_dir in sorted(papers_dir.iterdir(), key=lambda p: p.name.casefold()):
+        if not paper_dir.is_dir():
+            continue
+        meta = read_web_json(paper_dir / "metadata.json", config.library_dir)
+        authors = format_authors(meta.get("authors"), limit=3)
+        papers.append(
+            {
+                "slug": paper_dir.name,
+                "title": str(meta.get("title") or paper_dir.name),
+                "authors": authors,
+                "published": str(meta.get("published") or meta.get("year") or ""),
+                "has_insights": artifact_exists(paper_dir, "insights"),
+                "verify": load_verify_summary(paper_dir, config.library_dir),
+            }
+        )
+    return papers
+
+
 @router.get("/topics")
 async def topic_list(request: Request):
-    config = request.app.state.config
+    config: DistillConfig = request.app.state.config
     templates = request.app.state.templates
     lib = Library(config)
     topics = [_topic_summary(config, lib, t) for t in lib.get_topics()]
@@ -66,68 +119,26 @@ async def topic_list(request: Request):
 
 @router.get("/topics/{topic}")
 async def topic_detail(request: Request, topic: str):
-    config = request.app.state.config
+    config: DistillConfig = request.app.state.config
     templates = request.app.state.templates
     lib = Library(config)
     summary = _topic_summary(config, lib, topic)
     topic_dir = config.topic_dir(topic)
 
-    synthesis = (
-        read_confined_text(
-            find_artifact(topic_dir, "topic_synthesis", identity=topic),
-            config.library_dir,
-            max_bytes=_MAX_WEB_ARTIFACT_BYTES,
-        )
-        or ""
+    synthesis = read_web_text(
+        find_artifact(topic_dir, "topic_synthesis", identity=topic),
+        config.library_dir,
     )
-    brief = (
-        read_confined_text(
-            find_artifact(topic_dir, "brief", identity=topic),
-            config.library_dir,
-            max_bytes=_MAX_WEB_ARTIFACT_BYTES,
-        )
-        or ""
+    brief = read_web_text(
+        find_artifact(topic_dir, "brief", identity=topic),
+        config.library_dir,
     )
-
-    # Gather sites
-    sites: list[dict[str, object]] = []
-    sites_dir = config.sites_dir(topic)
-    if sites_dir.exists():
-        for site_dir in sites_dir.iterdir():
-            if not site_dir.is_dir():
-                continue
-            page_count = 0
-            pages_dir = site_dir / "pages"
-            if pages_dir.exists():
-                page_count = sum(
-                    1 for p in pages_dir.iterdir() if p.is_dir() and artifact_exists(p, "content")
-                )
-            sites.append({"name": site_dir.name, "page_count": page_count})
-
-    # Gather papers
-    papers: list[dict[str, object]] = []
-    papers_dir = config.papers_dir(topic)
-    if papers_dir.exists():
-        for paper_dir in papers_dir.iterdir():
-            if not paper_dir.is_dir():
-                continue
-            meta: dict[str, object] = {}
-            meta_text = read_confined_text(
-                paper_dir / "metadata.json",
-                config.library_dir,
-                max_bytes=_MAX_WEB_METADATA_BYTES,
-            )
-            if meta_text is not None:
-                with contextlib.suppress(*LENIENT_LOCAL_JSON_ERRORS):
-                    raw = strict_json_loads(meta_text)
-                    if isinstance(raw, dict):
-                        meta = cast(dict[str, object], raw)
-            papers.append(
-                {
-                    "slug": paper_dir.name,
-                    "title": meta.get("title", paper_dir.name),
-                }
-            )
+    report = read_web_text(
+        find_artifact(topic_dir, "report", identity=topic),
+        config.library_dir,
+    )
+    sites = _collect_sites(config, topic)
+    papers = _collect_papers(config, topic)
 
     return templates.TemplateResponse(
         request,
@@ -136,7 +147,11 @@ async def topic_detail(request: Request, topic: str):
             "request": request,
             "topic": summary,
             "synthesis": synthesis,
+            "synthesis_stats": estimate_reading_stats(synthesis),
             "brief": brief,
+            "brief_stats": estimate_reading_stats(brief),
+            "report": report,
+            "report_stats": estimate_reading_stats(report),
             "sites": sites,
             "papers": papers,
         },

@@ -70,12 +70,17 @@ state words; routine commands do not clear history or play an animation.
 
 ## House palette previews
 
-These screenshots use a synthetic local library, with Appearance open. They
-show the same dashboard in its default dark palette and its paper light palette.
+These screenshots use a synthetic local library. They show the web desk in its
+default dark palette, its paper light palette, the Appearance Studio modal, and
+the split editorial reader with verification badges and sticky table of contents.
 
-![House Dark dashboard with the palette selector open](assets/themes/house-dark.png)
+![House Dark dashboard overview](assets/themes/house-dark.png)
 
-![House Light dashboard with the palette selector open](assets/themes/house-light.png)
+![House Light dashboard overview](assets/themes/house-light.png)
+
+![Appearance Studio modal with grouped dark and light palettes](assets/themes/appearance-studio.png)
+
+![Editorial paper reader with verification badge and sticky table of contents](assets/themes/reader-view.png)
 
 The [maintenance validation record](research/maintenance-2026-10-17.md)
 separates automated contrast and browser checks from semantic research quality.

@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% set active_nav = "search" %}
+
+{% block title %}Search - Distill{% endblock %}
+
+{% block content %}
+<header class="page-header">
+  <div>
+    <h1>Corpus Search</h1>
+    <p class="subtitle">Deterministic whole-word BM25 search over local Markdown artifacts ($0 API spend)</p>
+  </div>
+</header>
+
+<form method="get" action="/search" class="card search-bar-card" role="search" aria-label="Search local corpus">
+  <div class="search-form-row">
+    <label for="search-q" class="sr-only">Search query</label>
+    <input type="search" id="search-q" name="q" value="{{ query }}" class="search-main-input" placeholder="Search claims, papers, videos, syntheses..." autofocus>
+    <label for="search-topic" class="sr-only">Topic filter</label>
+    <select id="search-topic" name="topic" class="search-select">
+      <option value="">All topics</option>
+      {% for t in topics %}
+      <option value="{{ t }}"{% if selected_topic == t %} selected{% endif %}>{{ t }}</option>
+      {% endfor %}
+    </select>
+    <label for="search-kind" class="sr-only">Artifact type filter</label>
+    <select id="search-kind" name="kind" class="search-select">
+      <option value="">All types</option>
+      {% for opt in ("insights", "synthesis", "paper", "diff", "trends", "corpus") %}
+      <option value="{{ opt }}"{% if selected_kind == opt %} selected{% endif %}>{{ opt }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-primary">Search</button>
+  </div>
+</form>
+
+{% if error %}
+<section class="card evidence-callout" role="status">
+  <p>{{ error }}</p>
+</section>
+{% elif query %}
+<div class="search-summary">
+  <span><strong>{{ results|length }}</strong> match{{ 'es' if results|length != 1 else '' }} for <code>{{ query }}</code>{% if selected_topic %} in <strong>{{ selected_topic }}</strong>{% endif %}</span>
+</div>
+
+<div class="search-results">
+  {% for hit in results %}
+  <a href="{{ hit.url }}" class="card search-hit">
+    <div class="search-hit-head">
+      <div class="search-hit-title">{{ hit.label }}</div>
+      <div class="badge-row-inline">
+        {% if hit.origin == 'source' %}<span class="badge badge-green">source</span>
+        {% elif hit.origin == 'derived' %}<span class="badge badge-info">derived</span>
+        {% else %}<span class="badge badge-gray">unknown</span>{% endif %}
+        <span class="badge badge-gray">{{ hit.artifact_type }}</span>
+        <span class="score-pill num">BM25 {{ "%.2f"|format(hit.score) }}</span>
+      </div>
+    </div>
+    <p class="search-hit-preview">{{ hit.preview }}</p>
+    <div class="search-hit-meta">
+      <span>{{ hit.topic }}</span>
+      <span class="sep">&middot;</span>
+      <span>{{ hit.section }}</span>
+      <span class="sep">&middot;</span>
+      <span class="mono">{{ hit.path }}</span>
+    </div>
+  </a>
+  {% else %}
+  <section class="card empty-state">
+    <p class="eyebrow">No matches</p>
+    <h2>Nothing matched "{{ query }}"</h2>
+    <p>Try broader whole-word terms or clear the topic and type filters. For cited model answers over the corpus, run:</p>
+    <ol class="cmd-steps">
+      <li><code>distill ask "{{ query|replace('\r', ' ')|replace('\n', ' ')|replace('"', "'") }}"{% if selected_topic %} --topic {{ selected_topic }}{% endif %}</code></li>
+    </ol>
+  </section>
+  {% endfor %}
+</div>
+{% else %}
+<section class="card empty-state">
+  <p class="eyebrow">Instant local lookup</p>
+  <h2>Search your plain-Markdown library</h2>
+  <p>Enter one or more terms above, or press <kbd class="kbd">Ctrl K</kbd> anywhere in the desk. Results preserve explicit <strong>source</strong> vs. <strong>derived</strong> origin labels.</p>
+</section>
+{% endif %}
+{% endblock %}

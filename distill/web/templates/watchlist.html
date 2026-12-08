@@ -4,15 +4,19 @@
 {% block title %}Watchlist - Distill{% endblock %}
 
 {% block content %}
-<h1>Watchlist</h1>
-<p class="subtitle">{{ channel_watches|length }} channel watches &middot; {{ topic_watches|length }} topic watches</p>
+<header class="page-header">
+  <div>
+    <h1>Watchlist</h1>
+    <p class="subtitle">{{ channel_watches|length }} channel watch{{ 'es' if channel_watches|length != 1 else '' }} &middot; {{ topic_watches|length }} topic watch{{ 'es' if topic_watches|length != 1 else '' }}</p>
+  </div>
+</header>
 
 {% if stale %}
-<div style="margin-bottom:20px;">
+<section class="attention-stack spaced-bottom" aria-label="Stale watches">
   {% for msg in stale %}
   <div class="attention-item">{{ msg }}</div>
   {% endfor %}
-</div>
+</section>
 {% endif %}
 
 {% if not channel_watches and not topic_watches %}
@@ -20,7 +24,7 @@
   <p class="eyebrow">Stay current</p>
   <h2 id="empty-watchlist-title">No watches configured</h2>
   <p>Watches are recurring sources. Configure them after you have a topic, then run catch-up or topic-watch on a cadence you control.</p>
-  <ol>
+  <ol class="cmd-steps">
     <li><code>distill monitor "your topic query" --topic my-topic --preview</code></li>
     <li><code>distill topic-watch add "your topic query" --topic my-topic</code></li>
     <li><code>distill watch add &lt;channel-url&gt; --topic my-topic</code></li>
@@ -30,58 +34,66 @@
 </section>
 {% else %}
 <div class="grid-2">
-  <div class="card">
-    <h2>Channel Watches</h2>
-    <table>
-      <caption class="sr-only">Channel watches</caption>
-      <thead><tr><th scope="col">Channel</th><th scope="col">Topic</th><th scope="col">Lookback</th></tr></thead>
-      <tbody>
-        {% for w in channel_watches %}
-        <tr>
-          <td><a href="/topics/{{ w.topic }}/channels/{{ w.name }}">{{ w.name }}</a></td>
-          <td><a href="/topics/{{ w.topic }}">{{ w.topic }}</a></td>
-          <td>{{ w.days }}d</td>
-        </tr>
-        {% else %}
-        <tr><td colspan="3" style="color:var(--muted)">No channel watches configured</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  <section class="card table-card">
+    <div class="card-head">
+      <h2>Channel Watches</h2>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <caption class="sr-only">Channel watches</caption>
+        <thead><tr><th scope="col">Channel</th><th scope="col">Topic</th><th scope="col" class="num">Lookback</th></tr></thead>
+        <tbody>
+          {% for w in channel_watches %}
+          <tr>
+            <td><a href="/topics/{{ w.topic|urlseg }}/channels/{{ w.name|urlseg }}" class="table-link">{{ w.name }}</a></td>
+            <td><a href="/topics/{{ w.topic|urlseg }}">{{ w.topic }}</a></td>
+            <td class="num muted">{{ w.days }}d</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="3" class="muted">No channel watches configured</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
 
-  <div class="card">
-    <h2>Topic Watches</h2>
-    <table>
-      <caption class="sr-only">Topic watches</caption>
-      <thead><tr><th scope="col">Name</th><th scope="col">Cadence</th><th scope="col">Picks</th><th scope="col">Budget</th><th scope="col">Status</th></tr></thead>
-      <tbody>
-        {% for tw in topic_watches %}
-        {% set e = tw.entry %}
-        <tr>
-          <td>
-            {{ e.name }}
-            <div style="color:var(--muted);font-size:0.82rem;">{{ e.topic }} / {{ e.days }}d</div>
-          </td>
-          <td>{{ e.cadence }}</td>
-          <td>{{ e.limit }}</td>
-          <td>
-            ~${{ "%.2f"|format(tw.projected_cost) }}/run
-            {% if e.monthly_budget %}<br><span style="color:var(--muted)">${{ "%.2f"|format(e.monthly_budget) }}/mo</span>{% endif %}
-          </td>
-          <td>
-            {% if e.paused %}
-              <span class="badge badge-amber">paused</span>
-            {% else %}
-              <span class="badge badge-green">active</span>
-            {% endif %}
-          </td>
-        </tr>
-        {% else %}
-        <tr><td colspan="5" style="color:var(--muted)">No topic watches configured</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  <section class="card table-card">
+    <div class="card-head">
+      <h2>Topic Watches</h2>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <caption class="sr-only">Topic watches</caption>
+        <thead><tr><th scope="col">Name</th><th scope="col">Cadence</th><th scope="col" class="num">Picks</th><th scope="col" class="num">Budget</th><th scope="col">Status</th></tr></thead>
+        <tbody>
+          {% for tw in topic_watches %}
+          {% set e = tw.entry %}
+          <tr>
+            <td>
+              <div class="item-title">{{ e.name }}</div>
+              <div class="muted small">{{ e.topic }} &middot; {{ e.days }}d</div>
+            </td>
+            <td><span class="badge badge-gray">{{ e.cadence }}</span></td>
+            <td class="num">{{ e.limit }}</td>
+            <td class="num">
+              ~${{ "%.2f"|format(tw.projected_cost) }}/run
+              {% if e.monthly_budget %}<div class="muted small">${{ "%.2f"|format(e.monthly_budget) }}/mo</div>{% endif %}
+            </td>
+            <td>
+              {% if e.paused %}
+                <span class="badge badge-amber">paused</span>
+              {% else %}
+                <span class="badge badge-green">active</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" class="muted">No topic watches configured</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
 </div>
 {% endif %}
 {% endblock %}

@@ -14,22 +14,135 @@
   <script src="/static/app.js?v={{ script_version }}" defer></script>
 </head>
 <body>
+  <div class="reading-progress" data-reading-progress aria-hidden="true" hidden></div>
   <a class="skip-link" href="#main-content">Skip to main content</a>
-  <div class="layout">
-    <aside class="sidebar">
-      <div class="logo">Distill</div>
-      <div class="tagline">Stay current. Learn fast. Build corpus.</div>
-      <nav aria-label="Primary">
-        <a href="/" class="{% if active_nav == 'dashboard' %}active{% endif %}"{% if active_nav == 'dashboard' %} aria-current="page"{% endif %}>Dashboard</a>
-        <a href="/topics" class="{% if active_nav == 'topics' %}active{% endif %}"{% if active_nav == 'topics' %} aria-current="page"{% endif %}>Topics</a>
-        <a href="/costs" class="{% if active_nav == 'costs' %}active{% endif %}"{% if active_nav == 'costs' %} aria-current="page"{% endif %}>Costs</a>
-        <a href="/watchlist" class="{% if active_nav == 'watchlist' %}active{% endif %}"{% if active_nav == 'watchlist' %} aria-current="page"{% endif %}>Watchlist</a>
-      </nav>
-      {{ theme_controls|safe }}
+  <div class="layout" data-layout>
+    <aside class="sidebar" aria-label="Workspace">
+      <div class="sidebar-top">
+        <a href="/" class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 5h16l-6 7v6l-4 2v-8L4 5z"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <span class="logo">Distill</span>
+            <span class="tagline">Research Desk</span>
+          </span>
+        </a>
+
+        <button type="button" class="search-trigger" data-palette-open aria-label="Search corpus or jump (Ctrl+K)">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+          </svg>
+          <span class="search-trigger-label">Search corpus</span>
+          <kbd class="kbd" data-shortcut-mod>Ctrl K</kbd>
+        </button>
+
+        <nav class="primary-nav" aria-label="Primary">
+          <a href="/" class="nav-link{% if active_nav == 'dashboard' %} active{% endif %}"{% if active_nav == 'dashboard' %} aria-current="page"{% endif %}>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+            <span>Dashboard</span>
+          </a>
+          <a href="/topics" class="nav-link{% if active_nav == 'topics' %} active{% endif %}"{% if active_nav == 'topics' %} aria-current="page"{% endif %}>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+            <span>Topics</span>
+          </a>
+          <a href="/search" class="nav-link{% if active_nav == 'search' %} active{% endif %}"{% if active_nav == 'search' %} aria-current="page"{% endif %}>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span>Search</span>
+          </a>
+          <a href="/costs" class="nav-link{% if active_nav == 'costs' %} active{% endif %}"{% if active_nav == 'costs' %} aria-current="page"{% endif %}>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 14 4-4 4 3 5-6"/></svg>
+            <span>Costs</span>
+          </a>
+          <a href="/watchlist" class="nav-link{% if active_nav == 'watchlist' %} active{% endif %}"{% if active_nav == 'watchlist' %} aria-current="page"{% endif %}>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>Watchlist</span>
+          </a>
+        </nav>
+
+        {% if nav_topics %}
+        <div class="sidebar-section">
+          <div class="sidebar-section-label">Library Topics</div>
+          <ul class="sidebar-topics">
+            {% for topic_name in nav_topics %}
+            <li>
+              <a href="/topics/{{ topic_name|urlseg }}" class="sidebar-topic-link{% if active_topic is defined and active_topic == topic_name %} active{% endif %}">
+                <span class="topic-dot" aria-hidden="true"></span>
+                <span class="truncate">{{ topic_name }}</span>
+              </a>
+            </li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="sidebar-footer">
+        {{ theme_controls|safe }}
+      </div>
     </aside>
+
     <main class="main" id="main-content" tabindex="-1">
+      <div class="focus-exit-bar" data-focus-exit-bar hidden>
+        <span>Focus reading mode</span>
+        <button type="button" class="btn btn-secondary btn-sm" data-focus-toggle>Exit focus (F)</button>
+      </div>
       {% block content %}{% endblock %}
     </main>
   </div>
+
+  <dialog class="modal-dialog palette-dialog" id="command-palette" aria-labelledby="palette-title">
+    <div class="palette-input-wrap">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+      </svg>
+      <label for="palette-input" id="palette-title" class="sr-only">Search corpus or jump to a view</label>
+      <input type="search" id="palette-input" class="palette-input" placeholder="Search corpus (BM25) or jump to a topic..." autocomplete="off" spellcheck="false">
+      <kbd class="kbd">Esc</kbd>
+    </div>
+    <div class="palette-body" id="palette-results" role="listbox" aria-label="Command palette results">
+      <div class="palette-group" data-palette-nav>
+        <div class="palette-group-title">Jump to</div>
+        <a class="palette-item" role="option" href="/" data-palette-keywords="dashboard home overview">
+          <span class="palette-item-title">Dashboard</span>
+          <span class="palette-item-meta">g d</span>
+        </a>
+        <a class="palette-item" role="option" href="/topics" data-palette-keywords="topics library corpus">
+          <span class="palette-item-title">Topics</span>
+          <span class="palette-item-meta">g t</span>
+        </a>
+        <a class="palette-item" role="option" href="/search" data-palette-keywords="search bm25 find query">
+          <span class="palette-item-title">Corpus Search</span>
+          <span class="palette-item-meta">g s</span>
+        </a>
+        <a class="palette-item" role="option" href="/costs" data-palette-keywords="costs spend budget ledger telemetry">
+          <span class="palette-item-title">Costs &amp; Ledger</span>
+          <span class="palette-item-meta">g c</span>
+        </a>
+        <a class="palette-item" role="option" href="/watchlist" data-palette-keywords="watchlist watches channels monitor">
+          <span class="palette-item-title">Watchlist</span>
+          <span class="palette-item-meta">g w</span>
+        </a>
+        {% for topic_name in nav_topics %}
+        <a class="palette-item" role="option" href="/topics/{{ topic_name|urlseg }}" data-palette-keywords="topic {{ topic_name }}">
+          <span class="palette-item-title">{{ topic_name }}</span>
+          <span class="palette-item-meta">Topic</span>
+        </a>
+        {% endfor %}
+      </div>
+      <div class="palette-group" data-palette-search hidden>
+        <div class="palette-group-title">Corpus matches (BM25, $0)</div>
+        <div data-palette-search-list></div>
+      </div>
+    </div>
+    <div class="palette-footer">
+      <span><kbd class="kbd">&uarr;&darr;</kbd> Navigate</span>
+      <span><kbd class="kbd">&crarr;</kbd> Open</span>
+      <span><kbd class="kbd">/</kbd> Quick search</span>
+      <a href="/search" class="palette-footer-link" data-palette-full-search>Full search page</a>
+    </div>
+  </dialog>
 </body>
 </html>
