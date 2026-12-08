@@ -664,3 +664,11 @@ def test_v3_search_origin_highlight_prev_next_and_smart_default_tab(config, tmp_
         == "$1.25 + ext"
     )
     assert _recent_spend_label({"recent_spend": 1.25, "recent_runs": []}) == "$1.25"  # type: ignore[arg-type]
+
+    # format_run_cost filter preserves external_unknown honesty across /costs and /
+    fmt_cost = create_app(config).state.templates.env.filters["format_run_cost"]
+    assert fmt_cost("not-a-dict") == "$0.00"
+    assert fmt_cost({"actual_cost": "bad"}) == "$0.00"
+    assert fmt_cost({"actual_cost": 0.0, "cost_status": "external_unknown"}) == "external unknown"
+    assert fmt_cost({"actual_cost": 1.5, "external_cost_unknown": True}) == "$1.50 + ext"
+    assert fmt_cost({"actual_cost": 0.42}) == "$0.42"

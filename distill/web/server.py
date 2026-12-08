@@ -24,6 +24,24 @@ from distill.pipeline.dashboard_data import format_run_timestamp
 WEB_DIR = Path(__file__).parent
 
 
+def _format_run_cost(entry: object) -> str:
+    """Format one cost ledger row without hiding unknown external spend."""
+    if not isinstance(entry, dict):
+        return "$0.00"
+    row = cast(dict[str, object], entry)
+    raw_cost = row.get("actual_cost", 0.0)
+    try:
+        cost = float(raw_cost) if isinstance(raw_cost, (int, float, str)) else 0.0
+    except ValueError:
+        cost = 0.0
+    has_unknown = row.get("cost_status") == "external_unknown" or bool(
+        row.get("external_cost_unknown")
+    )
+    if has_unknown:
+        return f"${cost:.2f} + ext" if cost > 0 else "external unknown"
+    return f"${cost:.2f}"
+
+
 def create_app(config: DistillConfig) -> FastAPI:
     app = FastAPI(title="Distill", docs_url=None, redoc_url=None)
     app.state.config = config
@@ -103,6 +121,7 @@ def create_app(config: DistillConfig) -> FastAPI:
     filters["format_date"] = format_date
     filters["duration"] = duration_str
     filters["format_timestamp"] = format_run_timestamp
+    filters["format_run_cost"] = _format_run_cost
     filters["strip_frontmatter"] = strip_frontmatter
     filters["urlseg"] = _urlseg_filter
     globals_map["asset_version"] = str((WEB_DIR / "static" / "style.css").stat().st_mtime_ns)
