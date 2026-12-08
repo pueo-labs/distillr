@@ -7,10 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.12 (2026-12-07)
+
 ### Added
 
 - Enforce the separate 1.0 `>= 95.0%` branch-only coverage floor in CI via
-  `scripts/check_branch_coverage.py` alongside the existing 95% combined floor.
+  `scripts/check_branch_coverage.py` alongside the existing 95% combined floor
+  (verified at `95.06%` exact branch-arc coverage `15,534/16,342` and `97.21%`
+  combined on Linux Python 3.15).
 - Archive verified three-OS hosted clean-install, cold-start, artifact-size,
   and 1,000-source export receipts for `0.20.11`
   (`docs/performance/user-experience-0.20.11.md`, `run 47924547855`),
@@ -21,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   82-case `examples/library/topics/claim-verification` dataset, retaining the
   `0.5` default threshold based on measured wrong-paper and supported scores
   (#106).
+- Record the dated adversarial security, cost-policy, pipeline, and
+  parse-boundary audit receipt
+  (`docs/research/evidence/2026-12-07/security-and-bug-audit.md`).
 
 ### Changed
 
@@ -30,6 +37,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Update `docs/install.md` CPU prose-verification guidance to recommend Python
   3.14 on Windows after reproducing a native `0xC0000005` access violation with
   Windows Python 3.15.2 + `torch==2.14.1+cpu` + `transformers==5.27.0`.
+
+### Fixed
+
+- **Security and trust boundaries**:
+  - Reject deprecated RFC 4291 IPv4-compatible `::/96` and non-global
+    Teredo/6to4 transition addresses in `distill/ingestors/net.py`, and strip
+    `Authorization`, `Cookie`, and `Proxy-Authorization` case-insensitively
+    across `headers` and `unredirected_hdrs` on cross-host redirects.
+  - Resolve system browsers through `resolve_executable`, validate them inside
+    `package_install_context()`, pass `sanitized_package_env()` with
+    `accept_downloads=False` and `Accept-Encoding: identity` in YouTube
+    Playwright fallback, and harden arXiv PDF downloads with default-port
+    checks, `session.trust_env = False`, and `resolve_public_ip` +
+    `pin_host_to_ip`.
+  - Redact host-absolute OKF validation `root` and issue paths in MCP tools,
+    wrap `watch_add` auto-instruction errors in `agent_safe_error`, confine web
+    detail route reads through `read_confined_text` and `strict_json_loads`,
+    acquire a root-pinned `confined-write` lock in `confined_state.py`, and
+    reject Windows reserved theme slugs and deeply nested TOML/JSON inputs.
+- **Cost-policy enforcement**:
+  - Validate `distill_mcp_max_spend_per_call` as finite non-negative and fail
+    closed in `capped_tracker()`.
+  - Propagate `BudgetExceededError` and `CostPolicyError` out of `distill eval`
+    stages and harden cached eval analysis parsing against booleans and
+    non-finite values.
+  - Normalize `Topic Watch:` / `Topic Watch Preview:` headers to `topic-watch`
+    so `DISTILL_COST_WORKFLOW_BUDGETS` applies, and wire entry `max_run_cost`
+    and remaining `monthly_budget` into the runtime `CostTracker`.
+  - Enforce `no-metered` on non-loopback Ollama endpoints in `distill bench`
+    and reject non-finite stored decode rates.
+- **Pipeline, verification, concept, CLI, and parse boundaries**:
+  - Fix `synthesize_channel` passing per-video `(slug, body)` receipts instead
+    of iterating characters of the concatenated `all_insights` string.
+  - Preserve `canonicalize()` idempotence on acronyms (`HTTPSs`, `FLOPSs`,
+    `TFLOPSs`, `DBMSs`, `CORSs`) and underscore suffixes (`models_s`).
+  - Preserve minus signs on negative currency (`-$200`, `$-200`, `-$1.5B`) and
+    apply trailing scale words before classifying `1900..2099` as a year
+    (`2000 million`) in `distill/pipeline/_verify_numeric.py`.
+  - Resolve topic-relative `InsightRef.artifact_path` in `audit_reanalysis.py`,
+    skip blank wiki-links (`[[ ]]`) and non-UTF-8 markdown files cleanly in
+    `links.py`/`wikilinks.py`, reject JSON `null` `claim_text` in
+    `claims/extract.py`, compute `relative_to(library_dir)` in
+    `commands/audit.py:_bucket_broken_links`, resolve owning topics for
+    `distill open --channel <name>`, preserve `revision_status` and
+    `captured_revisions` in `preview_cache.py`, bound `search._truncate_at_word`
+    strictly to `<= max_len`, and exclude `bool` from chunk indices.
+  - Harden Ollama NDJSON frames/token counts, `json_extract`, `profile_run`,
+    `goals.py`, `claude_md.py`, `_learning.py`, `reprocess.py`, `JsonEnvelope`,
+    and 12 `json.loads` boundaries against `RecursionError`, non-finite
+    numbers, and >4300-digit integer `ValueError`.
 
 ## 0.20.11 (2026-12-07)
 
