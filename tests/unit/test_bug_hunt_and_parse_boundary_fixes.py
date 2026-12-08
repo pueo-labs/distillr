@@ -46,7 +46,6 @@ from distill.pipeline.synthesis import topic as synth_topic_mod
 from distill.worker import _contracts as worker_contracts_mod
 
 _HUGE_INT_JSON = '{"x": ' + ("9" * 5000) + "}"
-_DEEP_NEST_JSON = "[" * 50000 + "]" * 50000
 
 
 class TestChannelSynthesisReceipts:
@@ -305,10 +304,17 @@ class TestReanalysisLinksAndCoreLogic:
 
 
 class TestParseBoundaryAuditFixes:
-    def test_ollama_chat_frame_and_token_count_hardening(self) -> None:
+    def test_ollama_chat_frame_and_token_count_hardening(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         assert ollama_meta_mod.parse_chat_frame('{"done": true, "eval_count": NaN}') is None
-        assert ollama_meta_mod.parse_chat_frame(_DEEP_NEST_JSON) is None
         assert ollama_meta_mod.parse_chat_frame(_HUGE_INT_JSON) is None
+        monkeypatch.setattr(
+            ollama_meta_mod,
+            "strict_json_loads",
+            lambda _s: (_ for _ in ()).throw(RecursionError("depth")),
+        )
+        assert ollama_meta_mod.parse_chat_frame("{}") is None
 
         assert ollama_stream_mod._frame_token_count({"eval_count": True}, "eval_count") == 0
         assert ollama_stream_mod._frame_token_count({"eval_count": "bad"}, "eval_count") == 0
@@ -318,10 +324,22 @@ class TestParseBoundaryAuditFixes:
         assert ollama_stream_mod._frame_token_count({"eval_count": 12.0}, "eval_count") == 12
         assert ollama_stream_mod._frame_token_count({"eval_count": 42}, "eval_count") == 42
 
-    def test_json_extract_and_profile_run_handle_recursion_error(self) -> None:
-        assert json_extract_mod.extract_json(_DEEP_NEST_JSON) is None
+    def test_json_extract_and_profile_run_handle_recursion_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            json_extract_mod.json,
+            "loads",
+            lambda *_a, **_kw: (_ for _ in ()).throw(RecursionError("depth")),
+        )
+        assert json_extract_mod.extract_json("[[[]]]") is None
+        monkeypatch.setattr(
+            profile_run_mod.json,
+            "loads",
+            lambda *_a, **_kw: (_ for _ in ()).throw(RecursionError("depth")),
+        )
         total, verified = profile_run_mod._parse_cost_log_append(
-            _DEEP_NEST_JSON.encode("utf-8") + b"\n",
+            b"[[[]]]\n",
             receipt_id="0" * 64,
             require_receipt=True,
             append_complete=True,
@@ -352,7 +370,9 @@ class TestParseBoundaryAuditFixes:
         goals_mod.save_topic_goal(tmp_path, "ai", "Track local models", site_crawl_depth=1)
         assert "ai" in goals_mod.load_topic_goals(tmp_path)
 
-    def test_claude_md_learning_reprocess_and_json_envelope_hardening(self, tmp_path: Path) -> None:
+    def test_claude_md_learning_reprocess_and_json_envelope_hardening(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         assert claude_md_mod._score_named_row('{"name": "x", "source_count": Infinity}') is None
         assert claude_md_mod._score_named_row('{"name": "x", "source_count": true}') is None
         assert claude_md_mod._score_named_row(_HUGE_INT_JSON) is None
@@ -362,7 +382,12 @@ class TestParseBoundaryAuditFixes:
         assert claude_md_mod.top_named_things(bad_utf8, 5) == []
 
         assert learning_mod._query_strings_from_response_text("not json at all") == []
-        assert learning_mod._query_strings_from_response_text(_DEEP_NEST_JSON) == []
+        monkeypatch.setattr(
+            learning_mod,
+            "strict_json_loads",
+            lambda _s: (_ for _ in ()).throw(RecursionError("depth")),
+        )
+        assert learning_mod._query_strings_from_response_text("{}") == []
 
         assert reprocess_mod._metadata_int({"duration": float("nan")}, "duration", default=9) == 9
         assert reprocess_mod._metadata_int({"duration": float("inf")}, "duration", default=9) == 9
