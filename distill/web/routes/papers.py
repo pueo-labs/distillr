@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, HTTPException, Request
 
 from distill.config import DistillConfig
@@ -16,6 +18,7 @@ from distill.web._helpers import (
     read_web_text,
     relative_artifact_path,
     safe_http_url,
+    sibling_source_nav,
 )
 
 router = APIRouter()
@@ -25,7 +28,8 @@ router = APIRouter()
 async def paper_detail(request: Request, topic: str, slug: str):
     config: DistillConfig = request.app.state.config
     templates = request.app.state.templates
-    paper_dir = confine_subdir(config.papers_dir(topic), slug)
+    topic_dir = confine_subdir(config.topics_dir(), topic)
+    paper_dir = confine_subdir(topic_dir / "papers", slug)
     if not paper_dir.is_dir():
         raise HTTPException(status_code=404)
 
@@ -46,6 +50,12 @@ async def paper_detail(request: Request, topic: str, slug: str):
     external_url = safe_http_url(meta.get("url") or meta.get("pdf_url"))
     published = str(meta.get("published") or meta.get("year") or "")
     arxiv_id = str(meta.get("arxiv_id") or "")
+    prev_item, next_item = sibling_source_nav(
+        config.papers_dir(topic),
+        slug,
+        f"/topics/{quote(topic, safe='')}/papers",
+        config.library_dir,
+    )
 
     return templates.TemplateResponse(
         request,
@@ -65,5 +75,7 @@ async def paper_detail(request: Request, topic: str, slug: str):
             "verify": verify,
             "reading": reading,
             "artifact_rel_path": artifact_rel_path,
+            "prev_item": prev_item,
+            "next_item": next_item,
         },
     )

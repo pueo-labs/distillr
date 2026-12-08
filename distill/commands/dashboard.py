@@ -721,14 +721,24 @@ def render_dashboard_html(version: str, snapshot: DashboardSnapshot) -> str:  # 
                 "No run issues logged yet. Issues appear after ingest or watch runs."
             ]
 
-    topic_spend_lines = [
-        f"{topic} - ${cost:.2f} / {runs} runs"
-        for topic, cost, runs in snapshot["topic_spend_rollups"]
-    ]
-    source_spend_lines = [
-        f"{source} - ${cost:.2f} / {runs} runs"
-        for source, cost, runs in snapshot["source_spend_rollups"]
-    ]
+    def spend_bar_items(rows: list[tuple[str, float, int]]) -> str:
+        if not rows:
+            return "<li>None</li>"
+        max_cost = max((cost for _, cost, _ in rows), default=0.0)
+        rendered: list[str] = []
+        for name, cost, runs in rows:
+            pct = (cost / max_cost * 100.0) if max_cost > 0 else 0.0
+            label = f"{name} - ${cost:.2f} / {runs} runs"
+            rendered.append(
+                "<li class='spend-bar-item'>"
+                f"<span>{escape(label)}</span>"
+                f"<div class='bar-track' aria-hidden='true'><div class='bar-fill' style='width: {pct:.1f}%;'></div></div>"
+                "</li>"
+            )
+        return "".join(rendered)
+
+    topic_spend_html = spend_bar_items(snapshot["topic_spend_rollups"])
+    source_spend_html = spend_bar_items(snapshot["source_spend_rollups"])
 
     from distill.web.theme import dashboard_styles, load_themes
     from distill.web.theme_ui import appearance_controls, standalone_scripts, theme_metadata
@@ -789,9 +799,9 @@ def render_dashboard_html(version: str, snapshot: DashboardSnapshot) -> str:  # 
           <li>{len(snapshot["topics"])} topics / {snapshot["total_channels"]} channels</li>
         </ul>
         <h3 class="sub-heading">Top Spend (30d)</h3>
-        <ul class="clean">{list_items(topic_spend_lines)}</ul>
+        <ul class="clean">{topic_spend_html}</ul>
         <h3 class="sub-heading">By Source (30d)</h3>
-        <ul class="clean">{list_items(source_spend_lines)}</ul>
+        <ul class="clean">{source_spend_html}</ul>
       </section>
     </div>
 

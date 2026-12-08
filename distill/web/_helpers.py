@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import math
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import cast
@@ -295,3 +296,67 @@ def collect_recent_documents(
         candidates.extend(_topic_doc_candidates(config, topic))
     candidates.sort(key=lambda pair: (-pair[0], pair[1]["title"].casefold()))
     return [row for _, row in candidates[:limit]]
+
+
+def _neighbor_entry(directory: Path, url_prefix: str, library_dir: Path) -> dict[str, str]:
+    meta = read_web_json(directory / "metadata.json", library_dir)
+    title = str(meta.get("title") or directory.name.replace("-", " ").replace("_", " "))
+    return {
+        "slug": directory.name,
+        "title": title,
+        "url": f"{url_prefix}/{_q(directory.name)}",
+    }
+
+
+def sibling_source_nav(
+    parent_dir: Path,
+    current_slug: str,
+    url_prefix: str,
+    library_dir: Path,
+) -> tuple[dict[str, str] | None, dict[str, str] | None]:
+    """Return previous and next sibling source entries for sequential triage."""
+    if not parent_dir.is_dir():
+        return None, None
+    siblings = sorted(
+        (child for child in parent_dir.iterdir() if child.is_dir()),
+        key=lambda item: item.name.casefold(),
+    )
+    names = [item.name for item in siblings]
+    if current_slug not in names:
+        return None, None
+    idx = names.index(current_slug)
+    prev_item = _neighbor_entry(siblings[idx - 1], url_prefix, library_dir) if idx > 0 else None
+    next_item = (
+        _neighbor_entry(siblings[idx + 1], url_prefix, library_dir)
+        if idx + 1 < len(siblings)
+        else None
+    )
+    return prev_item, next_item
+
+
+def split_highlighted_preview(preview: str, query: str) -> list[tuple[str, bool]]:
+    """Split ``preview`` into ``(text, is_match)`` spans for autoescaped rendering."""
+    if not preview:
+        return []
+    raw_tokens = re.findall(r"[A-Za-z0-9_]{2,}", query)
+    if not raw_tokens:
+        return [(preview, False)]
+    seen: list[str] = []
+    for tok in raw_tokens[:12]:
+        lowered = tok.casefold()
+        if lowered not in seen:
+            seen.append(lowered)
+    pattern = re.compile(
+        r"\b(" + "|".join(re.escape(tok) for tok in sorted(seen, key=len, reverse=True)) + r")\b",
+        re.IGNORECASE,
+    )
+    parts: list[tuple[str, bool]] = []
+    last = 0
+    for match in pattern.finditer(preview):
+        if match.start() > last:
+            parts.append((preview[last : match.start()], False))
+        parts.append((match.group(0), True))
+        last = match.end()
+    if last < len(preview):
+        parts.append((preview[last:], False))
+    return parts or [(preview, False)]

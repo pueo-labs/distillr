@@ -40,23 +40,24 @@
 
 <div class="cli-bar" aria-label="Related CLI commands">
   <span class="cli-bar-label">CLI</span>
-  <code>distill audit {{ topic.name }} --report-only</code>
-  <code>distill synthesize --topic {{ topic.name }}</code>
+  <button type="button" class="cli-chip" data-copy-text="distill audit {{ topic.name }} --report-only" aria-label="Copy audit command"><code>distill audit {{ topic.name }} --report-only</code><span class="cli-chip-action" data-copy-label>Copy</span></button>
+  <button type="button" class="cli-chip" data-copy-text="distill synthesize --topic {{ topic.name }}" aria-label="Copy synthesize command"><code>distill synthesize --topic {{ topic.name }}</code><span class="cli-chip-action" data-copy-label>Copy</span></button>
 </div>
 
+{% set active_tab = default_tab|default('channels') %}
 <div class="tabs" role="tablist" aria-label="Topic views">
-  <button class="tab active" id="topic-tab-channels" role="tab" aria-selected="true" aria-controls="tab-channels" tabindex="0">Channels ({{ topic.channel_count }})</button>
-  {% if synthesis %}<button class="tab" id="topic-tab-synthesis" role="tab" aria-selected="false" aria-controls="tab-synthesis" tabindex="-1">Synthesis</button>{% endif %}
-  {% if report %}<button class="tab" id="topic-tab-report" role="tab" aria-selected="false" aria-controls="tab-report" tabindex="-1">Report</button>{% endif %}
-  {% if brief %}<button class="tab" id="topic-tab-brief" role="tab" aria-selected="false" aria-controls="tab-brief" tabindex="-1">Brief</button>{% endif %}
-  {% if papers %}<button class="tab" id="topic-tab-papers" role="tab" aria-selected="false" aria-controls="tab-papers" tabindex="-1">Papers ({{ papers|length }})</button>{% endif %}
-  {% if sites %}<button class="tab" id="topic-tab-sites" role="tab" aria-selected="false" aria-controls="tab-sites" tabindex="-1">Sites ({{ sites|length }})</button>{% endif %}
+  <button class="tab{% if active_tab == 'channels' %} active{% endif %}" id="topic-tab-channels" role="tab" aria-selected="{{ 'true' if active_tab == 'channels' else 'false' }}" aria-controls="tab-channels" tabindex="{{ '0' if active_tab == 'channels' else '-1' }}">Channels ({{ topic.channel_count }})</button>
+  {% if synthesis %}<button class="tab{% if active_tab == 'synthesis' %} active{% endif %}" id="topic-tab-synthesis" role="tab" aria-selected="{{ 'true' if active_tab == 'synthesis' else 'false' }}" aria-controls="tab-synthesis" tabindex="{{ '0' if active_tab == 'synthesis' else '-1' }}">Synthesis</button>{% endif %}
+  {% if report %}<button class="tab{% if active_tab == 'report' %} active{% endif %}" id="topic-tab-report" role="tab" aria-selected="{{ 'true' if active_tab == 'report' else 'false' }}" aria-controls="tab-report" tabindex="{{ '0' if active_tab == 'report' else '-1' }}">Report</button>{% endif %}
+  {% if brief %}<button class="tab{% if active_tab == 'brief' %} active{% endif %}" id="topic-tab-brief" role="tab" aria-selected="{{ 'true' if active_tab == 'brief' else 'false' }}" aria-controls="tab-brief" tabindex="{{ '0' if active_tab == 'brief' else '-1' }}">Brief</button>{% endif %}
+  {% if papers %}<button class="tab{% if active_tab == 'papers' %} active{% endif %}" id="topic-tab-papers" role="tab" aria-selected="{{ 'true' if active_tab == 'papers' else 'false' }}" aria-controls="tab-papers" tabindex="{{ '0' if active_tab == 'papers' else '-1' }}">Papers ({{ papers|length }})</button>{% endif %}
+  {% if sites %}<button class="tab{% if active_tab == 'sites' %} active{% endif %}" id="topic-tab-sites" role="tab" aria-selected="{{ 'true' if active_tab == 'sites' else 'false' }}" aria-controls="tab-sites" tabindex="{{ '0' if active_tab == 'sites' else '-1' }}">Sites ({{ sites|length }})</button>{% endif %}
   {% if evidence.insights_total or evidence.contested or evidence.flagged %}
   <button class="tab" id="topic-tab-evidence" role="tab" aria-selected="false" aria-controls="tab-evidence" tabindex="-1">Evidence{% if evidence.flagged or evidence.contested %} ({{ (evidence.flagged|length) + (evidence.contested|length) }}){% endif %}</button>
   {% endif %}
 </div>
 
-<div id="tab-channels" class="tab-content active" role="tabpanel" aria-labelledby="topic-tab-channels" tabindex="0">
+<div id="tab-channels" class="tab-content{% if active_tab == 'channels' %} active{% endif %}" role="tabpanel" aria-labelledby="topic-tab-channels" tabindex="0"{% if active_tab != 'channels' %} hidden{% endif %}>
   <div class="topic-grid">
     {% for ch in topic.channels %}
     <a href="/topics/{{ topic.name|urlseg }}/channels/{{ ch.name|urlseg }}" class="card topic-card topic-link-card">
@@ -70,7 +71,7 @@
 </div>
 
 {% if synthesis %}
-<div id="tab-synthesis" class="tab-content" role="tabpanel" aria-labelledby="topic-tab-synthesis" tabindex="0" hidden>
+<div id="tab-synthesis" class="tab-content{% if active_tab == 'synthesis' %} active{% endif %}" role="tabpanel" aria-labelledby="topic-tab-synthesis" tabindex="0"{% if active_tab != 'synthesis' %} hidden{% endif %}>
   <div class="reader-toolbar">
     <div class="reader-meta">
       <span class="badge badge-info">derived synthesis</span>
@@ -92,7 +93,7 @@
 {% endif %}
 
 {% if report %}
-<div id="tab-report" class="tab-content" role="tabpanel" aria-labelledby="topic-tab-report" tabindex="0" hidden>
+<div id="tab-report" class="tab-content{% if active_tab == 'report' %} active{% endif %}" role="tabpanel" aria-labelledby="topic-tab-report" tabindex="0"{% if active_tab != 'report' %} hidden{% endif %}>
   <div class="reader-toolbar">
     <div class="reader-meta">
       <span class="badge badge-info">research report</span>
@@ -114,7 +115,7 @@
 {% endif %}
 
 {% if brief %}
-<div id="tab-brief" class="tab-content" role="tabpanel" aria-labelledby="topic-tab-brief" tabindex="0" hidden>
+<div id="tab-brief" class="tab-content{% if active_tab == 'brief' %} active{% endif %}" role="tabpanel" aria-labelledby="topic-tab-brief" tabindex="0"{% if active_tab != 'brief' %} hidden{% endif %}>
   <div class="reader-toolbar">
     <div class="reader-meta">
       <span class="badge badge-amber">brief</span>
@@ -136,10 +137,23 @@
 {% endif %}
 
 {% if papers %}
-<div id="tab-papers" class="tab-content" role="tabpanel" aria-labelledby="topic-tab-papers" tabindex="0" hidden>
-  <div class="topic-grid">
+<div id="tab-papers" class="tab-content{% if active_tab == 'papers' %} active{% endif %}" role="tabpanel" aria-labelledby="topic-tab-papers" tabindex="0"{% if active_tab != 'papers' %} hidden{% endif %}>
+  <div class="collection-toolbar">
+    <div class="filter-pills" role="group" aria-label="Filter papers by verification status" data-verify-filter-group="#topic-papers-grid" data-filter-item=".paper-card-item">
+      <button type="button" class="filter-pill active" data-verify-filter="all" aria-pressed="true">All</button>
+      <button type="button" class="filter-pill" data-verify-filter="verified" aria-pressed="false">Verified</button>
+      <button type="button" class="filter-pill" data-verify-filter="flagged" aria-pressed="false">Flagged</button>
+      <button type="button" class="filter-pill" data-verify-filter="unchecked" aria-pressed="false">Unchecked</button>
+    </div>
+    <div class="collection-toolbar-right">
+      <span class="filter-count muted small" data-filter-count="#topic-papers-grid" hidden></span>
+      <label for="paper-filter" class="sr-only">Filter papers</label>
+      <input type="search" id="paper-filter" class="filter-input" placeholder="Filter papers..." data-filter-input="#topic-papers-grid" data-filter-item=".paper-card-item">
+    </div>
+  </div>
+  <div class="topic-grid" id="topic-papers-grid">
     {% for paper in papers %}
-    <a href="/topics/{{ topic.name|urlseg }}/papers/{{ paper.slug|urlseg }}" class="card topic-card topic-link-card">
+    <a href="/topics/{{ topic.name|urlseg }}/papers/{{ paper.slug|urlseg }}" class="card topic-card topic-link-card paper-card-item" data-filter-text="{{ paper.title }} {{ paper.authors }} {{ paper.published }}" data-verify-status="{{ paper.verify.status if paper.verify else 'unchecked' }}">
       <div class="name">{{ paper.title }}</div>
       {% if paper.authors or paper.published %}
       <div class="stats">
@@ -162,7 +176,7 @@
 {% endif %}
 
 {% if sites %}
-<div id="tab-sites" class="tab-content" role="tabpanel" aria-labelledby="topic-tab-sites" tabindex="0" hidden>
+<div id="tab-sites" class="tab-content{% if active_tab == 'sites' %} active{% endif %}" role="tabpanel" aria-labelledby="topic-tab-sites" tabindex="0"{% if active_tab != 'sites' %} hidden{% endif %}>
   <div class="topic-grid">
     {% for site in sites %}
     <a href="/topics/{{ topic.name|urlseg }}/sites/{{ site.name|urlseg }}" class="card topic-card topic-link-card">

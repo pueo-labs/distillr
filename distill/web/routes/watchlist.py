@@ -1,4 +1,4 @@
-"""Watchlist routes — channel and topic watches."""
+"""Watchlist routes - channel and topic watches."""
 
 from fastapi import APIRouter, Request
 

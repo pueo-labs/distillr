@@ -9,6 +9,7 @@ from distill.config import DistillConfig
 from distill.library import Library
 from distill.library.paths import artifact_exists, find_artifact
 from distill.web._helpers import (
+    confine_subdir,
     estimate_reading_stats,
     load_verify_summary,
     read_web_json,
@@ -43,12 +44,13 @@ def _collect_videos(config: DistillConfig, topic: str, channel: str) -> list[dic
 async def channel_detail(request: Request, topic: str, channel: str):
     config: DistillConfig = request.app.state.config
     templates = request.app.state.templates
+    topic_dir = confine_subdir(config.topics_dir(), topic)
+    channel_dir = confine_subdir(topic_dir / "channels", channel)
     lib = Library(config)
 
     ch_info = lib.get_channel_by_name(topic, channel)
     channel_url = safe_http_url(ch_info.url if ch_info else None)
     videos = _collect_videos(config, topic, channel)
-    channel_dir = config.channel_dir(topic, channel)
 
     synthesis = read_web_text(
         find_artifact(channel_dir, "synthesis", identity=f"{topic}_{channel}"),

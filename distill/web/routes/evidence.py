@@ -81,7 +81,14 @@ def _flag_target_url(topic: str, insight_label: str) -> tuple[str, str]:
     normalized = insight_label.replace("\\", "/").lstrip("/")
     rel = normalized if normalized.startswith("topics/") else f"topics/{topic}/{normalized}"
     target = resolve_search_result_target(rel)
-    return target["url"], target["label"]
+    url = target["url"]
+    if (
+        any(seg in url for seg in ("/papers/", "/videos/", "/pages/"))
+        and "?" not in url
+        and "#" not in url
+    ):
+        url = f"{url}?split=1"
+    return url, target["label"]
 
 
 def _contested_sort_key(row: ContestedConceptRow) -> tuple[bool, int, str]:
@@ -154,7 +161,7 @@ async def evidence_page(request: Request):
     config: DistillConfig = request.app.state.config
     templates = request.app.state.templates
     lib = Library(config)
-    topics = lib.get_topics()
+    topics = lib.get_corpus_topics()
 
     topic_rows: list[TopicEvidenceRow] = []
     all_flagged: list[FlaggedClaimRow] = []

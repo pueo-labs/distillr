@@ -9,6 +9,7 @@ from distill.config import DistillConfig
 from distill.library import Library
 from distill.library.paths import artifact_exists, find_artifact
 from distill.web._helpers import (
+    confine_subdir,
     estimate_reading_stats,
     format_authors,
     load_verify_summary,
@@ -38,7 +39,9 @@ def _topic_summary(config: DistillConfig, lib: Library, topic: str) -> dict[str,
     papers_dir = config.papers_dir(topic)
     if papers_dir.exists():
         paper_count = sum(
-            1 for d in papers_dir.iterdir() if d.is_dir() and artifact_exists(d, "paper")
+            1
+            for d in papers_dir.iterdir()
+            if d.is_dir() and (artifact_exists(d, "paper") or artifact_exists(d, "insights"))
         )
     topic_dir = config.topic_dir(topic)
     has_synthesis = artifact_exists(topic_dir, "topic_synthesis", identity=topic)
@@ -113,7 +116,7 @@ async def topic_list(request: Request):
     config: DistillConfig = request.app.state.config
     templates = request.app.state.templates
     lib = Library(config)
-    topics = [_topic_summary(config, lib, t) for t in lib.get_topics()]
+    topics = [_topic_summary(config, lib, t) for t in lib.get_corpus_topics()]
     return templates.TemplateResponse(
         request, "topic_list.html", {"request": request, "topics": topics}
     )
@@ -123,9 +126,9 @@ async def topic_list(request: Request):
 async def topic_detail(request: Request, topic: str):
     config: DistillConfig = request.app.state.config
     templates = request.app.state.templates
+    topic_dir = confine_subdir(config.topics_dir(), topic)
     lib = Library(config)
     summary = _topic_summary(config, lib, topic)
-    topic_dir = config.topic_dir(topic)
 
     synthesis_path = find_artifact(topic_dir, "topic_synthesis", identity=topic)
     brief_path = find_artifact(topic_dir, "brief", identity=topic)
@@ -138,12 +141,26 @@ async def topic_detail(request: Request, topic: str):
     papers = _collect_papers(config, topic)
     evidence = collect_topic_evidence(config, topic)
 
+    default_tab = "channels"
+    if not summary["channel_count"]:
+        if synthesis:
+            default_tab = "synthesis"
+        elif papers:
+            default_tab = "papers"
+        elif sites:
+            default_tab = "sites"
+        elif report:
+            default_tab = "report"
+        elif brief:
+            default_tab = "brief"
+
     return templates.TemplateResponse(
         request,
         "topic_detail.html",
         {
             "request": request,
             "topic": summary,
+            "default_tab": default_tab,
             "synthesis": synthesis,
             "synthesis_path": relative_artifact_path(synthesis_path, config.library_dir),
             "synthesis_stats": estimate_reading_stats(synthesis),

@@ -34,6 +34,17 @@
 </div>
 
 <div id="tab-videos" class="tab-content active" role="tabpanel" aria-labelledby="channel-tab-videos" tabindex="0">
+  {% if videos %}
+  <div class="collection-toolbar">
+    <div class="filter-pills" role="group" aria-label="Filter videos by verification status" data-verify-filter-group="#channel-videos-table" data-filter-item="tbody tr">
+      <button type="button" class="filter-pill active" data-verify-filter="all" aria-pressed="true">All</button>
+      <button type="button" class="filter-pill" data-verify-filter="verified" aria-pressed="false">Verified</button>
+      <button type="button" class="filter-pill" data-verify-filter="flagged" aria-pressed="false">Flagged</button>
+      <button type="button" class="filter-pill" data-verify-filter="unchecked" aria-pressed="false">Unchecked</button>
+    </div>
+    <span class="filter-count muted small" data-filter-count="#channel-videos-table" hidden></span>
+  </div>
+  {% endif %}
   <div class="card table-card">
     <div class="table-wrap">
       <table id="channel-videos-table">
@@ -49,7 +60,7 @@
         </thead>
         <tbody>
           {% for v in videos %}
-          <tr data-filter-text="{{ v.get('title', 'Unknown') }}">
+          <tr data-filter-text="{{ v.get('title', 'Unknown') }}" data-verify-status="{{ v._verify.status if v._verify else 'unchecked' }}">
             <td class="muted num">{{ loop.index }}</td>
             <td>
               <a href="/topics/{{ topic|urlseg }}/channels/{{ channel|urlseg }}/videos/{{ v._slug|urlseg }}" class="table-link">

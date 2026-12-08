@@ -13,6 +13,8 @@ The full documentation set. The [project README](../README.md) is the overview a
 - [Install and setup](install.md) - alternate installers, keys, local models, updates.
 - [Positioning](positioning.md) - how Distill differs from Deep Research, notebooks, and wiki tools.
 - [Usage guide](usage.md) - the getting-started flows for each source type (YouTube, websites, papers, ingest), plus `distill init` setup.
+- [Local web desk](web-desk.md) - `distill view` and `distill dashboard` workflows, BM25 search, Evidence & Trust desk, Split View, keyboard shortcuts, security, and accessibility.
+- [Appearance and themes](themes.md) - 12 built-in palettes, Appearance Studio, and custom TOML themes.
 
 ## How-to guides
 
@@ -67,6 +69,7 @@ Background and the reasoning behind the design.
 - [Comparable performance history (0.19.70)](performance/comparable-history-0.19.70.md) - five paired Linux/macOS runs, preserved receipts, measured variance, and the active advisory policy.
 - [Performance baseline (0.19.60)](performance/baseline-0.19.60.md) - published offline Windows corpus-scale evidence at 100 / 500 / 1_000 / 10_000.
 - [Workflow replay (0.19.63)](performance/workflow-replay-0.19.63.md) - frozen paper, video, site, synthesis, verify, profile, and report paths with Distill-owned timings.
+- [Web desk accessibility and QA review (0.20.15)](performance/accessibility-review-0.20.15.md) - automated Playwright Chromium accessibility, keyboard, responsive, print, and confinement audit across 15 views.
 - [Design notes](design/) - per-feature design docs (ask loop, entailment tier, decomposition, provider caching, how-we-build).
 
 ## Project
