@@ -237,7 +237,7 @@
         <tr>
           <td class="muted tabular">{{ entry.get('timestamp', '')|format_timestamp }}</td>
           <td class="mono">{{ entry.get('command', 'unknown') }}</td>
-          <td class="num">${{ "%.2f"|format(entry.get('actual_cost', 0)|float) }}</td>
+          <td class="num">{{ entry|format_run_cost }}</td>
           <td class="muted num">{{ "%.1f"|format(entry.get('elapsed_seconds', 0)|float) }}s</td>
         </tr>
         {% else %}

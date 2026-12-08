@@ -32,6 +32,10 @@ async def costs_page(request: Request):
     cost_scan = scan_confined_cost_log(cost_log, config.library_dir)
     all_entries = list(cost_scan.rows)
     total_spend = sum_recent_cost(all_entries) if cost_scan.complete else None
+    has_external_unknown = any(
+        entry.get("cost_status") == "external_unknown" or bool(entry.get("external_cost_unknown"))
+        for entry in all_entries
+    )
     aggregate_available = total_spend is not None
     recent_entries = all_entries[-20:]
     topic_rollups = (
@@ -62,6 +66,7 @@ async def costs_page(request: Request):
             "entries": list(reversed(recent_entries)),
             "total_runs": len(all_entries),
             "total_spend": total_spend,
+            "has_external_unknown": has_external_unknown,
             "cost_aggregate_available": aggregate_available,
             "cost_history": cost_scan.coverage(),
             "cost_history_message": (
