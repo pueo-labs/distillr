@@ -6,13 +6,19 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TypedDict
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
+from starlette.responses import JSONResponse, PlainTextResponse
 
 from distill.concepts.contradictions import ContestedConcept, find_contested
 from distill.config import DistillConfig
 from distill.library import Library
 from distill.pipeline.audit import collect_staleness, collect_verify_rollup
 from distill.pipeline.audit_records import StalePromptRecord
+from distill.pipeline.evidence_matrix import (
+    build_evidence_matrix,
+    evidence_matrix_to_dict,
+    render_evidence_matrix_markdown,
+)
 from distill.web._helpers import resolve_search_result_target
 
 router = APIRouter()
@@ -205,4 +211,25 @@ async def evidence_page(request: Request):
             "possible_contested": len(all_contested) - confirmed_contested,
             "total_stale": total_stale,
         },
+    )
+
+
+@router.get("/api/evidence-matrix", response_model=None)
+async def evidence_matrix_api(
+    request: Request,
+    topic: str = "all",
+    output_format: str = Query("json", alias="format"),
+) -> JSONResponse | PlainTextResponse:
+    """Return the deterministic Living Evidence Matrix as JSON or Markdown ($0 spend)."""
+    config: DistillConfig = request.app.state.config
+    matrix = build_evidence_matrix(config, topic=topic.strip() or "all")
+    if output_format.strip().lower() in {"md", "markdown"}:
+        return PlainTextResponse(
+            render_evidence_matrix_markdown(matrix),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Cache-Control": "no-store"},
+        )
+    return JSONResponse(
+        evidence_matrix_to_dict(matrix),
+        headers={"Cache-Control": "no-store"},
     )

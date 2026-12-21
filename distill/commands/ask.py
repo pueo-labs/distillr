@@ -28,7 +28,7 @@ def ask_cmd(
         ...,
         "--topic",
         "-t",
-        help="Topic whose corpus grounds the answer.",
+        help="Topic whose corpus grounds the answer, or 'all' to search across every topic.",
         autocompletion=_complete_topics,
     ),
     save: bool = typer.Option(

@@ -28,6 +28,7 @@ from distill.pipeline.search import (
     MAX_SEARCH_RESULTS,
     extract_section,
     is_corpus_artifact_path,
+    search_all_topics,
     search_corpus,
 )
 
@@ -60,23 +61,28 @@ def find_insights(
     """
     config = load_config()
 
-    # Check topic exists
-    topic_dir = config.topic_dir(topic)
-    if not topic_dir.exists():
-        available: list[str] = []
-        topics_dir = config.topics_dir()
-        if topics_dir.exists():
-            available = [d.name for d in topics_dir.iterdir() if d.is_dir()]
-        return json.dumps(
-            {
-                "status": "error",
-                "error": f"Topic '{topic}' not found. Available: {', '.join(available) or 'none'}",
-            },
-            indent=2,
-        )
+    # Check topic exists (unless searching across the whole library with 'all')
+    if topic != "all":
+        topic_dir = config.topic_dir(topic)
+        if not topic_dir.exists():
+            available: list[str] = []
+            topics_dir = config.topics_dir()
+            if topics_dir.exists():
+                available = [d.name for d in topics_dir.iterdir() if d.is_dir()]
+            return json.dumps(
+                {
+                    "status": "error",
+                    "error": f"Topic '{topic}' not found. Available: {', '.join(available) or 'none'}",
+                },
+                indent=2,
+            )
 
     try:
-        results = search_corpus(config, topic, query, limit=limit)
+        results = (
+            search_all_topics(config, query, limit=limit)
+            if topic == "all"
+            else search_corpus(config, topic, query, limit=limit)
+        )
     except ValueError as exc:
         return json.dumps(
             {"status": "error", "error": agent_safe_error(exc)},

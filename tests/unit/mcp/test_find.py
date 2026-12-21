@@ -290,3 +290,15 @@ class TestReadInsight:
 
         assert result["truncated"] is True
         assert len(result["content"]) == 200_000
+
+    def test_find_insights_all_topics(self, mock_config):
+        other = mock_config.topic_dir("ml") / "papers" / "p1" / "p1_Insights.md"
+        other.parent.mkdir(parents=True, exist_ok=True)
+        other.write_text("# Notes\n\nMachine learning benchmarks.\n", encoding="utf-8")
+
+        with patch("distill.mcp.server._config", return_value=mock_config):
+            from distill.mcp.tools.find import find_insights
+
+            result = json.loads(find_insights("all", "machine learning"))
+        assert result["topic"] == "all"
+        assert result["count"] >= 2

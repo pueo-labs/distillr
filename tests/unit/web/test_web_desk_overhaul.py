@@ -479,6 +479,17 @@ def test_evidence_desk_contested_concepts_recent_docs_and_split_view(config):
     assert "Not in page source" in ev_resp.text
     assert "/topics/ai#view=evidence" in ev_resp.text
 
+    # Deterministic Living Evidence Matrix API (JSON + Markdown)
+    mx_json = client.get("/api/evidence-matrix?topic=all")
+    assert mx_json.status_code == 200
+    mx_data = mx_json.json()
+    assert mx_data["scope"] == "all"
+    assert mx_data["summary"]["total_sources"] >= 1
+
+    mx_md = client.get("/api/evidence-matrix?topic=ai&format=markdown")
+    assert mx_md.status_code == 200
+    assert "# Evidence Matrix (ai)" in mx_md.text
+
     # Topic detail exposes trust strip, Evidence tab, and Copy path
     topic_resp = client.get("/topics/ai")
     assert topic_resp.status_code == 200
