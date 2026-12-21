@@ -16,7 +16,6 @@ upward import (enforced by the import-linter foundational-layer contract).
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +23,7 @@ from typing import cast
 
 from distill.library.confined import read_confined_text, validate_confined_path
 from distill.library.paths import extract_frontmatter, find_artifact, strip_frontmatter
+from distill.parsing import strict_json_loads
 
 __all__ = [
     "InsightRef",
@@ -317,7 +317,7 @@ def _verification_binding_is_valid_for_content(
     if sidecar_content is None:
         return False
     try:
-        payload = json.loads(sidecar_content)
+        payload = strict_json_loads(sidecar_content)
     except (RecursionError, ValueError):
         return not required
     return _verification_payload_matches(insight_path, content, required, payload)

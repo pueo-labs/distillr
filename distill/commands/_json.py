@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from enum import IntEnum
 from typing import Any, NoReturn, cast
 
+from distill.parsing import strict_json_loads
+
 __all__ = [
     "ExitCode",
     "JsonEnvelope",
@@ -86,7 +88,7 @@ class JsonEnvelope:
     @classmethod
     def from_json(cls, s: str) -> JsonEnvelope:
         """Deserialize from JSON string."""
-        raw: object = json.loads(s)
+        raw: object = strict_json_loads(s)
         if not isinstance(raw, dict):
             raise ValueError("JSON envelope must be a JSON object")
         d = cast(dict[str, object], raw)

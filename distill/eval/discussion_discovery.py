@@ -17,9 +17,10 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 from distill.ingestors.sites._site_urls import canonicalize_url
+from distill.parsing import strict_json_loads
 
 __all__ = [
     "AuthorshipClass",
@@ -202,9 +203,9 @@ def _parse_item(
     raw_line: str, line_number: int
 ) -> tuple[DiscussionItem | None, MalformedRecord | None]:
     try:
-        parsed = json.loads(raw_line)
-    except json.JSONDecodeError as exc:
-        return None, MalformedRecord(line_number=line_number, reason=f"invalid_json: {exc.msg}")
+        parsed = strict_json_loads(raw_line)
+    except (RecursionError, ValueError) as exc:
+        return None, MalformedRecord(line_number=line_number, reason=f"invalid_json: {exc}")
     if not isinstance(parsed, dict):
         return None, MalformedRecord(line_number=line_number, reason="record_must_be_object")
     record = cast(dict[str, object], parsed)
@@ -252,7 +253,7 @@ def _load_checkpoint(
 ) -> tuple[int, list[MentionEvidence], list[MalformedRecord], int, int]:
     if checkpoint_path is None or not checkpoint_path.exists():
         return 0, [], [], 0, 0
-    raw = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+    raw = cast(dict[str, Any], strict_json_loads(checkpoint_path.read_text(encoding="utf-8")))
     mentions = [MentionEvidence(**entry) for entry in raw["mentions"]]
     malformed = [MalformedRecord(**entry) for entry in raw["malformed_records"]]
     return (

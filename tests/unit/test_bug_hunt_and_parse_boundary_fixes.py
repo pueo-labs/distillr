@@ -454,3 +454,21 @@ class TestParseBoundaryAuditFixes:
                 pending_dir=sub_dir,
                 task_root=lambda d, _kind: d,
             )
+
+
+def test_strict_json_boundaries_reject_non_finite_constants() -> None:
+    """Skill manifests, discussion JSONL, and CLI envelopes reject NaN/Infinity."""
+    from distill.agent_skills.lifecycle import SkillInstallError, _parsed_install_manifest
+    from distill.commands._json import JsonEnvelope
+    from distill.eval.discussion_discovery import _parse_item
+
+    with pytest.raises(ValueError, match="non-finite"):
+        JsonEnvelope.from_json('{"status": "ok", "data": NaN}')
+
+    item, malformed = _parse_item('{"item_id": "1", "score": Infinity}', 1)
+    assert item is None
+    assert malformed is not None
+    assert "non-finite" in malformed.reason
+
+    with pytest.raises(SkillInstallError, match="invalid JSON"):
+        _parsed_install_manifest(b'{"schema_version": NaN}')
