@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import stat
 from collections.abc import Mapping
@@ -14,6 +13,8 @@ from importlib.resources.abc import Traversable
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import MappingProxyType
 from typing import Any, cast
+
+from distill.parsing import strict_json_loads
 
 __all__ = ["SkillBundle", "SkillBundleError", "load_bundled_skill", "tree_digest"]
 
@@ -220,7 +221,7 @@ def _manifest_object(manifest: Traversable) -> dict[str, Any]:
         raise SkillBundleError("Bundled distill-corpus integrity manifest is missing")
     _reject_unsafe_local_resource(manifest)
     try:
-        value = json.loads(manifest.read_text(encoding="utf-8"))
+        value = strict_json_loads(manifest.read_text(encoding="utf-8"))
     except (OSError, RecursionError, UnicodeError, ValueError) as exc:
         raise SkillBundleError("Bundled distill-corpus integrity manifest is invalid") from exc
     if not isinstance(value, dict):

@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.17 (2026-12-21)
+
+### Added
+
+- **Live `$0` 5-family speaker-interest disclosure qualification (#69)**:
+  published [`docs/performance/speaker-disclosure-eval-0.20.17.md`](performance/speaker-disclosure-eval-0.20.17.md)
+  recording 5/5 passing families (`sponsor`, `employer`, `unrelated_product`,
+  `neutral`, `injected_disclosure`) on proven on-device `ollama/qwen3.6:27b`
+  (`DISTILL_ANALYSIS_LOCAL_THINK=false`, `$0.0000` spend, 0 missed and 0
+  invented attributions), plus live `$0` local PDF analysis (`91.35 s`) and
+  unchanged `no-op` repeat (`0.25 s`).
+
+### Hardened
+
+- **Parse-at-boundary JSON loaders**: switched `distill/agent_skills/bundle.py`,
+  `distill/agent_skills/lifecycle.py`, `distill/eval/discussion_discovery.py`,
+  `distill/library/insights.py`, and `distill/commands/_json.py` from plain
+  `json.loads` to `strict_json_loads` so `NaN`/`Infinity` constants and
+  oversized integer payloads fail closed across skill manifests, discussion
+  snapshots, verification sidecars, and CLI JSON envelopes.
+
 ## 0.20.16 (2026-12-21)
 
 ### Added

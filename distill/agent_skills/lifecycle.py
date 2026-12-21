@@ -19,6 +19,7 @@ from typing import Any, NoReturn, cast
 
 from distill.agent_skills.bundle import SkillBundle
 from distill.library.locking import exclusive_path_lock
+from distill.parsing import strict_json_loads
 
 __all__ = [
     "CLIENTS",
@@ -240,7 +241,7 @@ def _parsed_file_hashes(raw_files: object) -> dict[str, str]:
 
 def _parsed_install_manifest(payload: bytes) -> tuple[str, str, dict[str, str]]:
     try:
-        value = json.loads(payload.decode("utf-8"))
+        value = strict_json_loads(payload.decode("utf-8"))
     except (RecursionError, UnicodeError, ValueError) as exc:
         raise SkillInstallError("Managed skill install manifest is invalid JSON") from exc
     if not isinstance(value, dict):
