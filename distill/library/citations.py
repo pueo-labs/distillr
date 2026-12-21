@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -13,7 +12,7 @@ from typing import Any, cast
 
 from distill.config import DistillConfig
 from distill.library.paths import extract_frontmatter, find_artifact
-from distill.parsing import LENIENT_LOCAL_JSON_ERRORS, read_local_utf8_text
+from distill.parsing import LENIENT_LOCAL_JSON_ERRORS, read_local_utf8_text, strict_json_loads
 
 __all__ = [
     "CitationRecord",
@@ -219,7 +218,7 @@ def _list_value(*values: object) -> list[str]:
                 continue
             if text.startswith("[") and text.endswith("]"):
                 try:
-                    parsed = json.loads(text)
+                    parsed = strict_json_loads(text)
                 except LENIENT_LOCAL_JSON_ERRORS:
                     return [text]
                 if isinstance(parsed, list):

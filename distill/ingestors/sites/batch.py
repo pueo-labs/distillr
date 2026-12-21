@@ -7,7 +7,6 @@ collection, mapping, and text field is bounded and type-checked before a
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TypeGuard
@@ -22,7 +21,7 @@ from distill.ingestors.sites._site_urls import (
     crawl_prefix_from_mapping as _crawl_prefix_from_mapping,
 )
 from distill.ingestors.sites.records import SiteBatch, SiteSeed
-from distill.parsing import as_whole_number
+from distill.parsing import as_whole_number, strict_json_loads
 
 __all__ = ["load_site_batch", "parse_site_batch_json"]
 
@@ -62,8 +61,8 @@ def parse_site_batch_json(content: str, topic_override: str = "") -> SiteBatch:
     """Parse one bounded-shape JSON site manifest from already-read text."""
 
     try:
-        data: object = json.loads(content)
-    except (json.JSONDecodeError, RecursionError) as exc:
+        data: object = strict_json_loads(content)
+    except (RecursionError, ValueError) as exc:
         raise ValueError("Site seed manifest must contain valid JSON.") from exc
     _validate_site_batch_manifest(data)
     return _batch_from_json(data, topic_override)

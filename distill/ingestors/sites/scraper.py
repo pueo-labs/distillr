@@ -65,6 +65,7 @@ from distill.ingestors.sites.capture import (
 from distill.ingestors.sites.pinned_proxy import PinnedBrowserProxy
 from distill.ingestors.sites.records import SiteBatch, SitePage, SiteSeed
 from distill.library.confined import read_confined_bytes
+from distill.parsing import strict_json_loads
 from distill.process_resources import (
     ProcessBudgetExceeded,
     assign_windows_memory_job,
@@ -423,7 +424,7 @@ def _read_browser_worker_result(path: Path, root: Path, max_pages: int) -> SiteC
     if raw is None:
         raise ValueError("browser worker result is missing or unsafe")
     try:
-        payload: object = json.loads(raw)
+        payload: object = strict_json_loads(raw.decode("utf-8"))
     except (RecursionError, UnicodeDecodeError, ValueError) as exc:
         raise ValueError("browser worker result is not valid JSON") from exc
     if (

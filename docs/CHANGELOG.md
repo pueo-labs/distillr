@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.18 (2026-12-21)
+
+### Added
+
+- **Blinded local `$0` discussion-corpus stance evaluation (#71)**: published
+  [`docs/performance/discussion-stance-eval-0.20.18.md`](performance/discussion-stance-eval-0.20.18.md)
+  recording 8/8 exact stance matches (`1.0000` recommendation and criticism
+  precision/recall, `51.72 s`, `851/311` tokens, `$0.0000` spend) on proven
+  on-device `ollama/qwen3.6:27b` (`DISTILL_ANALYSIS_LOCAL_THINK=false`),
+  completing the offline prototype acceptance criteria for #71 while keeping
+  any external corpus import gated on source licensing and retention review.
+
+### Hardened
+
+- **Final parse-at-boundary JSON loader sweep**: switched remaining external
+  and local-state JSON loaders in `distill/library/citations.py`,
+  `distill/ingestors/sites/batch.py`, `distill/ingestors/sites/scraper.py`,
+  `distill/commands/_site_page_storage.py`, `distill/commands/topic.py`, and
+  `distill/commands/watch.py` to `strict_json_loads`, closing the
+  parse-at-boundary 1.0 engineering ratchet.
+
 ## 0.20.17 (2026-12-21)
 
 ### Added
