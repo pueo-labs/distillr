@@ -16,7 +16,6 @@ The resilience order (0.12.11, the 0.11 YouTube-resilience margin):
 
 import contextlib
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -40,6 +39,8 @@ from distill.ingestors.youtube.caption_timing import (
     evidence_failed,
     evidence_for_asr,
     evidence_from_vtt,
+    vtt_bundle_from_content,
+    vtt_to_plain_text,
     write_caption_evidence,
 )
 from distill.library.confined import list_confined_files, read_confined_text
@@ -198,11 +199,15 @@ def get_transcript(
     output_path: Path,
     config: DistillConfig,
     tracker: _TranscriptionCostTracker | None = None,
+    *,
+    duration_ms: int | None = None,
 ) -> bool:
     """Get transcript for a video. Returns True if successful.
 
     ``tracker`` (a ``CostTracker``, optional) records cloud STT spend when the
     Whisper fallback routes to a paid tier; local transcription records $0.
+    ``duration_ms`` (optional) passes known source duration into caption
+    coverage checks without inventing duration when absent.
     """
     canonical_url = normalize_youtube_video_url(video_url)
     canonical_id = youtube_video_id_from_url(video_url)
@@ -212,7 +217,11 @@ def get_transcript(
         )
         return False
 
-    bundle = _try_youtube_caption_bundle(canonical_url, canonical_id)
+    bundle = (
+        _try_youtube_caption_bundle(canonical_url, canonical_id, duration_ms=duration_ms)
+        if duration_ms is not None
+        else _try_youtube_caption_bundle(canonical_url, canonical_id)
+    )
     if bundle is not None:
         transcript, evidence = bundle
         atomic_write_text(output_path, transcript)
@@ -242,11 +251,15 @@ def _asr_evidence(output_path: Path) -> CaptionEvidence:
 
 
 def _try_youtube_caption_bundle(
-    video_url: str, video_id: str
+    video_url: str, video_id: str, *, duration_ms: int | None = None
 ) -> tuple[str, CaptionEvidence] | None:
     """Caption text plus timing. ``None`` means no usable captions."""
     for attempt, delay in enumerate((*_RETRY_DELAYS, None)):
-        result = _fetch_caption_bundle(video_url, video_id)
+        result = (
+            _fetch_caption_bundle(video_url, video_id, duration_ms=duration_ms)
+            if duration_ms is not None
+            else _fetch_caption_bundle(video_url, video_id)
+        )
         if result is not None:
             text, evidence = result
             if not text:
@@ -294,7 +307,9 @@ def _fetch_captions_once(video_url: str, video_id: str) -> str | None:
     return bundle[0]
 
 
-def _fetch_caption_bundle(video_url: str, video_id: str) -> tuple[str, CaptionEvidence] | None:
+def _fetch_caption_bundle(
+    video_url: str, video_id: str, *, duration_ms: int | None = None
+) -> tuple[str, CaptionEvidence] | None:
     """One caption attempt with timing. ``None`` is a retryable error."""
     _bind_safe_ytdlp()
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -337,7 +352,7 @@ def _fetch_caption_bundle(video_url: str, video_id: str) -> tuple[str, CaptionEv
         content = _read_bounded_utf8(sub_file, byte_limit=_MAX_CAPTION_BYTES)
         if content is None:
             return None
-        return _vtt_to_text(content), evidence_from_vtt(content)
+        return vtt_bundle_from_content(content, duration_ms=duration_ms)
 
 
 def _read_bounded_utf8(path: Path, *, byte_limit: int) -> str | None:
@@ -441,37 +456,11 @@ def _download_audio(video_url: str, video_id: str, tmpdir: Path) -> tuple[Path |
     return audio, hint, float(duration_s) if duration_s > 0 else 0.0
 
 
-def _vtt_to_text(vtt_content: str) -> str:
-    """Convert VTT subtitle content to clean plain text."""
-    lines = vtt_content.split("\n")
-    text_lines: list[str] = []
-    seen: set[str] = set()
-
-    for line in lines:
-        line = line.strip()
-        # Skip headers, timestamps, empty lines
-        if not line:
-            continue
-        if line.startswith("WEBVTT"):
-            continue
-        if line.startswith("Kind:") or line.startswith("Language:"):
-            continue
-        if line.startswith("NOTE"):
-            continue
-        if "-->" in line:
-            continue
-        if re.match(r"^\d+$", line):
-            continue
-
-        # Remove VTT formatting tags
-        clean = re.sub(r"<[^>]+>", "", line)
-        clean = clean.strip()
-
-        if clean and clean not in seen:
-            seen.add(clean)
-            text_lines.append(clean)
-
-    return " ".join(text_lines)
+def _vtt_to_text(  # pyright: ignore[reportUnusedFunction]  # exercised directly by unit tests
+    vtt_content: str,
+) -> str:
+    """Convert VTT subtitle content to clean plain text via the shared cue stream."""
+    return vtt_to_plain_text(vtt_content)
 
 
 def _try_scribe(video_url: str, output_path: Path, config: DistillConfig) -> bool:

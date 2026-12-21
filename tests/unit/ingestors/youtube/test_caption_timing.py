@@ -7,6 +7,7 @@ import pytest
 
 from distill.ingestors.youtube.caption_timing import (
     CAPTION_GAP_MS,
+    cues_to_plain_text,
     evidence_failed,
     evidence_for_asr,
     evidence_from_vtt,
@@ -14,6 +15,7 @@ from distill.ingestors.youtube.caption_timing import (
     load_caption_evidence,
     parse_caption_evidence,
     parse_vtt_cues,
+    vtt_bundle_from_content,
     write_caption_evidence,
 )
 from distill.ingestors.youtube.transcripts import _vtt_to_text
@@ -213,7 +215,7 @@ def test_malformed_evidence_and_odd_cues_fail_closed(tmp_path, monkeypatch):
 
     vtt = (
         "WEBVTT\n\n\nNOTE aside\n\nnot a cue\n\n00:00:01.000 -->\n\n"
-        "00:00:01.000 --> 00:00:02.000\n1\n<c></c>\nHello\n"
+        "1\n00:00:01.000 --> 00:00:02.000\n<c></c>\nHello\n"
     )
     cues = parse_vtt_cues(vtt)
     assert [cue.text for cue in cues] == ["Hello"]
@@ -228,3 +230,68 @@ def test_malformed_evidence_and_odd_cues_fail_closed(tmp_path, monkeypatch):
     failed = load_caption_evidence(path)
     assert failed is not None
     assert failed.text_coverage == "failed"
+
+
+def test_numeric_caption_payloads_survive_and_non_dialogue_blocks_stay_out():
+    """Issue #67 regression: digit-only payloads and distinct recurrences survive."""
+    vtt = (
+        "WEBVTT\n\n"
+        "NOTE\n"
+        "SENTINEL_NOTE_BODY\n"
+        "multiline comment line\n\n"
+        "STYLE\n"
+        "::cue { color: yellow; /* SENTINEL_STYLE_BODY */ }\n\n"
+        "REGION\n"
+        "id:SENTINEL_REGION_BODY\n\n"
+        "101\n00:00:00.000 --> 00:00:01.000\nThe target is\n\n"
+        "102\n00:00:01.000 --> 00:00:02.000\n18\n\n"
+        "103\n00:00:03.000 --> 00:00:04.000\nThe result is\n\n"
+        "104\n00:00:04.000 --> 00:00:05.000\n12\n\n"
+        "105\n00:00:08.000 --> 00:00:09.000\nThe result is\n\n"
+        "106\n00:00:09.000 --> 00:00:10.000\n18\n"
+    )
+    plain, evidence = vtt_bundle_from_content(vtt)
+    assert plain == "The target is 18 The result is 12 The result is 18"
+    assert [cue.text for cue in evidence.cues] == [
+        "The target is",
+        "18",
+        "The result is",
+        "12",
+        "The result is",
+        "18",
+    ]
+    for sentinel in (
+        "SENTINEL_NOTE_BODY",
+        "SENTINEL_STYLE_BODY",
+        "SENTINEL_REGION_BODY",
+        "101",
+        "102",
+        "103",
+        "104",
+        "105",
+        "106",
+    ):
+        assert sentinel not in plain
+    assert evidence.duration_known is False
+    assert evidence.text_coverage == "complete"
+    assert evidence.gaps_ms == ()
+
+    # Passing known 125s duration surfaces the 115s uncaptioned tail honestly.
+    plain_known, evidence_known = vtt_bundle_from_content(vtt, duration_ms=125_000)
+    assert plain_known == plain
+    assert evidence_known.duration_known is True
+    assert evidence_known.text_coverage == "partial"
+    assert evidence_known.gaps_ms == ((10_000, 125_000),)
+
+
+def test_rolling_overlap_collapses_duplicate_presentation_without_global_dedup():
+    vtt = (
+        "WEBVTT\n\n"
+        "00:00:01.000 --> 00:00:05.000\nRolling line\n\n"
+        "00:00:03.000 --> 00:00:07.000\nRolling line\n\n"
+        "00:00:10.000 --> 00:00:12.000\nDistinct middle\n\n"
+        "00:00:14.000 --> 00:00:16.000\nRolling line\n"
+    )
+    cues = parse_vtt_cues(vtt)
+    assert len(cues) == 4
+    assert cues_to_plain_text(cues) == "Rolling line Distinct middle Rolling line"

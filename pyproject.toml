@@ -44,10 +44,10 @@ dependencies = [
     "playwright>=1.64.1",
     # Earlier 3.15 beta wheels can crash on the stable interpreter.
     "greenlet>=3.5.5; python_version >= '3.15'",
-    # MCP SDK v2 speaks protocol 2026-07-28 and answers legacy initialize
-    # clients from the same server. Graduated per the adoption design doc;
-    # the v3 line must clear its own compatibility review before entering.
-    "mcp>=2.2.0,<3",
+    # MCP SDK v2 speaks protocol 2026-07-28, answers legacy initialize
+    # clients from the same server, and ships the Skills extension (SEP-2640)
+    # in 2.4.0+. The v3 line must clear its own compatibility review.
+    "mcp>=2.4.0,<3",
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.30.0",
     "uvloop>=0.23.0; python_version >= '3.15' and sys_platform != 'win32'",

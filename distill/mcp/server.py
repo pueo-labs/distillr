@@ -26,7 +26,10 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, ParamSpec, TypeVar, cast
 from urllib.parse import urlparse
 
+from mcp.extensions.skills.catalog import SkillCatalog
+from mcp.extensions.skills.server import Skills
 from mcp.server.caching import CacheableMethod, CacheHint
+from mcp.server.context import ServerRequestContext
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import (
     CallToolResult,
@@ -147,6 +150,24 @@ _CACHE_HINTS: dict[CacheableMethod, CacheHint] = {
 }
 
 
+async def _bundled_skill_catalog(
+    _ctx: ServerRequestContext[Any, Any],
+) -> SkillCatalog:
+    """Serve the verified bundled ``distill-corpus`` skill, failing closed on tamper."""
+    from distill.agent_skills.bundle import SkillBundleError, load_bundled_skill
+
+    try:
+        bundle = load_bundled_skill()
+    except SkillBundleError as exc:
+        logger.warning("Refusing to serve bundled MCP skill after integrity error: %s", exc)
+        return SkillCatalog()
+    files: dict[str, bytes] = {
+        f"{bundle.name}/{relative.as_posix()}": payload
+        for relative, payload in sorted(bundle.files.items(), key=lambda item: item[0].as_posix())
+    }
+    return SkillCatalog(files)
+
+
 class DistillMCPServer(MCPServer):
     """MCP server that correlates every tool call with local telemetry."""
 
@@ -159,6 +180,7 @@ class DistillMCPServer(MCPServer):
             # impersonating the SDK's own version as v1 did.
             version=_distillr_version() or "",
             cache_hints=_CACHE_HINTS,
+            extensions=[Skills(get_catalog=_bundled_skill_catalog)],
         )
 
     async def call_tool(
