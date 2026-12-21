@@ -312,6 +312,23 @@
           "is_flag": true,
           "kind": "option",
           "multiple": false,
+          "name": "matrix",
+          "names": [
+            "--matrix"
+          ],
+          "nargs": 1,
+          "required": false,
+          "type": {
+            "name": "boolean"
+          }
+        },
+        {
+          "count": false,
+          "default": false,
+          "flag_value": null,
+          "is_flag": true,
+          "kind": "option",
+          "multiple": false,
           "name": "next_actions",
           "names": [
             "--next-actions"
