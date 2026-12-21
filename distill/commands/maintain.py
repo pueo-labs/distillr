@@ -9,7 +9,6 @@ larger doctor/health and eval commands live in their own modules. Registered via
 
 from __future__ import annotations
 
-import json
 import os
 import webbrowser
 from datetime import datetime
@@ -86,6 +85,7 @@ from distill.library.paths import atomic_write_text, find_artifact
 from distill.library.state import ChannelInfo, ChannelState
 from distill.llm.cost_policy import require_route_allowed
 from distill.llm.router import RouterConfig
+from distill.parsing import strict_json_loads
 from distill.pipeline.cost_history import (
     CostLogScan,
     scan_confined_cost_log,
@@ -822,7 +822,7 @@ def migrate(  # noqa: C901 — legacy, will refactor
                 if not meta_file.exists():
                     continue
                 try:
-                    meta = _dict_or_empty(json.loads(meta_file.read_text(encoding="utf-8")))
+                    meta = _dict_or_empty(strict_json_loads(meta_file.read_text(encoding="utf-8")))
                 except (OSError, RecursionError, UnicodeError, ValueError):
                     continue
                 video_id = meta.get("video_id", "")

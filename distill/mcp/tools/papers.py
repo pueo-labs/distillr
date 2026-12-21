@@ -13,6 +13,7 @@ from distill.config import DistillConfig
 from distill.ingestors.papers.arxiv import PaperRecord
 from distill.library.intent import CorpusIntent
 from distill.llm.availability import model_available
+from distill.llm.cost_policy import CostPolicyError
 from distill.llm.router import RouterConfig
 from distill.mcp.server import (
     agent_safe_error,
@@ -65,8 +66,8 @@ def _analyze_one(
         insights, document = analyze_paper(paper, config, tracker=tracker, intent=intent)
         write_paper_artifacts(topic, paper, config, insights, document)
         return {"title": paper.title, "status": "ok"}
-    except BudgetExceededError:
-        raise  # the per-call spend cap is a hard stop; write_tool answers
+    except (BudgetExceededError, CostPolicyError):
+        raise  # spend cap and cost-policy refusals are hard stops; write_tool answers
     except Exception as e:
         return {"title": paper.title, "status": "error", "error": agent_safe_error(e)}
 
@@ -141,8 +142,8 @@ async def papers(
     try:
         synthesize_papers(topic, config, tracker=tracker)
         synthesize_corpus(topic, config, tracker=tracker)
-    except BudgetExceededError:
-        raise  # the per-call spend cap is a hard stop; write_tool answers
+    except (BudgetExceededError, CostPolicyError):
+        raise  # spend cap and cost-policy refusals are hard stops; write_tool answers
     except Exception as exc:
         logger.warning("papers synthesis failed for %s: %s", topic, exc)
 

@@ -15,6 +15,7 @@ from distill.ingestors.sites.scraper import (
     SiteSeed,
     crawl_site_in_browser_worker,
 )
+from distill.parsing import strict_json_loads
 
 
 def _seed_from_payload(payload: object) -> SiteSeed:
@@ -62,7 +63,7 @@ def main() -> int:
     input_path = Path(sys.argv[1])
     output_path = Path(sys.argv[2])
     try:
-        payload = json.loads(input_path.read_bytes())
+        payload = strict_json_loads(input_path.read_text(encoding="utf-8"))
         seed = _seed_from_payload(payload)
         if sys.stdin.buffer.read(1) != b"1":
             return 3

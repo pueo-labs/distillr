@@ -16,6 +16,7 @@ from distill.commands._site_ingest import SiteIngestResult
 from distill.ingestors.net import is_public_ip
 from distill.library.confined import read_confined_text, validate_confined_path
 from distill.llm.availability import model_available
+from distill.llm.cost_policy import CostPolicyError
 from distill.mcp.server import (
     agent_safe_error,
     capped_tracker,
@@ -283,7 +284,7 @@ async def site_batch(  # noqa: C901 - legacy site workflow
                 if page_count and skipped_pages == page_count and not analyzed_pages:
                     page_result["status"] = "unchanged"
             results.append(page_result)
-        except BudgetExceededError:
+        except (BudgetExceededError, CostPolicyError):
             raise  # the per-call spend cap is a hard stop; write_tool answers
         except Exception as e:
             results.append({"url": seed.url, "status": "error", "error": agent_safe_error(e)})

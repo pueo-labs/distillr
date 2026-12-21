@@ -9,6 +9,7 @@ import logging
 from distill.config import DistillConfig
 from distill.library.state import ChannelState
 from distill.llm.availability import model_available
+from distill.llm.cost_policy import CostPolicyError
 from distill.mcp.server import (
     agent_safe_error,
     capped_tracker,
@@ -53,7 +54,7 @@ def _suggest_watch_instructions(
             tracker=tracker,
         )
         return (suggestion.strip()[:2048] if suggestion and suggestion.strip() else "", "")
-    except BudgetExceededError:
+    except (BudgetExceededError, CostPolicyError):
         raise
     except Exception as exc:
         logger.warning("watch_add auto-instructions skipped for %s: %s", name, exc)
@@ -171,7 +172,7 @@ def catch_up(  # noqa: C901 - legacy, will refactor
 
         try:
             synthesize_channel(entry.topic, entry.name, config, tracker=tracker)
-        except BudgetExceededError:
+        except (BudgetExceededError, CostPolicyError):
             raise  # the per-call spend cap is a hard stop; write_tool answers
         except Exception as exc:
             # Don't fail the whole catch-up over one channel's synthesis, but the
@@ -191,7 +192,7 @@ def catch_up(  # noqa: C901 - legacy, will refactor
     for t in topics_touched:
         try:
             synthesize_topic(t, config, tracker=tracker)
-        except BudgetExceededError:
+        except (BudgetExceededError, CostPolicyError):
             raise
         except Exception as exc:
             logger.warning("catch_up topic synthesis failed for %s: %s", t, exc)

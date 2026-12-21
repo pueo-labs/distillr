@@ -10,7 +10,6 @@ modules and are imported back here.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import cast
 
@@ -66,7 +65,7 @@ from distill.library.state import ChannelState
 from distill.llm.cost_policy import CostPolicyError
 from distill.llm.errors import ProviderBusyTimeoutError
 from distill.llm.router import RouterConfig
-from distill.parsing import read_local_utf8_text
+from distill.parsing import read_local_utf8_text, strict_json_loads
 from distill.pipeline.costs import (
     BudgetExceededError,
     estimate_routed_video_workflow_cost,
@@ -104,7 +103,7 @@ def _completed_video_artifacts(
         return None
     for metadata_path in sorted(channels_dir.glob("*/videos/*/metadata.json")):
         try:
-            raw_metadata: object = json.loads(metadata_path.read_text(encoding="utf-8"))
+            raw_metadata: object = strict_json_loads(metadata_path.read_text(encoding="utf-8"))
         except (OSError, RecursionError, UnicodeError, ValueError):
             continue
         if not isinstance(raw_metadata, dict):
