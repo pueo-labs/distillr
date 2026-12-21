@@ -257,9 +257,7 @@ def evaluate_withdrawal(corpus: WithdrawalCorpus) -> PropagationPacket:
     sources_by_id = {source.source_id: source for source in corpus.sources}
     claims_by_id = {claim.claim_id: claim for claim in corpus.claims}
     changed_sources = tuple(
-        source.source_id
-        for source in corpus.sources
-        if source.status in {"withdrawn", "narrowed"}
+        source.source_id for source in corpus.sources if source.status in {"withdrawn", "narrowed"}
     )
     memo: dict[str, EvaluationStatus] = {}
     statuses: dict[str, EvaluationStatus] = {}
@@ -272,9 +270,7 @@ def evaluate_withdrawal(corpus: WithdrawalCorpus) -> PropagationPacket:
             claim, claims_by_id, sources_by_id
         )
     affected = tuple(
-        claim.claim_id
-        for claim in corpus.claims
-        if statuses[claim.claim_id] == "needs_review"
+        claim.claim_id for claim in corpus.claims if statuses[claim.claim_id] == "needs_review"
     )
     return PropagationPacket(
         changed_source_ids=changed_sources,

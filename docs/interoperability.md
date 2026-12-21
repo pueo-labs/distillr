@@ -76,8 +76,16 @@ The lockfile now selects MCP SDK and types `2.2.0`. Its
 [September 7 release notes](https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.2.0)
 describe redirect, legacy HTTP session, OAuth, and output-schema reference
 changes. Distill exposes stdio; HTTP deployment and OAuth client behavior are
-outside its current runtime surface. Tasks remains an explicit upstream SDK
-gap, so Distill must not advertise that extension.
+outside its current runtime surface.
+
+On `mcp>=2.4.0,<3` (2026-12-18), `distill-mcp` registers the built-in MCP
+Skills extension (`io.modelcontextprotocol/skills`, SEP-2640) and serves the
+verified bundled `distill-corpus` skill as `skill://distill-corpus/<path>`
+resources with static SHA-256 digests and sizes matching the wheel manifest.
+Tampered bundles fail closed and serve no skill; read-only mode, spend caps,
+and the tool inventory remain unchanged. Tasks remains an explicit upstream SDK
+gap (experimental Tasks were removed from core `mcp` pending a standalone
+extension), so Distill does not advertise that extension.
 
 ## OKF boundary
 

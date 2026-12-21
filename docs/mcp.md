@@ -19,9 +19,13 @@ In a multi-agent workflow, Distill can handle the research-and-corpus-building r
    [usage.md](usage.md#active-host-session-workers).
 
 The packaged **Agent Skill** at [`skills/distill-corpus/`](../skills/distill-corpus/)
-covers receipt-backed reading, safe curation, and worker procedure. Install and
-lifecycle commands: [usage.md](usage.md#agent-skill-lifecycle). Distribution
-and host-specific install lines:
+covers receipt-backed reading, safe curation, and worker procedure. Hosts that
+support the MCP Skills extension (`io.modelcontextprotocol/skills`, SEP-2640)
+can load `skill://distill-corpus/SKILL.md` directly from `distill-mcp` with
+verified SHA-256 digests; hosts without that extension can use `distill skill
+install`. Install and lifecycle commands:
+[usage.md](usage.md#agent-skill-lifecycle). Distribution and host-specific
+install lines:
 [agent-skill-distribution.md](design/agent-skill-distribution.md).
 The strict portable Agent Plugins 1.0.0 package is deliberately skill-only. It
 does not auto-register this MCP server, because plugin installation alone must
