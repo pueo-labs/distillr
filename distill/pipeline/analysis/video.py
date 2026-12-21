@@ -45,6 +45,7 @@ def _with_caption_evidence(markdown: str, evidence: CaptionEvidence | None) -> s
         f"caption_timing: {evidence.timing}\n"
         f"caption_text_coverage: {evidence.text_coverage}\n"
         f"caption_source: {evidence.source}\n"
+        f"caption_duration_known: {str(evidence.duration_known).lower()}\n"
         f"caption_cue_count: {len(evidence.cues)}\n"
         f"caption_gap_count: {len(evidence.gaps_ms)}"
     )

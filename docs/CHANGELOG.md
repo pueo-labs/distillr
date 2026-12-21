@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.16 (2026-12-21)
+
+### Added
+
+- **MCP Skills extension (`io.modelcontextprotocol/skills`, SEP-2640, #86)**:
+  upgraded `mcp` to `>=2.4.0,<3` and wired `Skills(get_catalog=_bundled_skill_catalog)`
+  into `DistillMCPServer` so `distill-mcp` advertises and serves the verified
+  `distill-corpus` wheel bundle over `skill://distill-corpus/...` resources with
+  matching SHA-256 digests and byte sizes, failing closed with an empty catalog on
+  tamper while preserving tool inventory, read-only refusal, spend caps, and
+  lazy CLI startup.
+- **Offline research-desk evaluation fixtures and profiling receipts**:
+  - Multi-event visual grounding benchmark (`distill.eval.video_grounding`, #67)
+    separating "all necessary intervals captured" from lucky final answers across
+    uniform, scene-change, retrieve-then-inspect, and transcript-only controls.
+  - Multi-hop withdrawal propagation fixture (`distill.eval.withdrawal_propagation`,
+    #128) verifying downstream claim invalidation without timestamp changes while
+    keeping mention-only and independently supported claims usable.
+  - Outline-first read path experiment (`distill.eval.outline_read_path`, #127)
+    with revision-bound duplicate-safe heading IDs, cross-reference expansion for
+    appendix exceptions, and unstructured BM25 fallback.
+  - End-to-end local PDF intake profile
+    [`docs/performance/pdf-intake-profile-0.20.16.md`](performance/pdf-intake-profile-0.20.16.md)
+    (#129, keep-current decision on `pypdf` 7.3.0) and Linux `$0` on-device
+    Ollama journey receipt
+    [`docs/performance/local-journeys-0.20.16.md`](performance/local-journeys-0.20.16.md).
+
+### Fixed
+
+- **WebVTT single-stream caption parsing (#67)**: derived both the plain
+  transcript view and the `.timing.json` sidecar from one WebVTT cue stream so
+  digit-only cue payloads survive in order, multiline `NOTE`/`STYLE`/`REGION`
+  blocks never leak into analysis, rolling overlaps collapse only on evidenced
+  overlapping cues (no global deduplication of distinct later utterances), and
+  `caption_duration_known` is recorded in video insight frontmatter.
+
 ## 0.20.15 (2026-12-08)
 
 ### Added

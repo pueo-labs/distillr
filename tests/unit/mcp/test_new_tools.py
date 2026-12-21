@@ -1231,11 +1231,9 @@ class TestSynthesizeTool:
 
         tool = next(tool for tool in asyncio.run(mcp.list_tools()) if tool.name == "synthesize")
 
-        assert tool.input_schema["properties"]["force"] == {
-            "default": False,
-            "title": "Force",
-            "type": "boolean",
-        }
+        force_schema = tool.input_schema["properties"]["force"]
+        assert force_schema["type"] == "boolean"
+        assert force_schema["default"] is False
 
     @pytest.mark.parametrize("force", [1, 0, "true", "false", None])
     def test_transport_rejects_non_boolean_force_before_tool_setup(self, force, mock_config):

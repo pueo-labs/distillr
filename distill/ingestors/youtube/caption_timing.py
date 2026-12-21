@@ -22,6 +22,7 @@ __all__ = [
     "CAPTION_SCHEMA",
     "CaptionCue",
     "CaptionEvidence",
+    "cues_to_plain_text",
     "dumps_caption_evidence",
     "evidence_failed",
     "evidence_for_asr",
@@ -30,6 +31,8 @@ __all__ = [
     "load_caption_evidence",
     "parse_vtt_cues",
     "timing_sidecar_path",
+    "vtt_bundle_from_content",
+    "vtt_to_plain_text",
     "write_caption_evidence",
 ]
 
@@ -47,7 +50,7 @@ _KEYS: frozenset[str] = frozenset(
 _CUE_KEYS: frozenset[str] = frozenset({"start_ms", "end_ms", "text"})
 _TIME = re.compile(r"(?:(?P<h>\d+):)?(?P<m>\d{2}):(?P<s>\d{2})[.](?P<ms>\d{3})")
 _TAG = re.compile(r"<[^>]+>")
-_SKIP = ("WEBVTT", "NOTE", "STYLE", "Kind:", "Language:")
+_SKIP = ("WEBVTT", "NOTE", "STYLE", "REGION", "Kind:", "Language:")
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +98,57 @@ def parse_vtt_cues(vtt_content: str) -> tuple[CaptionCue, ...]:
         if cue is not None:
             cues.append(cue)
     return tuple(cues)
+
+
+def cues_to_plain_text(cues: tuple[CaptionCue, ...]) -> str:
+    """Derive a plain transcript from parsed cues without global deduplication.
+
+    Only evidenced same-track rolling overlaps (an active earlier cue whose
+    ``end_ms`` extends past the current cue's ``start_ms`` with identical text)
+    are collapsed. Distinct later recurrences survive intact.
+    """
+    text_parts: list[str] = []
+    active: list[CaptionCue] = []
+    for cue in cues:
+        active = [prior for prior in active if prior.end_ms > cue.start_ms]
+        if any(prior.text == cue.text for prior in active):
+            active.append(cue)
+            continue
+        text_parts.append(cue.text)
+        active.append(cue)
+    return " ".join(text_parts)
+
+
+def vtt_to_plain_text(vtt_content: str) -> str:
+    """Convert WebVTT content to plain text from the same cue parser."""
+    if "-->" in vtt_content:
+        return cues_to_plain_text(parse_vtt_cues(vtt_content))
+    parts: list[str] = []
+    for block in _blocks(vtt_content):
+        if block[0].startswith(_SKIP):
+            continue
+        cleaned = _clean_text(block)
+        if cleaned:
+            parts.append(cleaned)
+    return " ".join(parts)
+
+
+def vtt_bundle_from_content(
+    vtt_content: str,
+    *,
+    duration_ms: int | None = None,
+    interrupted: bool = False,
+) -> tuple[str, CaptionEvidence]:
+    """Derive both plain transcript and timed sidecar from one cue stream."""
+    cues = parse_vtt_cues(vtt_content)
+    evidence = _from_cues(
+        cues,
+        source="interrupted" if interrupted else "youtube_captions",
+        duration_ms=duration_ms,
+        interrupted=interrupted,
+    )
+    plain = cues_to_plain_text(cues) if "-->" in vtt_content else vtt_to_plain_text(vtt_content)
+    return plain, evidence
 
 
 def evidence_from_vtt(
@@ -259,8 +313,6 @@ def _milliseconds(match: re.Match[str]) -> int:
 def _clean_text(lines: list[str]) -> str:
     cleaned: list[str] = []
     for line in lines:
-        if re.fullmatch(r"\d+", line):
-            continue
         text = _TAG.sub("", line).strip()
         if text:
             cleaned.append(text)

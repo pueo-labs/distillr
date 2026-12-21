@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from distill.config import DistillConfig
-from distill.ingestors.youtube.caption_timing import evidence_from_vtt
+from distill.ingestors.youtube.caption_timing import evidence_from_vtt, vtt_bundle_from_content
 from distill.library.intent import CorpusIntent
 from distill.llm.router import LLM_Response
 from distill.pipeline.analysis import video
@@ -75,9 +75,50 @@ def test_analyze_video_records_caption_coverage_without_changing_the_prompt(tmp_
     assert "SLIDE-ONLY-TOKEN" not in prompts[1]
     assert "caption_timing: caption" in result
     assert "caption_text_coverage: complete" in result
+    assert "caption_duration_known: false" in result
     assert "caption_cue_count: 1" in result
     assert "SLIDE-ONLY-TOKEN" not in result
     assert "frame_manifest" not in Path(video.__file__).read_text(encoding="utf-8")
+
+
+def test_analyze_video_receives_numeric_vtt_cues_without_note_or_id_leak(tmp_path):
+    """Issue #67 end-to-end stub check: exact numeric transcript reaches pass1."""
+    config = DistillConfig(xai_api_key="test-key", distill_output_dir=tmp_path / "lib")
+    prompts: list[str] = []
+
+    def _call(config, workload_tag, prompt, **kwargs):
+        prompts.append(prompt)
+        return LLM_Response(text="pass body", input_tokens=10, output_tokens=20, model="grok-4.3")
+
+    vtt = (
+        "WEBVTT\n\n"
+        "NOTE\nSENTINEL_NOTE_BODY\n\n"
+        "STYLE\n::cue { /* SENTINEL_STYLE_BODY */ }\n\n"
+        "101\n00:00:00.000 --> 00:00:01.000\nThe target is\n\n"
+        "102\n00:00:01.000 --> 00:00:02.000\n18\n\n"
+        "103\n00:00:03.000 --> 00:00:04.000\nThe result is\n\n"
+        "104\n00:00:04.000 --> 00:00:05.000\n12\n\n"
+        "105\n00:00:08.000 --> 00:00:09.000\nThe result is\n\n"
+        "106\n00:00:09.000 --> 00:00:10.000\n18\n"
+    )
+    transcript, evidence = vtt_bundle_from_content(vtt, duration_ms=125_000)
+    with patch("distill.pipeline.analysis.video.llm_call", _call):
+        result = analyze_video(
+            "Numeric Demo",
+            "20261221",
+            "Creator",
+            transcript,
+            config,
+            caption_evidence=evidence,
+        )
+
+    assert "The target is 18 The result is 12 The result is 18" in prompts[0]
+    assert "SENTINEL_NOTE_BODY" not in prompts[0]
+    assert "SENTINEL_STYLE_BODY" not in prompts[0]
+    assert "101" not in prompts[0]
+    assert "caption_duration_known: true" in result
+    assert "caption_text_coverage: partial" in result
+    assert "caption_gap_count: 1" in result
 
 
 def test_caption_evidence_without_frontmatter_stays_out_of_the_body():

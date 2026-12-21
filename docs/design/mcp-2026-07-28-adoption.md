@@ -208,3 +208,20 @@ wheel's 2.2.0 server: protocol 2025-11-25, Distill 0.20.1, 27 tools, 4 resources
 was advertised. These local receipts do not replace exact-commit CI or
 account-specific host installation trials. See the
 [review](../research/roadmap-review-2026-09-13.md) for scope and remaining gates.
+
+## Skills extension checkpoint, 2026-12-21 (0.20.16, Issue #86)
+
+`mcp` 2.4.0 (released 2026-12-18) shipped the built-in `Skills` extension
+(`io.modelcontextprotocol/skills`, SEP-2640) while removing experimental Tasks
+from the core SDK. `DistillMCPServer` now registers
+`Skills(get_catalog=_bundled_skill_catalog)` on `mcp>=2.4.0,<3`:
+
+- `skills/list` and `skills/get` expose `skill://distill-corpus/SKILL.md` with
+  static SHA-256 digests and byte sizes matching the verified wheel manifest.
+- `resources/read` serves each verified `skill://distill-corpus/<path>` file.
+- A tampered or invalid bundle (`SkillBundleError`) fails closed and returns an
+  empty catalog.
+- Tool inventory, read-only refusal, spend caps, and lazy CLI startup (no `mcp`
+  import on `import distill.cli`) are unchanged.
+- Phase 3 Tasks (Issue #85) remains staged and unadvertised until a stable
+  standalone MCP Tasks extension ships in Python.
