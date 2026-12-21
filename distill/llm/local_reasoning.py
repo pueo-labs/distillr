@@ -36,17 +36,22 @@ class OllamaThinkPlan:
 
 
 def local_think_override(provider_name: str, workload_tag: str) -> bool | None:
-    """Read ``DISTILL_<WORKLOAD>_LOCAL_THINK``.
+    """Read ``DISTILL_<WORKLOAD>_LOCAL_THINK`` with ``DISTILL_LOCAL_THINK`` fallback.
 
-    ``None`` means unset, so the provider keeps its current default. An
-    explicit value is only returned for Ollama. LM Studio has no verified
+    ``None`` means unset, so the provider keeps its current default. A
+    workload-specific variable takes precedence over ``DISTILL_LOCAL_THINK``.
+    An explicit value is only returned for Ollama. LM Studio has no verified
     equivalent, so an explicit value there fails before provider contact.
     """
 
     if provider_name not in {"ollama", "lmstudio"}:
         return None
-    key = f"DISTILL_{_env_tag(workload_tag)}_LOCAL_THINK"
-    raw = os.environ.get(key, "").strip().lower()
+    workload_key = f"DISTILL_{_env_tag(workload_tag)}_LOCAL_THINK"
+    raw = os.environ.get(workload_key, "").strip().lower()
+    active_key = workload_key
+    if raw == "":
+        raw = os.environ.get("DISTILL_LOCAL_THINK", "").strip().lower()
+        active_key = "DISTILL_LOCAL_THINK"
     if raw == "":
         return None
     if raw in _TRUE_VALUES:
@@ -55,12 +60,12 @@ def local_think_override(provider_name: str, workload_tag: str) -> bool | None:
         explicit = False
     else:
         raise LocalReasoningConfigError(
-            f"{key} must be true or false. "
+            f"{active_key} must be true or false. "
             "low, medium, and high are not a confirmed local thinking control."
         )
     if provider_name == "lmstudio":
         raise LocalReasoningConfigError(
-            f"{key} is set, but LM Studio has no verified thinking control in this "
+            f"{active_key} is set, but LM Studio has no verified thinking control in this "
             "build. Unset it, or use Ollama with a model that advertises thinking."
         )
     return explicit

@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.19 (2026-12-21)
+
+### Added
+
+- **Global `DISTILL_LOCAL_THINK` fallback**: `local_think_override()` in
+  `distill/llm/local_reasoning.py` now falls back to `DISTILL_LOCAL_THINK` when
+  a per-workload `DISTILL_<WORKLOAD>_LOCAL_THINK` variable is unset, preserving
+  per-workload precedence and LM Studio fail-closed refusal.
+- **Opt-in lean MCP tool profile (`DISTILL_MCP_PROFILE=lean`)**: `distill-mcp`
+  now supports `DISTILL_MCP_PROFILE=lean` to expose only the 8 high-signal core
+  read/search/ask/audit tools (`ask`, `doctor`, `find_insights`,
+  `find_insights_summary`, `list_topic_summary`, `list_topics`, `read_insight`,
+  `research_gaps`) alongside the MCP Skills extension
+  (`skill://distill-corpus/SKILL.md`), cutting static tool-schema context bloat
+  while keeping the default `full` (27-tool) surface unchanged.
+- **Cross-reference-aware section extraction (`extract_section_with_xrefs`)**:
+  promoted the `#127` bounded explicit cross-reference expansion pattern into
+  `distill/pipeline/search.py` with zero new dependencies so explicit
+  `see <Heading>` references (such as appendix exceptions) can be returned
+  alongside the primary section.
+
 ## 0.20.18 (2026-12-21)
 
 ### Added

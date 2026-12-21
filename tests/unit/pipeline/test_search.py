@@ -11,7 +11,12 @@ from hypothesis import strategies as st
 
 from distill.config import DistillConfig
 from distill.library.insights import discover_insights, insight_content_sha256
-from distill.pipeline.search import SearchResult, extract_section, search_corpus
+from distill.pipeline.search import (
+    SearchResult,
+    extract_section,
+    extract_section_with_xrefs,
+    search_corpus,
+)
 
 
 @pytest.fixture
@@ -491,6 +496,35 @@ class TestExtractSection:
         extracted, found = extract_section(content, "key findings")
         assert found is True
         assert "Important stuff" in extracted
+
+    def test_extract_section_with_xrefs_appends_referenced_appendix(self):
+        content = (
+            "# Manual\n\n"
+            "## Limits\n"
+            "Default retention is 30 days. See Appendix B for exceptions.\n\n"
+            "## Appendix A\n"
+            "Glossary.\n\n"
+            "## Appendix B\n"
+            "EU regulated backups require 90 days.\n"
+        )
+        combined, found, xrefs = extract_section_with_xrefs(content, "Limits")
+        assert found is True
+        assert xrefs == ("Appendix B",)
+        assert "30 days" in combined
+        assert "90 days" in combined
+        assert "Glossary" not in combined
+
+        missing_text, missing_found, missing_xrefs = extract_section_with_xrefs(content, "Missing")
+        assert missing_found is False
+        assert missing_xrefs == ()
+        assert missing_text == content
+
+        no_xref_text, no_xref_found, no_xrefs = extract_section_with_xrefs(
+            content, "Limits", max_xrefs=0
+        )
+        assert no_xref_found is True
+        assert no_xrefs == ()
+        assert "90 days" not in no_xref_text
 
     def test_ignores_malformed_headings_and_keeps_nested_content(self):
         content = (

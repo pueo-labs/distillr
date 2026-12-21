@@ -106,3 +106,19 @@ def test_cli_startup_does_not_import_mcp() -> None:
         text=True,
     )
     assert proc.returncode == 0, proc.stderr
+
+
+def test_lean_mcp_profile_exposes_core_tool_subset(monkeypatch) -> None:
+    """DISTILL_MCP_PROFILE=lean limits listed tools to the 8 core read/ask/audit tools."""
+    from distill.mcp.server import LEAN_MCP_TOOLS, mcp_tool_profile
+
+    monkeypatch.delenv("DISTILL_MCP_PROFILE", raising=False)
+    assert mcp_tool_profile() == "full"
+    full_names = {tool.name for tool in asyncio.run(mcp.list_tools())}
+    assert len(full_names) == 27
+
+    monkeypatch.setenv("DISTILL_MCP_PROFILE", "lean")
+    assert mcp_tool_profile() == "lean"
+    lean_names = {tool.name for tool in asyncio.run(mcp.list_tools())}
+    assert lean_names == set(LEAN_MCP_TOOLS)
+    assert len(lean_names) == 8

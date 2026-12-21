@@ -31,6 +31,7 @@ __all__ = [
     "SearchResult",
     "classify_artifact",
     "extract_section",
+    "extract_section_with_xrefs",
     "is_corpus_artifact_path",
     "read_search_result",
     "search_corpus",
@@ -318,6 +319,57 @@ def extract_section(content: str, section_name: str) -> tuple[str, bool]:
 
     section_lines = lines[start_idx:end_idx]
     return ("\n".join(section_lines).strip(), True)
+
+
+_SECTION_XREF_RE = re.compile(r"\bsee\s+([A-Z][A-Za-z0-9 _-]{1,40})", re.IGNORECASE)
+
+
+def _heading_titles(content: str) -> list[str]:
+    titles: list[str] = []
+    for line in content.split("\n"):
+        match = re.match(r"^#{1,6}\s+(.+?)\s*$", line.strip())
+        if match:
+            titles.append(match.group(1).strip())
+    return titles
+
+
+def extract_section_with_xrefs(
+    content: str,
+    section_name: str,
+    *,
+    max_xrefs: int = 2,
+) -> tuple[str, bool, tuple[str, ...]]:
+    """Extract a section plus bounded explicit cross-referenced sections.
+
+    Follows explicit ``see <Heading>`` references within the extracted section
+    to matching headings in the same document (for example, appendix exceptions
+    or footnotes), returning ``(combined_text, found, appended_headings)``.
+    """
+    primary, found = extract_section(content, section_name)
+    if not found or max_xrefs <= 0:
+        return (primary, found, ())
+
+    titles = _heading_titles(content)
+    seen_lower = {section_name.strip().casefold()}
+    parts = [primary]
+    appended: list[str] = []
+
+    for ref_match in _SECTION_XREF_RE.finditer(primary):
+        if len(appended) >= max_xrefs:
+            break
+        ref_key = ref_match.group(1).strip().casefold()
+        for title in titles:
+            title_key = title.casefold()
+            if title_key in seen_lower:
+                continue
+            if ref_key == title_key or title_key in ref_key or ref_key in title_key:
+                xref_body, xref_found = extract_section(content, title)
+                if xref_found:
+                    seen_lower.add(title_key)
+                    parts.append(xref_body)
+                    appended.append(title)
+                break
+    return ("\n\n".join(parts), True, tuple(appended))
 
 
 def _tokenize_doc(text: str) -> list[str]:
