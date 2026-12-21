@@ -63,7 +63,9 @@ What to expect:
 
 - Proven on-device routes have `$0.00` direct API spend; wall-clock time is the
   budget. Loopback alone is not billing proof: `no-metered` fails closed when
-  billing status is ambiguous.
+  billing status is ambiguous. On slower shared-memory or CPU hardware with a
+  local thinking model, set `DISTILL_LOCAL_THINK=false` to skip extended
+  reasoning tokens.
 - Default write-time verification checks numeric claims against source
   receipts. Prose entailment checking is opt-in via the
   [local CPU checker extra](docs/install.md#cpu-only-prose-verification).
@@ -128,9 +130,12 @@ On top of the same corpus:
   sequential source triage (`[` / `]`), Focus Mode (`F`), mobile slide-over
   drawer, editorial print stylesheet, and 1-click path/CLI copy for agents.
   See [`docs/web-desk.md`](docs/web-desk.md) and [`docs/themes.md`](docs/themes.md).
-- Agent & catalog interoperability: MCP server (`distill-mcp`), canonical Agent
-  Skill + [Agent Plugins 1.0.0](https://agent-plugins.org/specification)
-  portable package, and
+- Agent & catalog interoperability: MCP server (`distill-mcp`) with built-in
+  MCP Skills (`io.modelcontextprotocol/skills`, SEP-2640) serving the verified
+  `distill-corpus` bundle over `skill://` resources, opt-in lean tool profile
+  (`DISTILL_MCP_PROFILE=lean`), canonical Agent Skill +
+  [Agent Plugins 1.0.0](https://agent-plugins.org/specification) portable
+  package, and
   [OKF v0.2](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
   export (`distill export <topic> --format okf`). Native `library/` files
   remain the source of truth. See

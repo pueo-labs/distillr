@@ -61,3 +61,14 @@ def test_bounded_page_evaluation_handles_session_creation_failure() -> None:
         context = Context()
 
     assert evaluate_bounded_page(Page(), expression="1", timeout_ms=100) is None
+
+
+def test_bounded_page_expression_embeds_structured_markdown_and_chrome_rules() -> None:
+    from distill.ingestors.sites.browser_extract import bounded_page_expression
+
+    expr = bounded_page_expression({"maxDomNodes": 100, "maxBodyTextChars": 1000})
+    assert "chromeBodyParts" in expr
+    assert 'tag === "NAV"' in expr
+    assert 'tag === "PRE"' in expr
+    assert 'tag === "TR"' in expr
+    assert '{"maxDomNodes":100,"maxBodyTextChars":1000}' in expr

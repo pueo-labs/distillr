@@ -9,6 +9,8 @@ Local Inference section. The `doctor(...)` command imports them back.
 
 from __future__ import annotations
 
+import os
+
 from rich.markup import escape
 
 from distill._console import console
@@ -255,6 +257,10 @@ def _doctor_local_inference_section(  # noqa: C901
                 console.print(f"              [dim]- {escape(m)}[/dim]")
             if len(ollama_models) > 5:
                 console.print(f"              [dim]  ... and {len(ollama_models) - 5} more[/dim]")
+            if not os.environ.get("DISTILL_LOCAL_THINK", "").strip():
+                console.print(
+                    "              [dim]tip: set DISTILL_LOCAL_THINK=false if a thinking model feels slow[/dim]"
+                )
     elif ollama_status in {"blocked", "untrusted"}:
         console.print("  Ollama:     [yellow]not probed (non-loopback endpoint)[/yellow]")
     elif ollama_status == "unreadable":

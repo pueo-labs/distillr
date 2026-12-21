@@ -19,8 +19,10 @@ _EXTRACTOR = r"""
   const URLConstructor = globalThis.URL;
   const reasons = new Set();
   const bodyParts = [];
+  const chromeBodyParts = [];
   const transcriptParts = [];
-  const counts = {body: 0, transcript: 0};
+  const counts = {body: 0, chromeBody: 0, transcript: 0};
+  let pendingPrefix = "";
   const links = [];
   const pdfLinks = [];
   const videoLinks = [];
@@ -151,8 +153,20 @@ _EXTRACTOR = r"""
   };
 
   const root = doc.body || doc.documentElement;
-  const stack = root ? [{node: root, inTranscript: false, inMain: false}] : [];
+  const stack = root ? [{node: root, inTranscript: false, inMain: false, inChrome: false, skipBody: false}] : [];
   let visitedNodes = 0;
+
+  const appendBody = (value, inChrome) => {
+    const trimmed = typeof value === "string" ? value.trim() : "";
+    if (!trimmed) return;
+    const text = pendingPrefix ? `${pendingPrefix}${trimmed}` : trimmed;
+    pendingPrefix = "";
+    if (inChrome) {
+      appendBounded(chromeBodyParts, text, "chromeBody", limits.maxBodyTextChars, "body_text");
+    } else {
+      appendBounded(bodyParts, text, "body", limits.maxBodyTextChars, "body_text");
+    }
+  };
 
   while (stack.length > 0 && visitedNodes < limits.maxDomNodes) {
     const entry = stack.pop();
@@ -161,7 +175,9 @@ _EXTRACTOR = r"""
 
     if (node.nodeType === 3) {
       const value = node.nodeValue || "";
-      appendBounded(bodyParts, value, "body", limits.maxBodyTextChars, "body_text");
+      if (!entry.skipBody) {
+        appendBody(value, entry.inChrome);
+      }
       if (entry.inTranscript) {
         appendBounded(
           transcriptParts,
@@ -178,6 +194,15 @@ _EXTRACTOR = r"""
     const tag = (node.tagName || "").toUpperCase();
     if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"].includes(tag)) continue;
     const className = boundedAttribute(node, "class").toLowerCase();
+    const role = boundedAttribute(node, "role").toLowerCase();
+    const inChrome = entry.inChrome
+      || tag === "NAV"
+      || tag === "FOOTER"
+      || tag === "ASIDE"
+      || role === "navigation"
+      || role === "banner"
+      || role === "contentinfo";
+    let skipBody = entry.skipBody;
     const elementID = boundedAttribute(node, "id").toLowerCase();
     const testID = boundedAttribute(node, "data-testid").toLowerCase();
     const rel = boundedAttribute(node, "rel").toLowerCase();
@@ -296,12 +321,59 @@ _EXTRACTOR = r"""
       }
     }
 
+    if (/^H[1-6]$/.test(tag) && !skipBody) {
+      const level = Number(tag.charAt(1));
+      const headingText = boundedElementText(node, limits.maxTitleChars, "body_text")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (headingText) {
+        pendingPrefix = "";
+        appendBody(`${"#".repeat(level)} ${headingText}`, inChrome);
+      }
+      skipBody = true;
+    } else if (tag === "PRE" && !skipBody) {
+      const codeChild = node.querySelector ? node.querySelector("code") : null;
+      const langSource = `${boundedAttribute(node, "class")} ${codeChild ? boundedAttribute(codeChild, "class") : ""}`;
+      const langMatch = langSource.match(/(?:language-|lang-)([a-zA-Z0-9_+-]+)/);
+      const lang = langMatch ? langMatch[1] : "";
+      const codeText = boundedElementText(node, limits.maxBodyTextChars, "body_text").trim();
+      if (codeText) {
+        pendingPrefix = "";
+        appendBody(`\`\`\`${lang}\n${codeText}\n\`\`\``, inChrome);
+      }
+      skipBody = true;
+    } else if (tag === "TR" && !skipBody) {
+      const cells = [];
+      let allHeaders = true;
+      for (let i = 0; i < node.children.length; i += 1) {
+        const cell = node.children[i];
+        const cellTag = (cell.tagName || "").toUpperCase();
+        if (cellTag !== "TH" && cellTag !== "TD") continue;
+        if (cellTag !== "TH") allHeaders = false;
+        const cellText = boundedElementText(cell, limits.maxMetadataChars, "body_text")
+          .replace(/\s+/g, " ")
+          .replace(/\|/g, "\\|")
+          .trim();
+        cells.push(cellText);
+      }
+      if (cells.length > 0) {
+        pendingPrefix = "";
+        appendBody(`| ${cells.join(" | ")} |`, inChrome);
+        if (allHeaders) {
+          appendBody(`| ${cells.map(() => "---").join(" | ")} |`, inChrome);
+        }
+        skipBody = true;
+      }
+    } else if (tag === "LI" && !skipBody) {
+      pendingPrefix = "- ";
+    }
+
     const children = node.childNodes;
     const available = limits.maxDomNodes - visitedNodes - stack.length;
     const toPush = Math.min(children.length, Math.max(available, 0));
     if (toPush < children.length) reasons.add("dom_nodes");
     for (let index = toPush - 1; index >= 0; index -= 1) {
-      stack.push({node: children[index], inTranscript, inMain});
+      stack.push({node: children[index], inTranscript, inMain, inChrome, skipBody});
     }
   }
 
@@ -316,7 +388,7 @@ _EXTRACTOR = r"""
     authors,
     tags,
     transcript: transcriptParts.join(""),
-    text: bodyParts.join(""),
+    text: bodyParts.length > 0 ? bodyParts.join("") : chromeBodyParts.join(""),
     links,
     pdf_links: pdfLinks,
     video_links: videoLinks,

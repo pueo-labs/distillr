@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.20 (2026-12-21)
+
+### Added
+
+- **Structured Markdown web capture (`distill/ingestors/sites/browser_extract.py`)**:
+  upgraded the isolated-world, bounded Chromium DOM walker (zero new
+  dependencies) to preserve Markdown headings (`#`..`######`), bullet list
+  items (`- `), language-tagged fenced code blocks, and GFM pipe tables
+  (`| ... |` + header separators) while excluding `<nav>`, `<footer>`, and
+  `<aside>` chrome from body text (falling back cleanly on chrome-only pages
+  and preserving link discovery for crawling).
+- **Local thinking tip in `distill doctor`**: when Ollama is running with
+  installed models and `DISTILL_LOCAL_THINK` is unset, `distill doctor` prints
+  a one-line tip to set `DISTILL_LOCAL_THINK=false` if a thinking model feels
+  slow.
+- **Documentation refresh**: updated `README.md` and `ROADMAP.md` to document
+  MCP Skills (`io.modelcontextprotocol/skills`), `DISTILL_MCP_PROFILE=lean`,
+  `DISTILL_LOCAL_THINK=false`, and structured Markdown web capture.
+
 ## 0.20.19 (2026-12-21)
 
 ### Added
