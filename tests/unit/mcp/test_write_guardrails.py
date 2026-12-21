@@ -361,3 +361,29 @@ class TestToolWiring:
         assert rows[0]["command"] == "search-videos"
         assert rows[0]["grok_calls"] == 1
         assert rows[0]["actual_cost"] == result["spent"]
+
+    def test_write_tool_surfaces_cost_policy_error_as_structured_refusal(self, monkeypatch):
+        import asyncio
+
+        from distill.llm.cost_policy import CostPolicyError
+
+        monkeypatch.delenv("DISTILL_MCP_READ_ONLY", raising=False)
+        monkeypatch.setattr(_server, "_config", lambda: DistillConfig(xai_api_key="t"))
+
+        @_server.write_tool("sync_probe")
+        def sync_probe() -> str:
+            raise CostPolicyError("no-metered refused paid route")
+
+        @_server.write_tool("async_probe")
+        async def async_probe() -> str:
+            raise CostPolicyError("no-metered refused async paid route")
+
+        sync_res = json.loads(sync_probe())
+        assert sync_res["status"] == "refused"
+        assert sync_res["cost_policy_refused"] is True
+        assert "no-metered" in sync_res["error"]
+
+        async_res = json.loads(asyncio.run(async_probe()))
+        assert async_res["status"] == "refused"
+        assert async_res["cost_policy_refused"] is True
+        assert "no-metered" in async_res["error"]

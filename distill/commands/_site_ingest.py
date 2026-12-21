@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -55,6 +54,7 @@ from distill.library.paths import (
 )
 from distill.llm.cost_policy import CostPolicyError
 from distill.llm.errors import ProviderBusyTimeoutError
+from distill.parsing import strict_json_loads
 from distill.pipeline.analysis.site import analyze_site_page, synthesize_site
 from distill.pipeline.costs import BudgetExceededError, CostTracker
 from distill.pipeline.dashboard_data import build_site_section_state as _build_site_section_state
@@ -419,7 +419,7 @@ def process_site_seed(  # noqa: C901 - legacy site ingest helper
         if metadata_path.exists():
             try:
                 previous_metadata = json_object(
-                    json.loads(metadata_path.read_text(encoding="utf-8"))
+                    strict_json_loads(metadata_path.read_text(encoding="utf-8"))
                 )
             except (OSError, RecursionError, UnicodeError, ValueError):
                 previous_metadata = {}

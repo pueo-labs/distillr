@@ -3,12 +3,12 @@
 
 from __future__ import annotations
 
-import json
 from typing import cast
 
 from distill.config import DistillConfig
 from distill.library import Library
 from distill.library.state import ChannelState
+from distill.parsing import strict_json_loads
 
 __all__ = ["corpus_library_stats"]
 
@@ -38,7 +38,7 @@ def corpus_library_stats(
                     if not video_dir.is_dir() or not metadata_path.is_file():
                         continue
                     try:
-                        raw: object = json.loads(metadata_path.read_text(encoding="utf-8"))
+                        raw: object = strict_json_loads(metadata_path.read_text(encoding="utf-8"))
                     except (OSError, RecursionError, UnicodeError, ValueError):
                         continue
                     if not isinstance(raw, dict):

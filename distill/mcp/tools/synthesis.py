@@ -10,6 +10,7 @@ from mcp.server.mcpserver import Context
 from pydantic import StrictBool
 
 from distill.llm.availability import model_available
+from distill.llm.cost_policy import CostPolicyError
 from distill.mcp.server import (
     agent_safe_error,
     capped_tracker,
@@ -96,7 +97,7 @@ async def synthesize(  # noqa: C901 - preserves ordered progress and scope rows.
         try:
             synthesize_channel(topic, ch.name, config, tracker=tracker)
             results.append({"channel": ch.name, "status": "ok"})
-        except BudgetExceededError:
+        except (BudgetExceededError, CostPolicyError):
             raise  # the per-call spend cap is a hard stop; write_tool answers
         except Exception as e:
             results.append({"channel": ch.name, "status": "error", "error": agent_safe_error(e)})
@@ -107,7 +108,7 @@ async def synthesize(  # noqa: C901 - preserves ordered progress and scope rows.
     try:
         synthesize_topic(topic, config, tracker=tracker, style=style)
         results.append({"scope": "topic", "status": "ok"})
-    except BudgetExceededError:
+    except (BudgetExceededError, CostPolicyError):
         raise
     except Exception as e:
         results.append({"scope": "topic", "status": "error", "error": agent_safe_error(e)})
@@ -121,7 +122,7 @@ async def synthesize(  # noqa: C901 - preserves ordered progress and scope rows.
             results.append({"scope": "corpus", "status": "ok", "two_pass": two_pass})
         else:
             results.append({"scope": "corpus", "status": "skipped", "reason": "no mixed sources"})
-    except BudgetExceededError:
+    except (BudgetExceededError, CostPolicyError):
         raise
     except Exception as e:
         results.append({"scope": "corpus", "status": "error", "error": agent_safe_error(e)})

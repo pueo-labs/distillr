@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.21 (2026-12-21)
+
+### Fixed
+
+- **MCP `CostPolicyError` refusal propagation**: updated `@write_tool` in
+  `distill/mcp/server.py` and all MCP write-tool modules (`discover.py`,
+  `papers.py`, `reports.py`, `sites.py`, `synthesis.py`, `watch.py`) so
+  `CostPolicyError` (such as `no-metered` route refusals) is never swallowed
+  by `except Exception` and always returns a structured `status: "refused"`,
+  `cost_policy_refused: true` JSON payload.
+- **Complete `strict_json_loads` coverage in `distill/commands/` and browser
+  worker**: switched the final non-strict `json.loads` call sites in
+  `_doctor_data.py`, `process.py`, `_site_ingest.py`, `maintain.py`,
+  `papers.py`, and `distill/ingestors/sites/_browser_worker.py` to
+  `strict_json_loads`.
+- **Web Markdown extractor edge cases**: upgraded `browser_extract.py` to use
+  4-backtick fences when code blocks contain triple backticks, preserve `<ol>`
+  ordered-list numbering, and prefix `<blockquote>` text with `> `. See
+  [`docs/research/evidence/2026-12-21/security-and-bug-audit.md`](research/evidence/2026-12-21/security-and-bug-audit.md).
+
 ## 0.20.20 (2026-12-21)
 
 ### Added

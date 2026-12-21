@@ -339,7 +339,8 @@ _EXTRACTOR = r"""
       const codeText = boundedElementText(node, limits.maxBodyTextChars, "body_text").trim();
       if (codeText) {
         pendingPrefix = "";
-        appendBody(`\`\`\`${lang}\n${codeText}\n\`\`\``, inChrome);
+        const fence = codeText.includes("```") ? "````" : "```";
+        appendBody(`${fence}${lang}\n${codeText}\n${fence}`, inChrome);
       }
       skipBody = true;
     } else if (tag === "TR" && !skipBody) {
@@ -365,7 +366,19 @@ _EXTRACTOR = r"""
         skipBody = true;
       }
     } else if (tag === "LI" && !skipBody) {
-      pendingPrefix = "- ";
+      if (parentTag === "OL" && node.parentElement) {
+        let ordinal = 1;
+        for (let i = 0; i < node.parentElement.children.length; i += 1) {
+          const sib = node.parentElement.children[i];
+          if (sib === node) break;
+          if ((sib.tagName || "").toUpperCase() === "LI") ordinal += 1;
+        }
+        pendingPrefix = `${ordinal}. `;
+      } else {
+        pendingPrefix = "- ";
+      }
+    } else if (tag === "BLOCKQUOTE" && !skipBody) {
+      pendingPrefix = "> ";
     }
 
     const children = node.childNodes;

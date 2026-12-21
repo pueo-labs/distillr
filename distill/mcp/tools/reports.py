@@ -8,6 +8,7 @@ from typing import Protocol
 
 from distill.config import DistillConfig
 from distill.llm.availability import model_available
+from distill.llm.cost_policy import CostPolicyError
 from distill.mcp.server import (
     agent_safe_error,
     capped_tracker,
@@ -73,8 +74,8 @@ def generate_report(
             channel_name=channel,
             tracker=tracker,
         )
-    except BudgetExceededError:
-        raise  # the per-call spend cap is a hard stop; write_tool answers
+    except (BudgetExceededError, CostPolicyError):
+        raise  # spend cap and cost-policy refusals are hard stops; write_tool answers
     except Exception as e:
         return json.dumps({"error": agent_safe_error(e)})
 
@@ -129,7 +130,7 @@ def resynthesize_topic(topic: str, channel: str | None = None) -> str:
         try:
             synthesize_channel(topic, ch.name, config, tracker=tracker)
             results.append({"channel": ch.name, "status": "ok"})
-        except BudgetExceededError:
+        except (BudgetExceededError, CostPolicyError):
             raise  # the per-call spend cap is a hard stop; write_tool answers
         except Exception as e:
             results.append({"channel": ch.name, "status": "error", "error": agent_safe_error(e)})
@@ -159,8 +160,8 @@ def _resynthesize_topic_level(
     try:
         synthesize_topic(topic, config, tracker=tracker)
         results.append({"topic": topic, "status": "ok"})
-    except BudgetExceededError:
-        raise  # the per-call spend cap is a hard stop; write_tool answers
+    except (BudgetExceededError, CostPolicyError):
+        raise  # spend cap and cost-policy refusals are hard stops; write_tool answers
     except Exception as e:
         results.append({"topic": topic, "status": "error", "error": agent_safe_error(e)})
 
@@ -172,7 +173,7 @@ def _resynthesize_topic_level(
             results.append(
                 {"corpus": topic, "status": "skipped", "reason": "no mixed-source material"}
             )
-    except BudgetExceededError:
+    except (BudgetExceededError, CostPolicyError):
         raise
     except Exception as e:
         results.append({"corpus": topic, "status": "error", "error": agent_safe_error(e)})

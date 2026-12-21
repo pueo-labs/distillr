@@ -16,6 +16,7 @@ from distill.ingestors.youtube.discovery import VideoInfo, is_valid_youtube_look
 from distill.library import Library
 from distill.library.state import ChannelState
 from distill.llm.availability import model_available
+from distill.llm.cost_policy import CostPolicyError
 from distill.llm.router import RouterConfig
 from distill.mcp.server import (
     agent_safe_error,
@@ -168,8 +169,8 @@ def _learn_one_channel(
 
     try:
         synthesize_channel(topic_name, channel_name, config, tracker=tracker)
-    except BudgetExceededError:
-        raise  # the per-call spend cap is a hard stop; write_tool answers
+    except (BudgetExceededError, CostPolicyError):
+        raise  # spend cap and cost-policy refusals are hard stops; write_tool answers
     except Exception as exc:
         logger.warning("discover channel synthesis failed for %s: %s", channel_name, exc)
     return rows
@@ -240,7 +241,7 @@ def learn_topic(
 
     try:
         synthesize_topic(topic_name, config, tracker=tracker)
-    except BudgetExceededError:
+    except (BudgetExceededError, CostPolicyError):
         raise
     except Exception as exc:
         logger.warning("learn_topic synthesis failed for %s: %s", topic_name, exc)
@@ -360,8 +361,8 @@ async def discover(  # noqa: C901 - legacy discovery workflow
                             "score": round(item.final_score, 2),
                         }
                     )
-        except BudgetExceededError:
-            raise  # the per-call spend cap is a hard stop; write_tool answers
+        except (BudgetExceededError, CostPolicyError):
+            raise  # spend cap and cost-policy refusals are hard stops; write_tool answers
         except Exception as e:
             errors["video_error"] = agent_safe_error(e)
 
@@ -381,7 +382,7 @@ async def discover(  # noqa: C901 - legacy discovery workflow
                         "url": getattr(paper, "entry_id", "") or getattr(paper, "abs_url", ""),
                     }
                 )
-        except BudgetExceededError:
+        except (BudgetExceededError, CostPolicyError):
             raise
         except Exception as e:
             errors["paper_error"] = agent_safe_error(e)

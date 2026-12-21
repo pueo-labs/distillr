@@ -9,7 +9,6 @@ during the decomposition. Registered via register().
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import cast
 
@@ -55,6 +54,7 @@ from distill.llm.availability import model_available
 from distill.llm.cost_policy import LOCAL_PROVIDER_NAMES, CostPolicyError
 from distill.llm.errors import ProviderBusyTimeoutError
 from distill.llm.router import RouterConfig
+from distill.parsing import strict_json_loads
 from distill.pipeline.analysis.paper import analyze_paper, synthesize_papers
 from distill.pipeline.concurrency import (
     MAX_INGEST_WORKERS,
@@ -254,7 +254,7 @@ def _completed_paper_artifacts(
         return None
     for metadata_path in sorted(papers_dir.glob("*/metadata.json")):
         try:
-            raw_metadata: object = json.loads(metadata_path.read_text(encoding="utf-8"))
+            raw_metadata: object = strict_json_loads(metadata_path.read_text(encoding="utf-8"))
         except (OSError, RecursionError, UnicodeError, ValueError):
             continue
         if not isinstance(raw_metadata, dict):

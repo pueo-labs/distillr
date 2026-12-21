@@ -44,6 +44,7 @@ from mcp.types import (
 
 from distill.config import DistillConfig
 from distill.library import Library
+from distill.llm.cost_policy import CostPolicyError
 from distill.llm.run_context import (
     current_run,
     current_run_id,
@@ -445,6 +446,27 @@ def _tool_cost_scope(command: str) -> Generator[None]:
             _current_tool_cost_state.reset(token)
 
 
+def _cost_policy_response(action: str, exc: CostPolicyError) -> str:
+    payload: dict[str, object] = {
+        "status": "refused",
+        "cost_policy_refused": True,
+        "error": agent_safe_error(exc),
+        "action": action,
+    }
+    return json.dumps(payload, indent=2)
+
+
+def _handle_write_tool_policy_error(
+    action: str,
+    exc: BudgetExceededError | CostPolicyError,
+) -> str:
+    if isinstance(exc, BudgetExceededError):
+        mark_current_run_outcome("budget_exceeded")
+        return _budget_response(action, exc)
+    mark_current_run_outcome("refused")
+    return _cost_policy_response(action, exc)
+
+
 def _budget_response(action: str, exc: BudgetExceededError) -> str:
     unbounded = isinstance(exc, UnboundedProviderCostError)
     if unbounded:
@@ -551,9 +573,8 @@ def write_tool(
                 try:
                     with _tool_cost_scope(command):
                         return await async_fn(*args, **kwargs)
-                except BudgetExceededError as exc:
-                    mark_current_run_outcome("budget_exceeded")
-                    return _budget_response(action, exc)
+                except (BudgetExceededError, CostPolicyError) as exc:
+                    return _handle_write_tool_policy_error(action, exc)
 
             return cast("Callable[P, R]", async_wrapper)
 
@@ -572,9 +593,8 @@ def write_tool(
             try:
                 with _tool_cost_scope(command):
                     return sync_fn(*args, **kwargs)
-            except BudgetExceededError as exc:
-                mark_current_run_outcome("budget_exceeded")
-                return _budget_response(action, exc)
+            except (BudgetExceededError, CostPolicyError) as exc:
+                return _handle_write_tool_policy_error(action, exc)
 
         return cast("Callable[P, R]", wrapper)
 
