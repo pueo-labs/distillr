@@ -470,6 +470,22 @@ class TestAuditCommand:
         assert "Next actions" in result.output
         assert "discover --from-gaps" in result.output
 
+    def test_audit_matrix_markdown_and_json(self, tmp_path, monkeypatch):
+        config = _config(tmp_path)
+        _seed_topic(config)
+        monkeypatch.setattr(audit_mod, "get_config", lambda: config)
+
+        md_result = CliRunner().invoke(cli.app, ["audit", "all", "--matrix"])
+        assert md_result.exit_code == 0
+        assert "# Evidence Matrix (all)" in md_result.output
+
+        json_result = CliRunner().invoke(cli.app, ["audit", "all", "--matrix", "--json"])
+        assert json_result.exit_code == 0
+        parsed = json.loads(json_result.output)
+        assert parsed["status"] == "ok"
+        assert parsed["data"]["scope"] == "all"
+        assert "rows" in parsed["data"]
+
     def test_register_adds_audit_command(self):
         import typer
 

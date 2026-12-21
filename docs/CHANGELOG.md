@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.22 (2026-12-21)
+
+### Added
+
+- **Deterministic Living Evidence Matrix (`distill audit <topic|all> --matrix [--json]`)**:
+  added `distill/pipeline/evidence_matrix.py` (`$0` spend, zero new dependencies)
+  compiling a source-by-source Markdown table or strict JSON matrix across one
+  topic or the full library, surfacing verification state (`verified`, `flagged`,
+  `unchecked`, `invalid`), flagged claim counts, caption coverage and duration
+  status, and stale-prompt flags.
+- **Cross-topic library-wide BM25 search (`search_all_topics`)**: added
+  `search_all_topics()` to `distill/pipeline/search.py` to rank sources across
+  all corpus topics with unified library-wide BM25 IDF scoring and topic
+  attribution on `SearchResult.topic`.
+
 ## 0.20.21 (2026-12-21)
 
 ### Fixed

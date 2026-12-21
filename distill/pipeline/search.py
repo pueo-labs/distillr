@@ -34,6 +34,7 @@ __all__ = [
     "extract_section_with_xrefs",
     "is_corpus_artifact_path",
     "read_search_result",
+    "search_all_topics",
     "search_corpus",
 ]
 
@@ -73,6 +74,7 @@ class SearchResult:
     artifact_type: str  # insights | synthesis | diff | trends | corpus | paper
     content_sha256: str = ""  # Digest of the exact content snapshot that was ranked
     origin: Literal["source", "derived", "unknown"] = "unknown"
+    topic: str = ""  # Owning topic name when ranked across topics
 
 
 def classify_artifact(
@@ -241,6 +243,65 @@ def search_corpus(
                 artifact_type=doc.artifact_type,
                 content_sha256=doc.content_sha256,
                 origin=doc.origin,
+            )
+        )
+
+    results.sort(key=lambda result: (-result.score, result.path))
+    return results[:limit]
+
+
+def search_all_topics(
+    config: DistillConfig,
+    query: str,
+    *,
+    limit: int = 10,
+) -> list[SearchResult]:
+    """Search across every corpus topic with unified library-wide BM25 ranking."""
+    from distill.library import Library
+
+    terms = _validated_terms(query, limit)
+    if not terms:
+        return []
+
+    topics = Library(config).get_corpus_topics()
+    if not topics:
+        return []
+
+    docs_with_topic: list[tuple[str, _IndexedDoc]] = []
+    for topic_name in topics:
+        topic_dir = config.topic_dir(topic_name)
+        if not topic_dir.exists():
+            continue
+        for doc in _collect_searchable_docs(config, topic_dir):
+            docs_with_topic.append((topic_name, doc))
+
+    if not docs_with_topic:
+        return []
+
+    doc_count = len(docs_with_topic)
+    avg_dl = sum(doc.doc_len for _, doc in docs_with_topic) / doc_count
+    doc_freq = {
+        term: sum(1 for _, doc in docs_with_topic if doc.term_counts.get(term, 0) > 0)
+        for term in terms
+    }
+    idfs = {
+        term: math.log(1.0 + (doc_count - df + 0.5) / (df + 0.5)) for term, df in doc_freq.items()
+    }
+
+    results: list[SearchResult] = []
+    for topic_name, doc in docs_with_topic:
+        score = _score_document(doc, terms, idfs, avg_dl=avg_dl)
+        if score <= 0.0:
+            continue
+        results.append(
+            SearchResult(
+                path=doc.rel_path,
+                preview=_generate_preview(doc.body, terms),
+                score=score,
+                artifact_type=doc.artifact_type,
+                content_sha256=doc.content_sha256,
+                origin=doc.origin,
+                topic=topic_name,
             )
         )
 
