@@ -1,5 +1,5 @@
 {
   "name": "distillr",
-  "version": "0.20.21",
+  "version": "0.20.22",
   "description": "Read, verify, and curate a receipt-backed Distill research corpus, including bounded active-session worker handoffs."
 }

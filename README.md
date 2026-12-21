@@ -117,9 +117,10 @@ On top of the same corpus:
 
 - `distill ask`: whole-word BM25 corpus search and cited answers with explicit
   source-vs-synthesis origin labels.
-- `distill audit` and `distill health`: free trust reports, verification
-  coverage, and credal bounds separating confirmed disagreement from
-  neutral-only mentions.
+- `distill audit` and `distill health`: free trust reports, deterministic
+  Living Evidence Matrix (`distill audit <topic|all> --matrix [--json]`),
+  verification coverage, and credal bounds separating confirmed disagreement
+  from neutral-only mentions.
 - `distill report`: corpus-first sequential research reports, plus explicit
   accordion and Deep Research profiles.
 - `distill view` / `distill dashboard`: local read-only web desk and standalone

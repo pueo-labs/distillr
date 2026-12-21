@@ -147,10 +147,15 @@ def audit_cmd(
         "--next-actions",
         help="Emit a bounded next-action plan instead of opening the interactive action menu.",
     ),
+    matrix: bool = typer.Option(
+        False,
+        "--matrix",
+        help="Emit a deterministic Living Evidence Matrix ($0 spend) for the topic or full library.",
+    ),
     json_output: bool = typer.Option(
         False,
         "--json",
-        help="Emit the next-action plan as JSON. Implies --next-actions.",
+        help="Emit structured JSON (with --matrix or --next-actions).",
     ),
 ):
     """Audit corpus trust and health into a `<topic>_Audit.md` report artifact.
@@ -167,6 +172,9 @@ def audit_cmd(
     from distill.library.links import check_links
 
     next_actions, wants_json = _resolve_next_action_mode(json_output, next_actions)
+    if matrix:
+        _emit_evidence_matrix(topic, wants_json=wants_json)
+        return
 
     config = get_config()
     lib = Library(config)
@@ -216,6 +224,20 @@ def audit_cmd(
         return
 
     _action_menu(config, topics, reports, link_result, now_iso)
+
+
+def _emit_evidence_matrix(topic: str, *, wants_json: bool) -> None:
+    from distill.pipeline.evidence_matrix import (
+        build_evidence_matrix,
+        evidence_matrix_to_dict,
+        render_evidence_matrix_markdown,
+    )
+
+    ev_matrix = build_evidence_matrix(get_config(), topic=topic)
+    if wants_json:
+        emit_json(evidence_matrix_to_dict(ev_matrix))
+    else:
+        console.print(render_evidence_matrix_markdown(ev_matrix), markup=False)
 
 
 def _write_topic_audit_report(

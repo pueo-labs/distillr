@@ -15,6 +15,7 @@ from distill.pipeline.search import (
     SearchResult,
     extract_section,
     extract_section_with_xrefs,
+    search_all_topics,
     search_corpus,
 )
 
@@ -525,6 +526,24 @@ class TestExtractSection:
         assert no_xref_found is True
         assert no_xrefs == ()
         assert "90 days" not in no_xref_text
+
+
+def test_search_all_topics_ranks_across_corpus_topics(tmp_path: Path) -> None:
+    config = DistillConfig(xai_api_key="test", distill_output_dir=tmp_path / "library")
+    _write_artifact(
+        config.topic_dir("alpha") / "papers" / "p1" / "paper.md",
+        "---\ntitle: Alpha\n---\n\n# Results\nQuantum error correction threshold achieved.",
+    )
+    _write_artifact(
+        config.topic_dir("beta") / "sites" / "s1" / "content.md",
+        "---\ntitle: Beta\n---\n\n# Overview\nQuantum error correction and surface codes.",
+    )
+
+    hits = search_all_topics(config, "quantum error correction", limit=5)
+    assert len(hits) == 2
+    assert {hit.topic for hit in hits} == {"alpha", "beta"}
+    assert all(hit.score > 0 for hit in hits)
+    assert search_all_topics(config, "   ") == []
 
     def test_ignores_malformed_headings_and_keeps_nested_content(self):
         content = (
