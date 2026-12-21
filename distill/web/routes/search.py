@@ -10,7 +10,12 @@ from starlette.responses import JSONResponse
 
 from distill.config import DistillConfig
 from distill.library import Library
-from distill.pipeline.search import MAX_SEARCH_RESULTS, SearchResult, search_corpus
+from distill.pipeline.search import (
+    MAX_SEARCH_RESULTS,
+    SearchResult,
+    search_all_topics,
+    search_corpus,
+)
 from distill.web._helpers import (
     read_web_json,
     resolve_search_result_target,
@@ -75,11 +80,17 @@ def _run_corpus_search(
     if not selected_topics:
         return [], ""
 
-    per_topic_limit = min(MAX_SEARCH_RESULTS, max(limit, 10))
-    raw_hits: list[SearchResult] = []
-    for topic in selected_topics:
+    raw_hits: list[SearchResult]
+    if topic_filter:
+        per_topic_limit = min(MAX_SEARCH_RESULTS, max(limit, 10))
         try:
-            raw_hits.extend(search_corpus(config, topic, cleaned, limit=per_topic_limit))
+            raw_hits = search_corpus(config, topic_filter, cleaned, limit=per_topic_limit)
+        except ValueError as exc:
+            return [], str(exc)
+    else:
+        unified_limit = min(MAX_SEARCH_RESULTS, max(limit * 2, 20))
+        try:
+            raw_hits = search_all_topics(config, cleaned, limit=unified_limit)
         except ValueError as exc:
             return [], str(exc)
 

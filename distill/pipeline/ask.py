@@ -36,7 +36,13 @@ from distill.pipeline.citation_refs import (
     extract_source_citations,
 )
 from distill.pipeline.costs import CostTracker, TokenUsage, estimate_ask_workflow_cost
-from distill.pipeline.search import SearchResult, read_search_result, search_corpus
+from distill.pipeline.search import (
+    SearchResult,
+    extract_section_with_xrefs,
+    read_search_result,
+    search_all_topics,
+    search_corpus,
+)
 from distill.pipeline.verify import (
     VerifyOutcome,
     entailment_checker_available,
@@ -105,6 +111,54 @@ def _origin_label(result: SearchResult) -> str:
     return result.origin
 
 
+_HEADING_RE = re.compile(r"^#{1,6}\s+(.+?)\s*$")
+_QUERY_TOKEN_RE = re.compile(r"[a-z0-9]{3,}")
+_MAX_INTRO_CHARS = 800
+
+
+def _best_matching_heading(body: str, query_terms: set[str]) -> str:
+    headings = [
+        match.group(1).strip()
+        for line in body.split("\n")
+        if (match := _HEADING_RE.match(line.strip())) is not None
+    ]
+    best_heading = ""
+    best_score = 0
+    for heading in headings:
+        section_text, found, _ = extract_section_with_xrefs(body, heading, max_xrefs=0)
+        if not found:
+            continue
+        section_terms = set(_QUERY_TOKEN_RE.findall(section_text.lower()))
+        heading_terms = set(_QUERY_TOKEN_RE.findall(heading.lower()))
+        score = len(query_terms & section_terms) + 2 * len(query_terms & heading_terms)
+        if score > best_score:
+            best_score = score
+            best_heading = heading
+    return best_heading if best_score > 0 else ""
+
+
+def _select_source_excerpt(body: str, question: str, *, max_chars: int = _MAX_SOURCE_CHARS) -> str:
+    """Return a bounded excerpt, preferring the best-matching section plus cross-references."""
+    if len(body) <= max_chars:
+        return body
+    query_terms = set(_QUERY_TOKEN_RE.findall(question.lower()))
+    if not query_terms:
+        return body[:max_chars]
+
+    best_heading = _best_matching_heading(body, query_terms)
+    if not best_heading:
+        return body[:max_chars]
+
+    focused, found, _ = extract_section_with_xrefs(body, best_heading, max_xrefs=2)
+    if not found:
+        return body[:max_chars]
+
+    intro = body[:_MAX_INTRO_CHARS].strip()
+    if intro and focused not in intro and not focused.startswith(intro[:120]):
+        return f"{intro}\n\n...\n\n{focused}"[:max_chars]
+    return focused[:max_chars]
+
+
 def _gather_sources(
     config: DistillConfig,
     topic: str,
@@ -116,7 +170,11 @@ def _gather_sources(
     source_receipts: list[tuple[str, str]] | None = None,
 ) -> tuple[list[str], str, str]:
     """Retrieve top-K artifacts; return (stems, prompt block, concatenated receipt)."""
-    raw_results = search_corpus(config, topic, question, limit=_TOP_K + 3)
+    raw_results = (
+        search_all_topics(config, question, limit=_TOP_K + 3)
+        if topic == "all"
+        else search_corpus(config, topic, question, limit=_TOP_K + 3)
+    )
     results = _select_ask_results(raw_results, limit=_TOP_K)
     stems: list[str] = []
     blocks: list[str] = []
@@ -127,7 +185,7 @@ def _gather_sources(
         if content is None:
             continue
         body = strip_frontmatter(content)
-        body = body[:_MAX_SOURCE_CHARS]
+        body = _select_source_excerpt(body, question, max_chars=_MAX_SOURCE_CHARS)
         stem = handles[r.path]
         stems.append(stem)
         if origins is not None:
@@ -267,7 +325,11 @@ def ask_corpus(
         question_chars=len(question),
         router_config=rc,
     )
-    save_refusal = _save_verifier_refusal(save)
+    save_refusal = (
+        "cross-topic answers cannot be promoted into a single topic; pass a specific --topic to use --save"
+        if save and topic == "all"
+        else _save_verifier_refusal(save)
+    )
     if save_refusal:
         return AskResult(
             question=question,
@@ -338,7 +400,11 @@ def ask_corpus(
         )
 
     slug = slugify_title(question, source_id="ask")
-    answers_dir = config.topic_dir(topic) / "answers"
+    answers_dir = (
+        (config.library_dir / "answers")
+        if topic == "all"
+        else (config.topic_dir(topic) / "answers")
+    )
     answer_md = "\n".join(
         [
             f"# {question}",

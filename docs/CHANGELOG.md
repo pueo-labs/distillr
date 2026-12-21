@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.23 (2026-12-21)
+
+### Added
+
+- **Cross-topic Q&A and cross-reference-aware excerpt selection in `distill ask`**:
+  `distill ask "<question>" --topic all` now searches across every topic with
+  unified library-wide BM25 IDF (`search_all_topics`), writes cross-topic
+  answers to `library/answers/` without creating a synthetic topic directory,
+  and refuses `--save` cleanly when no single target topic is specified. Long
+  retrieved artifacts (> 6,000 chars) now use `extract_section_with_xrefs()`
+  to pull the best-matching section plus explicit cross-referenced sections
+  (such as appendices or exception clauses) into the grounding excerpt instead
+  of blindly truncating at 6,000 characters.
+- **Cross-topic MCP `find_insights(topic="all", ...)`**: `find_insights` now
+  accepts `topic="all"` to search across the entire library with unified BM25
+  scoring while preserving the frozen `mcp-v1.json` contract.
+- **Read-only Living Evidence Matrix web API (`GET /api/evidence-matrix`)**:
+  added `/api/evidence-matrix?topic=all&format=json|markdown` to the local web
+  desk (`distill/web/routes/evidence.py`, `$0` spend).
+
+### Improved
+
+- **Unified-IDF cross-topic web search**: `/search` and `/api/search` in
+  `distill/web/routes/search.py` now use `search_all_topics()` when no topic
+  filter is selected so BM25 scores are computed in a single library-wide IDF
+  space rather than merging raw per-topic scores.
+
 ## 0.20.22 (2026-12-21)
 
 ### Added

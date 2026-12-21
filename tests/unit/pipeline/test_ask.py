@@ -580,3 +580,54 @@ def test_ask_command_prints_save_refusal(config, monkeypatch):
     assert result.exit_code == 1, result.output
     assert "Not promoted" in result.output
     assert "unsupported claim" in result.output
+
+
+def test_select_source_excerpt_pulls_matched_section_and_xref():
+    filler = "Background filler paragraph. " * 260
+    body = (
+        "## Overview\n\nBrief intro.\n\n"
+        f"{filler}\n\n"
+        "## Latency Budget\n\nTarget latency is 42ms; see Appendix Exceptions for edge limits.\n\n"
+        "## Appendix Exceptions\n\nCold-start calls may take up to 180ms.\n"
+    )
+    excerpt = ask_mod._select_source_excerpt(body, "What is the latency budget?", max_chars=2000)
+    assert "Target latency is 42ms" in excerpt
+    assert "Cold-start calls may take up to 180ms." in excerpt
+
+
+def test_ask_corpus_all_topics_searches_library_and_refuses_save(config, monkeypatch):
+    from types import SimpleNamespace
+
+    p_a = config.topic_dir("alpha") / "papers" / "a1" / "a1_Insights.md"
+    p_a.parent.mkdir(parents=True, exist_ok=True)
+    p_a.write_text("# Alpha\n\nQuantum error threshold is 0.5%.\n", encoding="utf-8")
+
+    p_b = config.topic_dir("beta") / "papers" / "b1" / "b1_Insights.md"
+    p_b.parent.mkdir(parents=True, exist_ok=True)
+    p_b.write_text("# Beta\n\nQuantum error decoding uses surface codes.\n", encoding="utf-8")
+
+    # save=True with topic="all" must refuse before LLM call
+    called = False
+
+    def _fake_llm(*_a, **_k):
+        nonlocal called
+        called = True
+        return SimpleNamespace(
+            text="Quantum error threshold is 0.5% [a1_Insights] using surface codes [b1_Insights].",
+            model="fake/model",
+            input_tokens=10,
+            output_tokens=10,
+        )
+
+    monkeypatch.setattr(ask_mod, "llm_call", _fake_llm)
+    monkeypatch.setattr(ask_mod, "run_verify_hook", lambda *_a, **_k: None)
+
+    refused = ask_mod.ask_corpus("quantum error threshold", topic="all", config=config, save=True)
+    assert "cross-topic" in refused.save_refused_reason
+    assert called is False
+
+    ok = ask_mod.ask_corpus("quantum error threshold", topic="all", config=config, save=False)
+    assert called is True
+    assert ok.answer_path is not None
+    assert ok.answer_path.parent == config.library_dir / "answers"
+    assert not (config.library_dir / "topics" / "all").exists()
