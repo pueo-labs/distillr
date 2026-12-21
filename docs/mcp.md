@@ -8,7 +8,10 @@ In a multi-agent workflow, Distill can handle the research-and-corpus-building r
 
 1. **MCP (structured queries)** - this document. Claude Desktop / Claude Code
    config below; use `DISTILL_MCP_READ_ONLY=1` for agent-facing deployments so
-   spend and ingest tools refuse.
+   spend and ingest tools refuse, and optionally `DISTILL_MCP_PROFILE=lean` to
+   expose only the 8 core read/search/ask/audit tools alongside the MCP Skills
+   extension (`skill://distill-corpus/SKILL.md`) for lower static tool-schema
+   context overhead.
 2. **Filesystem (the corpus is the interface)** - plain Markdown under
    `library/topics/<topic>/` with stable names, YAML frontmatter, and generated
    `CLAUDE.md` / `AGENTS.md` orientation files. See

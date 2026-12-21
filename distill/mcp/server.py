@@ -14,6 +14,7 @@ import inspect
 import json
 import logging
 import math
+import os
 import re
 import string
 from collections.abc import Awaitable, Callable, Generator, Mapping
@@ -168,6 +169,29 @@ async def _bundled_skill_catalog(
     return SkillCatalog(files)
 
 
+#: High-signal core read/search/ask/audit tool subset exposed when
+#: ``DISTILL_MCP_PROFILE=lean`` is set, pairing with the MCP Skills extension
+#: (``skill://distill-corpus/SKILL.md``) to cut static tool-schema context bloat.
+LEAN_MCP_TOOLS: frozenset[str] = frozenset(
+    {
+        "ask",
+        "doctor",
+        "find_insights",
+        "find_insights_summary",
+        "list_topic_summary",
+        "list_topics",
+        "read_insight",
+        "research_gaps",
+    }
+)
+
+
+def mcp_tool_profile() -> str:
+    """Return ``'lean'`` when ``DISTILL_MCP_PROFILE=lean`` is configured, else ``'full'``."""
+    raw = os.environ.get("DISTILL_MCP_PROFILE", "").strip().lower()
+    return "lean" if raw == "lean" else "full"
+
+
 class DistillMCPServer(MCPServer):
     """MCP server that correlates every tool call with local telemetry."""
 
@@ -203,7 +227,10 @@ class DistillMCPServer(MCPServer):
     # this one resolves its circular import back through the registry.
 
     async def list_tools(self) -> list[Tool]:
-        return sorted(await super().list_tools(), key=lambda tool: tool.name)
+        tools = sorted(await super().list_tools(), key=lambda tool: tool.name)
+        if mcp_tool_profile() == "lean":
+            return [tool for tool in tools if tool.name in LEAN_MCP_TOOLS]
+        return tools
 
     async def list_resources(self) -> list[Resource]:
         return sorted(await super().list_resources(), key=lambda resource: str(resource.uri))

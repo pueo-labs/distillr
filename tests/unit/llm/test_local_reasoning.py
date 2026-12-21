@@ -140,3 +140,25 @@ def test_rejection_retry_omits_think() -> None:
     )
     assert plan.think is None
     assert plan.effective == "rejected_retried_without_think"
+
+
+def test_global_local_think_fallback_and_workload_precedence(monkeypatch):
+    monkeypatch.delenv("DISTILL_ANALYSIS_LOCAL_THINK", raising=False)
+    monkeypatch.setenv("DISTILL_LOCAL_THINK", "false")
+    assert local_think_override("ollama", "analysis") is False
+    assert local_think_override("ollama", "site") is False
+
+    # Per-workload setting overrides the global fallback.
+    monkeypatch.setenv("DISTILL_ANALYSIS_LOCAL_THINK", "true")
+    assert local_think_override("ollama", "analysis") is True
+    assert local_think_override("ollama", "site") is False
+
+    # LM Studio still refuses explicit global local think.
+    monkeypatch.delenv("DISTILL_ANALYSIS_LOCAL_THINK", raising=False)
+    with pytest.raises(LocalReasoningConfigError, match="DISTILL_LOCAL_THINK"):
+        local_think_override("lmstudio", "analysis")
+
+    # Invalid global value fails closed.
+    monkeypatch.setenv("DISTILL_LOCAL_THINK", "medium")
+    with pytest.raises(LocalReasoningConfigError, match="DISTILL_LOCAL_THINK"):
+        local_think_override("ollama", "analysis")
