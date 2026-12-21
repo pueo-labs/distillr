@@ -26,6 +26,7 @@ from distill.library.paths import (
     atomic_write_text,
     slugify_title,
 )
+from distill.parsing import strict_json_loads
 
 _SOURCE_TYPE = "site_page"
 _OWNER_FILENAME = ".source_meta.json"
@@ -74,8 +75,8 @@ def _owner_matches(
     if raw is None:
         return False
     try:
-        owner = _mapping(json.loads(raw))
-    except (json.JSONDecodeError, RecursionError, ValueError):
+        owner = _mapping(strict_json_loads(raw))
+    except (RecursionError, ValueError):
         return False
     if owner is None or owner.get("source_type") != _SOURCE_TYPE:
         return False
@@ -111,8 +112,8 @@ def _legacy_metadata_matches(page_dir: Path, pages_dir: Path, source_url: str) -
     if raw is None:
         return False
     try:
-        metadata = _mapping(json.loads(raw))
-    except (json.JSONDecodeError, RecursionError, ValueError):
+        metadata = _mapping(strict_json_loads(raw))
+    except (RecursionError, ValueError):
         return False
     if metadata is None:
         return False
@@ -246,8 +247,8 @@ def remove_absent_attachments(page_dir: Path) -> None:
     )
     if raw is not None:
         try:
-            value: object = json.loads(raw)
-        except (json.JSONDecodeError, RecursionError, ValueError):
+            value: object = strict_json_loads(raw)
+        except (RecursionError, ValueError):
             value = None
         records = cast("list[object]", value) if isinstance(value, list) else []
         if len(records) <= _MAX_ATTACHMENT_RECORDS:

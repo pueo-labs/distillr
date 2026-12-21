@@ -51,6 +51,7 @@ from distill.library.insights import discover_insights
 from distill.library.paths import artifact_exists, atomic_write_json, find_artifact
 from distill.library.state import ChannelState
 from distill.llm.router import RouterConfig
+from distill.parsing import strict_json_loads
 from distill.pipeline.costs import estimate_synthesis_workflow_cost
 from distill.pipeline.dashboard_data import count_paper_corpus as _count_paper_corpus
 from distill.pipeline.dashboard_data import count_site_corpus as _count_site_corpus
@@ -136,7 +137,7 @@ def _load_topic_profile(config: DistillConfig, topic: str) -> dict[str, object] 
     if not path.exists():
         return None
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = strict_json_loads(path.read_text(encoding="utf-8"))
     except (OSError, RecursionError, UnicodeError, ValueError):
         return None
     if not isinstance(data, dict):

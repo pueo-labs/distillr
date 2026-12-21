@@ -9,7 +9,6 @@ callbacks) live in helper modules and are imported back.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -53,7 +52,7 @@ from distill.library.state import ChannelState
 from distill.llm.availability import model_available
 from distill.llm.cost_policy import CostPolicyError
 from distill.llm.errors import ProviderBusyTimeoutError
-from distill.parsing import read_local_utf8_text
+from distill.parsing import read_local_utf8_text, strict_json_loads
 from distill.pipeline.costs import BudgetExceededError, estimate_routed_video_workflow_cost
 from distill.pipeline.summary import (
     ETATracker,
@@ -87,7 +86,7 @@ class _LatestInsight:
 
 def _read_metadata(path: Path) -> dict[str, Any]:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = strict_json_loads(path.read_text(encoding="utf-8"))
     except (OSError, RecursionError, UnicodeError, ValueError):
         return {}
     if isinstance(data, dict):
