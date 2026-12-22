@@ -595,6 +595,150 @@ def test_select_source_excerpt_pulls_matched_section_and_xref():
     assert "Cold-start calls may take up to 180ms." in excerpt
 
 
+def test_select_source_excerpt_ignores_enclosing_level_one_title():
+    filler = "Background filler paragraph. " * 260
+    base = (
+        "## Overview\n\nBrief intro.\n\n"
+        f"{filler}\n\n"
+        "## Latency Budget\n\nTarget latency is 42ms; see Appendix Exceptions for edge limits.\n\n"
+        "## Appendix Exceptions\n\nCold-start calls may take up to 180ms.\n"
+    )
+    titled_a, sec_a = ask_mod._select_source_excerpt_with_section(
+        "# Latency Budget Study\n\n" + base, "What is the latency budget?", max_chars=2000
+    )
+    titled_b, sec_b = ask_mod._select_source_excerpt_with_section(
+        "# Edge Serving Study\n\n" + base,
+        "What limit applies to cold-start calls?",
+        max_chars=2000,
+    )
+    assert sec_a == "Latency Budget"
+    assert "Target latency is 42ms" in titled_a
+    assert "180ms" in titled_a
+    assert sec_b == "Appendix Exceptions"
+    assert "180ms" in titled_b
+
+
+def test_select_source_excerpt_handles_duplicate_headings_and_xref():
+    filler = "Operational background notes. " * 240
+    body = (
+        "# Operations Manual\n\n"
+        "## Overview\n\n"
+        f"{filler}\n\n"
+        "## Phase 1\n\n"
+        "### Limits\n"
+        "Phase 1 pilot caps backups at 7 days.\n\n"
+        "## Phase 2\n\n"
+        "### Limits\n"
+        "The standard retention policy cap for regional backups is 30 days. "
+        "See Appendix B for legal-hold exceptions.\n\n"
+        "## Appendix A\n"
+        "Unrelated glossary entries.\n\n"
+        "## Appendix B\n"
+        "Exception: EU regulated regional backups require a 90-day legal-hold floor.\n"
+    )
+    excerpt, chosen = ask_mod._select_source_excerpt_with_section(
+        body, "retention policy cap for regional backups", max_chars=2000
+    )
+    assert chosen == "Limits"
+    assert "30 days" in excerpt
+    assert "90-day legal-hold floor" in excerpt
+
+
+def test_select_source_excerpt_level_one_winner_returns_own_leaf_block():
+    filler = "Background filler paragraph. " * 120
+    body = (
+        "# First Topic\n\n"
+        "Introductory text without the target metric.\n\n"
+        "## Filler\n\n"
+        f"{filler}\n\n"
+        "# Calibration Results\n\n"
+        "Observed expected calibration error dropped to 0.04.\n\n"
+        "## Unrelated Appendix\n\n"
+        "SHOULD_NOT_BE_PULLED_IN_BY_LEVEL_ONE_SPAN\n"
+    )
+    excerpt, chosen = ask_mod._select_source_excerpt_with_section(
+        body, "What was the calibration error?", max_chars=2000
+    )
+    assert chosen == "Calibration Results"
+    assert "0.04" in excerpt
+    assert "SHOULD_NOT_BE_PULLED_IN_BY_LEVEL_ONE_SPAN" not in excerpt
+
+
+def test_select_source_excerpt_flat_paper_receipt_and_fenced_headings():
+    filler = "Opening methodology paragraphs. " * 260
+    flat_paper = (
+        "# Verification Study\n\n"
+        "- Paper ID: `2601.00001v1`\n\n"
+        "## Abstract\n\nShort summary.\n\n"
+        "## Full Paper Text\n\n"
+        f"{filler}\n\n"
+        "```markdown\n# Fake Heading Inside Fence\nignored fence body\n```\n\n"
+        "Deep conclusion value is 99.1%.\n"
+    )
+    excerpt, chosen = ask_mod._select_source_excerpt_with_section(
+        flat_paper, "deep conclusion value", max_chars=2000
+    )
+    assert chosen == "Full Paper Text"
+    assert "Opening methodology paragraphs." in excerpt
+    assert "99.1%" not in excerpt
+
+    # Unmatched query falls back honestly to document head.
+    head_excerpt, head_label = ask_mod._select_source_excerpt_with_section(
+        flat_paper, "quantum superconductivity", max_chars=2000
+    )
+    assert head_label == "document head"
+    assert head_excerpt == flat_paper[:2000]
+
+    # Short artifact is untouched.
+    short_doc = "# Short\n\nConcise note."
+    short_excerpt, short_label = ask_mod._select_source_excerpt_with_section(
+        short_doc, "concise", max_chars=6000
+    )
+    assert short_label == "full artifact"
+    assert short_excerpt == short_doc
+
+
+def test_select_source_excerpt_empty_query_falls_back_to_document_head():
+    body = "# Title\n\n## Section\n\n" + ("word " * 1500)
+    excerpt, label = ask_mod._select_source_excerpt_with_section(body, "?!", max_chars=2000)
+    assert label == "document head"
+    assert excerpt == body[:2000]
+
+
+def test_ask_corpus_records_citation_sections_in_frontmatter(config, monkeypatch):
+    from types import SimpleNamespace
+
+    from distill.library.paths import extract_frontmatter
+
+    filler = "Background filler paragraph. " * 260
+    p_a = config.topic_dir("sec") / "papers" / "s1" / "s1_Insights.md"
+    p_a.parent.mkdir(parents=True, exist_ok=True)
+    p_a.write_text(
+        "# Latency Budget Study\n\n"
+        "## Overview\n\nBrief intro.\n\n"
+        f"{filler}\n\n"
+        "## Latency Budget\n\nTarget latency is 42ms.\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(
+        ask_mod,
+        "llm_call",
+        lambda *_a, **_k: SimpleNamespace(
+            text="Target latency is 42ms [s1_Insights].",
+            model="fake/model",
+            input_tokens=10,
+            output_tokens=10,
+        ),
+    )
+    monkeypatch.setattr(ask_mod, "run_verify_hook", lambda *_a, **_k: None)
+
+    result = ask_mod.ask_corpus("What is the latency budget?", topic="sec", config=config)
+    assert result.answer_path is not None
+    fm = extract_frontmatter(result.answer_path.read_text(encoding="utf-8"))
+    assert "Latency Budget" in fm.get("citation_sections", "")
+
+
 def test_ask_corpus_all_topics_searches_library_and_refuses_save(config, monkeypatch):
     from types import SimpleNamespace
 

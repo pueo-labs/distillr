@@ -426,24 +426,19 @@ def _heading_titles(content: str) -> list[str]:
     return titles
 
 
-def extract_section_with_xrefs(
+def append_section_xrefs(
     content: str,
-    section_name: str,
+    primary: str,
     *,
+    primary_heading: str,
     max_xrefs: int = 2,
-) -> tuple[str, bool, tuple[str, ...]]:
-    """Extract a section plus bounded explicit cross-referenced sections.
-
-    Follows explicit ``see <Heading>`` references within the extracted section
-    to matching headings in the same document (for example, appendix exceptions
-    or footnotes), returning ``(combined_text, found, appended_headings)``.
-    """
-    primary, found = extract_section(content, section_name)
-    if not found or max_xrefs <= 0:
-        return (primary, found, ())
+) -> tuple[str, tuple[str, ...]]:
+    """Append up to ``max_xrefs`` explicit ``see <Heading>`` sections referenced in ``primary``."""
+    if max_xrefs <= 0:
+        return (primary, ())
 
     titles = _heading_titles(content)
-    seen_lower = {section_name.strip().casefold()}
+    seen_lower = {primary_heading.strip().casefold()}
     parts = [primary]
     appended: list[str] = []
 
@@ -462,7 +457,31 @@ def extract_section_with_xrefs(
                     parts.append(xref_body)
                     appended.append(title)
                 break
-    return ("\n\n".join(parts), True, tuple(appended))
+    return ("\n\n".join(parts), tuple(appended))
+
+
+def extract_section_with_xrefs(
+    content: str,
+    section_name: str,
+    *,
+    max_xrefs: int = 2,
+) -> tuple[str, bool, tuple[str, ...]]:
+    """Extract a section plus bounded explicit cross-referenced sections.
+
+    Follows explicit ``see <Heading>`` references within the extracted section
+    to matching headings in the same document (for example, appendix exceptions
+    or footnotes), returning ``(combined_text, found, appended_headings)``.
+    """
+    primary, found = extract_section(content, section_name)
+    if not found or max_xrefs <= 0:
+        return (primary, found, ())
+    combined, appended = append_section_xrefs(
+        content,
+        primary,
+        primary_heading=section_name,
+        max_xrefs=max_xrefs,
+    )
+    return (combined, True, appended)
 
 
 def _tokenize_doc(text: str) -> list[str]:

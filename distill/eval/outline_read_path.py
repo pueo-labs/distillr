@@ -10,12 +10,13 @@ revision, and falls back to artifact-level BM25 on unstructured documents.
 from __future__ import annotations
 
 import hashlib
-import math
 import re
 import time
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+
+from distill.pipeline._section_rank import bm25_rank_texts
 
 __all__ = [
     "OutlineComparison",
@@ -30,7 +31,6 @@ __all__ = [
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _XREF_RE = re.compile(r"\bsee\s+([A-Z][A-Za-z0-9 _-]{1,40})", re.IGNORECASE)
-_TOKEN_RE = re.compile(r"[a-z0-9]+")
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,10 +83,6 @@ class OutlineComparison:
 
 def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
-
-
-def _tokens(text: str) -> list[str]:
-    return _TOKEN_RE.findall(text.casefold())
 
 
 def build_markdown_outline(markdown: str) -> tuple[OutlineNode, ...]:
@@ -144,31 +140,7 @@ def is_node_current(node: OutlineNode, current_markdown: str) -> bool:
 
 
 def _bm25_rank(query: str, docs: Sequence[str]) -> list[tuple[int, float]]:
-    q_terms = _tokens(query)
-    if not q_terms or not docs:
-        return []
-    tokenized = [_tokens(doc) for doc in docs]
-    avg_len = sum(len(t) for t in tokenized) / max(1, len(tokenized))
-    doc_freq: Counter[str] = Counter()
-    for toks in tokenized:
-        for term in set(toks):
-            doc_freq[term] += 1
-    n_docs = len(docs)
-    scores: list[tuple[int, float]] = []
-    for idx, toks in enumerate(tokenized):
-        tf = Counter(toks)
-        score = 0.0
-        for term in q_terms:
-            freq = tf.get(term, 0)
-            if freq == 0:
-                continue
-            df = doc_freq[term]
-            idf = math.log((n_docs - df + 0.5) / (df + 0.5) + 1.0)
-            denom = freq + 1.2 * (1.0 - 0.75 + 0.75 * len(toks) / max(1.0, avg_len))
-            score += idf * (freq * 2.2) / denom
-        scores.append((idx, score))
-    scores.sort(key=lambda item: (-item[1], item[0]))
-    return scores
+    return bm25_rank_texts(query, docs, min_token_len=1)
 
 
 def _expand_neighbors_and_xrefs(
