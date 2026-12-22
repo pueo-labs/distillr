@@ -739,6 +739,98 @@ def test_ask_corpus_records_citation_sections_in_frontmatter(config, monkeypatch
     assert "Latency Budget" in fm.get("citation_sections", "")
 
 
+def test_ask_corpus_fuses_extra_queries_via_rrf_and_records_them(config, monkeypatch):
+    from types import SimpleNamespace
+
+    from distill.library.paths import extract_frontmatter
+    from distill.pipeline.search import MAX_SEARCH_QUERY_CHARS
+
+    p_a = config.topic_dir("rrf") / "papers" / "a1" / "a1_Insights.md"
+    p_a.parent.mkdir(parents=True, exist_ok=True)
+    p_a.write_text(
+        "# Study A\n\n## Findings\n\nDomain adaptation for grounding verification.\n",
+        encoding="utf-8",
+    )
+    p_b = config.topic_dir("rrf") / "papers" / "b1" / "b1_Insights.md"
+    p_b.parent.mkdir(parents=True, exist_ok=True)
+    p_b.write_text(
+        "# Study B\n\n## Findings\n\nSynthetic entailment distillation.\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(
+        ask_mod,
+        "llm_call",
+        lambda *_a, **_k: SimpleNamespace(
+            text="Grounded finding [a1_Insights].",
+            model="fake/model",
+            input_tokens=10,
+            output_tokens=10,
+        ),
+    )
+    monkeypatch.setattr(ask_mod, "run_verify_hook", lambda *_a, **_k: None)
+
+    result = ask_mod.ask_corpus(
+        "Which study fits?",
+        topic="rrf",
+        config=config,
+        queries=[
+            "  ",
+            "Which study fits?",
+            "grounding verification",
+            "GROUNDING VERIFICATION",
+            "entailment distillation",
+            "q3",
+            "q4",
+            "q5",
+            "q6_dropped",
+        ],
+    )
+    assert result.answer_path is not None
+    assert result.queries_used == [
+        "Which study fits?",
+        "grounding verification",
+        "entailment distillation",
+        "q3",
+        "q4",
+        "q5",
+    ]
+    fm = extract_frontmatter(result.answer_path.read_text(encoding="utf-8"))
+    assert "grounding verification" in fm.get("retrieval_queries", "")
+
+    with pytest.raises(ValueError, match="query variant exceeds"):
+        ask_mod._normalize_extra_queries("q", ["x" * (MAX_SEARCH_QUERY_CHARS + 1)])
+
+
+def test_ask_cli_passes_optional_query_variants(config, monkeypatch):
+    from typer.testing import CliRunner
+
+    from distill import cli
+
+    captured: dict[str, object] = {}
+    answer_path = config.topic_dir("t") / "answers" / "which_Answer.md"
+    monkeypatch.setattr("distill.commands.ask.get_config", lambda: config)
+    monkeypatch.setattr("distill.commands.ask._require_model", lambda _workload: None)
+    monkeypatch.setattr("distill.commands.ask.save_run_log", lambda *args, **kwargs: None)
+
+    def _fake_ask(question, *, topic, config, save, tracker, queries=None):
+        captured["queries"] = queries
+        return ask_mod.AskResult(
+            question=question,
+            answer_path=answer_path,
+            answer_text="Answer [s1].",
+            queries_used=[question, *(queries or ())],
+        )
+
+    monkeypatch.setattr("distill.commands.ask.ask_corpus", _fake_ask)
+    res = CliRunner().invoke(
+        cli.app,
+        ["ask", "which?", "--topic", "t", "--query", "alt one", "-q", "alt two"],
+    )
+    assert res.exit_code == 0, res.output
+    assert captured["queries"] == ["alt one", "alt two"]
+
+
 def test_ask_corpus_all_topics_searches_library_and_refuses_save(config, monkeypatch):
     from types import SimpleNamespace
 

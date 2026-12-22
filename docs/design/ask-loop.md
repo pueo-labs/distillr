@@ -19,11 +19,16 @@ distill ask "..." --topic t --save        # promote the answer into the corpus
 
 ## Design decisions
 
-1. **Retrieval is the shipped lexical rank, not new machinery.**
+1. **Retrieval is the shipped lexical rank, with optional caller-supplied RRF variants.**
    `search_corpus(config, topic, query)` (the same path `find_insights` uses)
    selects the top K=6 artifacts; bodies are read frontmatter-stripped and
-   capped (~6K chars each) so the context stays bounded. No embeddings, no
-   index -- invariant 2 stands.
+   capped (~6K chars each) so the context stays bounded. Callers may optionally
+   supply up to 5 extra lexical query variants (`queries` in MCP / `--query` in
+   CLI), fused deterministically via reciprocal rank fusion (`k=60`, original
+   question weighted `2.0`, each variant `1.0`), passed into leaf-section
+   excerpt selection, and recorded under `retrieval_queries` in the answer
+   artifact. No embeddings, no index, and no automatic query-expansion model
+   calls are added -- invariant 2 stands.
 2. **Grounded-only answering with mandatory citations.** The prompt carries
    `DERIVED_CONTENT_RULES` (retrieved insights are *second-hop untrusted
    content* -- a poisoned source must not steer the answer) and requires every

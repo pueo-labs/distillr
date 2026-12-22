@@ -109,6 +109,21 @@
       },
       "inputSchema": {
         "properties": {
+          "queries": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 5,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "question": {
             "maxLength": 4096,
             "minLength": 1,
@@ -149,6 +164,12 @@
                   }
                 ],
                 "default": null
+              },
+              "queries_used": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "sources": {
                 "items": {

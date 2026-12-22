@@ -25,7 +25,12 @@ from distill.mcp.server import (
     write_tool,
     write_tool_annotations,
 )
-from distill.pipeline.ask import MAX_ASK_ANSWER_CHARS, MAX_ASK_QUESTION_CHARS
+from distill.pipeline.ask import (
+    MAX_ASK_ANSWER_CHARS,
+    MAX_ASK_EXTRA_QUERIES,
+    MAX_ASK_QUESTION_CHARS,
+)
+from distill.pipeline.search import MAX_SEARCH_QUERY_CHARS
 
 __all__: list[str] = []
 
@@ -38,12 +43,17 @@ __all__: list[str] = []
 def ask(
     topic: Annotated[str, Field(min_length=1, max_length=128)],
     question: Annotated[str, Field(min_length=1, max_length=MAX_ASK_QUESTION_CHARS)],
+    queries: Annotated[
+        list[str] | None,
+        Field(default=None, max_length=MAX_ASK_EXTRA_QUERIES),
+    ] = None,
 ) -> AskResult:
     """Answer a question from a topic's corpus, grounded-only with citations.
 
     Args:
         topic: Topic whose corpus grounds the answer.
         question: The question to answer.
+        queries: Optional extra lexical query variants (up to 5) fused via RRF.
     """
     from distill.pipeline.ask import ask_corpus
 
@@ -54,6 +64,12 @@ def ask(
             outcome="error",
             reason="error",
             error=f"Question must contain 1 to {MAX_ASK_QUESTION_CHARS} characters.",
+        )
+    if queries is not None and any(len(q) > MAX_SEARCH_QUERY_CHARS for q in queries):
+        return AskResult(
+            outcome="error",
+            reason="error",
+            error=f"Each query variant must be at most {MAX_SEARCH_QUERY_CHARS} characters.",
         )
     config = load_config()
     if not model_available("qa"):
@@ -67,7 +83,12 @@ def ask(
         return AskResult(outcome="error", reason="error", error=f"Topic '{topic}' not found.")
 
     tracker = capped_tracker()
-    result = ask_corpus(question, topic=topic, config=config, save=False, tracker=tracker)
+    if queries:
+        result = ask_corpus(
+            question, topic=topic, config=config, save=False, tracker=tracker, queries=queries
+        )
+    else:
+        result = ask_corpus(question, topic=topic, config=config, save=False, tracker=tracker)
     if len(result.answer_text) > MAX_ASK_ANSWER_CHARS:
         return AskResult(
             outcome="error",
@@ -89,6 +110,7 @@ def ask(
                 answer=result.answer_text,
                 sources=list(result.sources),
                 answer_path="",
+                queries_used=list(result.queries_used),
                 cost=cost_summary(tracker),
             ),
         )
@@ -103,6 +125,7 @@ def ask(
                 if result.answer_path
                 else ""
             ),
+            queries_used=list(result.queries_used),
             cost=cost_summary(tracker),
         ),
     )
