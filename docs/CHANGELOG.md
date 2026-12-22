@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Gemini 4 cache-write cost authorization from 2027-01-12**:
+  `distill/llm/cost.py` now applies the 1.25x input rate for
+  `gemini-4-hydrogen`, `gemini-4-neon`, and `gemini-4-carbon` on dates on or
+  after `2027-01-12` when `input_tokens >= 4096`, preserving conservative
+  pre-run estimates and hard-budget authorization without changing dates prior
+  to `2027-01-12`, Gemini 3 models, historical `gemini-4-argon`, OpenRouter
+  routed IDs, Batch variants, workflow budgets, or default models.
+
 ## 0.20.27 (2026-12-21)
 
 ### Added

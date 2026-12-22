@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, date, datetime
 
+from distill.llm._gemini_pricing import gemini_4_input_multiplier
 from distill.llm._transcription_cost import (
     MAX_TRANSCRIPTION_DURATION_SECONDS as MAX_TRANSCRIPTION_DURATION_SECONDS,
 )
@@ -364,6 +365,9 @@ def compute_cost(model: str, input_tokens: int, output_tokens: int) -> float:
     if long_context_min_input is not None and input_tokens >= long_context_min_input:
         input_rate = rates.get("long_input", input_rate)
         output_rate = rates.get("long_output", output_rate)
+    input_rate *= gemini_4_input_multiplier(
+        model, input_tokens, reference_date=_pricing_reference_date()
+    )
     return (input_tokens * input_rate + output_tokens * output_rate) / 1_000_000
 
 
