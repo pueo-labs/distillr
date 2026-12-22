@@ -12,7 +12,6 @@ from starlette.responses import JSONResponse, PlainTextResponse
 from distill.concepts.contradictions import ContestedConcept, find_contested
 from distill.config import DistillConfig
 from distill.library import Library
-from distill.library.links import collect_backlinks
 from distill.pipeline.audit import collect_staleness, collect_verify_rollup
 from distill.pipeline.audit_records import StalePromptRecord
 from distill.pipeline.evidence_matrix import (
@@ -20,7 +19,7 @@ from distill.pipeline.evidence_matrix import (
     evidence_matrix_to_dict,
     render_evidence_matrix_markdown,
 )
-from distill.web._helpers import resolve_search_result_target
+from distill.web._helpers import resolve_artifact_backlinks, resolve_search_result_target
 
 router = APIRouter()
 
@@ -244,25 +243,7 @@ async def backlinks_api(
     """Return inbound wiki-link citations referencing a corpus artifact stem or path."""
     config: DistillConfig = request.app.state.config
     cleaned = target.strip()
-    if not cleaned:
-        return JSONResponse(
-            {"target": "", "count": 0, "backlinks": []},
-            headers={"Cache-Control": "no-store"},
-        )
-    refs = collect_backlinks(config.library_dir, cleaned)
-    rows: list[dict[str, object]] = []
-    for ref in refs:
-        resolved = resolve_search_result_target(ref.source_path)
-        rows.append(
-            {
-                "source_path": ref.source_path,
-                "url": resolved["url"],
-                "label": resolved["label"],
-                "line_number": ref.line_number,
-                "link_text": ref.link_text,
-                "excerpt": ref.excerpt,
-            }
-        )
+    rows = resolve_artifact_backlinks(config.library_dir, cleaned)
     return JSONResponse(
         {"target": cleaned, "count": len(rows), "backlinks": rows},
         headers={"Cache-Control": "no-store"},

@@ -73,6 +73,12 @@ def test_build_evidence_matrix_across_topics_and_sidecar_states(tmp_path: Path) 
     _write(local_path, local_md)
     _write(local_path.with_name("doc1_Verify.json"), "{not-valid-json")
 
+    # Synthesis citing p1_Insights so cited_by_count > 0 is exercised
+    _write(
+        config.topic_dir("topic-a") / "topic-a_Topic_Synthesis.md",
+        "# Synthesis\n\nBuilds on [[p1_Insights]].\n",
+    )
+
     matrix = build_evidence_matrix(config, topic="all")
     assert len(matrix.rows) == 4
     assert matrix.verified_count == 1
@@ -82,8 +88,13 @@ def test_build_evidence_matrix_across_topics_and_sidecar_states(tmp_path: Path) 
     assert matrix.partial_coverage_count == 1
     assert matrix.stale_prompt_count == 1
 
+    by_id = {r.source_id: r for r in matrix.rows}
+    assert by_id["p1"].cited_by_count == 1
+    assert by_id["v1"].cited_by_count == 0
+
     md = render_evidence_matrix_markdown(matrix)
     assert "# Evidence Matrix (all)" in md
+    assert "| Cited By |" in md
     assert "Verified Paper" in md
     assert "Flagged Talk \\| Part 1" in md
     assert "partial (dur)" in md

@@ -514,12 +514,13 @@ def test_evidence_desk_contested_concepts_recent_docs_and_split_view(config):
     assert "Local Rerankers" in topic_resp.text
     assert "data-copy-text=" in topic_resp.text
 
-    # Paper reader exposes Split View + Copy path
+    # Paper reader exposes Split View + Copy path + Cited By backlinks panel
     paper_resp = client.get("/topics/ai/papers/paper-credal")
     assert paper_resp.status_code == 200
     assert "data-split-toggle" in paper_resp.text
     assert "data-split-pane" in paper_resp.text
     assert "data-copy-text=" in paper_resp.text
+    assert "Cited By (1)" in paper_resp.text
 
     # Dashboard Jump Back In + Hero Search
     dash_resp = client.get("/")

@@ -21,6 +21,7 @@ from distill.library.insights import (
     insight_content_sha256,
     verify_sidecar_for_insight,
 )
+from distill.library.links import collect_backlink_index
 from distill.library.paths import extract_frontmatter
 from distill.parsing import strict_json_loads
 from distill.prompts.registry import PROMPT_IDS
@@ -55,6 +56,7 @@ class EvidenceMatrixRow:
     caption_coverage: str
     caption_duration_known: bool | None
     prompt_stale: bool
+    cited_by_count: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,7 +126,13 @@ def _sidecar_status(
     return ("unchecked", 0)
 
 
-def _row_from_ref(topic: str, ref: InsightRef, library_root: Path) -> EvidenceMatrixRow | None:
+def _row_from_ref(
+    topic: str,
+    ref: InsightRef,
+    library_root: Path,
+    *,
+    cited_by_count: int = 0,
+) -> EvidenceMatrixRow | None:
     content = read_confined_text(ref.path, library_root, max_bytes=_MAX_ARTIFACT_BYTES)
     if content is None:
         return None
@@ -160,6 +168,7 @@ def _row_from_ref(topic: str, ref: InsightRef, library_root: Path) -> EvidenceMa
         caption_coverage=caption_coverage,
         caption_duration_known=caption_duration_known,
         prompt_stale=prompt_stale,
+        cited_by_count=cited_by_count,
     )
 
 
@@ -167,6 +176,7 @@ def build_evidence_matrix(config: DistillConfig, topic: str = "all") -> Evidence
     """Build a deterministic evidence matrix for one topic or the entire library."""
     lib = Library(config)
     topics = tuple(lib.get_corpus_topics()) if topic == "all" else (topic,)
+    backlink_index = collect_backlink_index(config.library_dir)
     rows: list[EvidenceMatrixRow] = []
     for topic_name in topics:
         topic_dir = config.topic_dir(topic_name)
@@ -174,7 +184,8 @@ def build_evidence_matrix(config: DistillConfig, topic: str = "all") -> Evidence
             continue
         refs = discover_insights(topic_dir, confinement_root=config.library_dir)
         for ref in refs:
-            row = _row_from_ref(topic_name, ref, config.library_dir)
+            cited_by_count = len(backlink_index.get(ref.path.stem, ()))
+            row = _row_from_ref(topic_name, ref, config.library_dir, cited_by_count=cited_by_count)
             if row is not None:
                 rows.append(row)
     rows.sort(key=lambda r: (r.topic, r.source_type, r.source_id))
@@ -213,8 +224,8 @@ def render_evidence_matrix_markdown(matrix: EvidenceMatrix) -> str:
         return "\n".join(lines) + "\n"
     lines.extend(
         [
-            "| Topic | Type | Title | Date | Verify | Flagged | Captions | Stale |",
-            "|---|---|---|---|---|---:|---|---|",
+            "| Topic | Type | Title | Date | Verify | Flagged | Cited By | Captions | Stale |",
+            "|---|---|---|---|---|---:|---:|---|---|",
         ]
     )
     for row in matrix.rows:
@@ -226,7 +237,7 @@ def render_evidence_matrix_markdown(matrix: EvidenceMatrix) -> str:
         lines.append(
             f"| {_escape_cell(row.topic)} | {_escape_cell(row.source_type)} | "
             f"{_escape_cell(row.title[:60])} | {_escape_cell(row.date)} | "
-            f"{row.verification_status} | {row.flagged_claims} | "
+            f"{row.verification_status} | {row.flagged_claims} | {row.cited_by_count} | "
             f"{_escape_cell(row.caption_coverage)}{dur_tag} | "
             f"{'yes' if row.prompt_stale else 'no'} |"
         )
@@ -260,6 +271,7 @@ def evidence_matrix_to_dict(matrix: EvidenceMatrix) -> dict[str, object]:
                 "caption_coverage": r.caption_coverage,
                 "caption_duration_known": r.caption_duration_known,
                 "prompt_stale": r.prompt_stale,
+                "cited_by_count": r.cited_by_count,
             }
             for r in matrix.rows
         ],

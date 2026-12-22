@@ -684,7 +684,7 @@ wheels = [
 
 [[package]]
 name = "distillr"
-version = "0.20.25"
+version = "0.20.26"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },
