@@ -20,6 +20,7 @@ from distill.library.insights import insight_content_sha256, insight_verificatio
 from distill.library.locking import exclusive_path_lock
 from distill.library.paths import artifact_path, extract_frontmatter
 from distill.library.verify_sidecar import ParsedVerifySidecar, parse_verify_sidecar
+from distill.parsing import strict_json_loads
 
 _MAX_BYTES = 4 * 1024 * 1024
 
@@ -46,7 +47,7 @@ def _verification_record(directory: Path, identity: str) -> ParsedVerifySidecar 
     sidecar = artifact_path(directory, "verify", identity=identity, extension="json")
     text = read_confined_text(sidecar, directory, max_bytes=_MAX_BYTES)
     try:
-        return parse_verify_sidecar(json.loads(text)) if text is not None else None
+        return parse_verify_sidecar(strict_json_loads(text)) if text is not None else None
     except (ValueError, RecursionError):
         return None
 

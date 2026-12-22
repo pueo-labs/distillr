@@ -19,6 +19,11 @@ from distill.pipeline.evidence_matrix import (
     evidence_matrix_to_dict,
     render_evidence_matrix_markdown,
 )
+from distill.pipeline.impact import (
+    build_impact_report,
+    impact_report_to_dict,
+    render_impact_report_markdown,
+)
 from distill.web._helpers import resolve_artifact_backlinks, resolve_search_result_target
 
 router = APIRouter()
@@ -246,5 +251,26 @@ async def backlinks_api(
     rows = resolve_artifact_backlinks(config.library_dir, cleaned)
     return JSONResponse(
         {"target": cleaned, "count": len(rows), "backlinks": rows},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/api/impact", response_model=None)
+async def impact_api(
+    request: Request,
+    topic: str = "all",
+    output_format: str = Query("json", alias="format"),
+) -> JSONResponse | PlainTextResponse:
+    """Return the deterministic Citation Impact & Selective-Refresh Report ($0 spend)."""
+    config: DistillConfig = request.app.state.config
+    report = build_impact_report(config, topic=topic.strip() or "all")
+    if output_format.strip().lower() in {"md", "markdown"}:
+        return PlainTextResponse(
+            render_impact_report_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Cache-Control": "no-store"},
+        )
+    return JSONResponse(
+        impact_report_to_dict(report),
         headers={"Cache-Control": "no-store"},
     )

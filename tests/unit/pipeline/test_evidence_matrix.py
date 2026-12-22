@@ -167,3 +167,113 @@ def test_evidence_matrix_edge_sidecar_states_and_source_types(tmp_path: Path) ->
     assert by_id["d"].verification_status == "flagged"
     assert by_id["d"].flagged_claims == 2
     assert by_id["e"].verification_status == "invalid"
+
+
+def test_evidence_matrix_parses_canonical_v3_verify_sidecars(tmp_path: Path) -> None:
+    config = DistillConfig(distill_output_dir=tmp_path / "library")
+    tdir = config.topic_dir("v3")
+
+    # 1. Canonical v3 verified sidecar
+    ok_md = '---\ntitle: "V3 Verified"\n---\nBody with 42%.\n'
+    ok_path = tdir / "papers" / "v3ok" / "v3ok_Insights.md"
+    _write(ok_path, ok_md)
+    _write(
+        ok_path.with_name("v3ok_Verify.json"),
+        json.dumps(
+            {
+                "schema_version": 3,
+                "mode": "warn",
+                "insight": ok_path.name,
+                "insight_sha256": insight_content_sha256(ok_md),
+                "checked": 1,
+                "supported": 1,
+                "unsupported": [],
+                "entailment": None,
+            }
+        ),
+    )
+
+    # 2. Canonical v3 flagged sidecar
+    flag_md = '---\ntitle: "V3 Flagged"\n---\nBody with 99%.\n'
+    flag_path = tdir / "papers" / "v3flag" / "v3flag_Insights.md"
+    _write(flag_path, flag_md)
+    _write(
+        flag_path.with_name("v3flag_Verify.json"),
+        json.dumps(
+            {
+                "schema_version": 3,
+                "mode": "warn",
+                "insight": flag_path.name,
+                "insight_sha256": insight_content_sha256(flag_md),
+                "checked": 1,
+                "supported": 0,
+                "unsupported": [{"token": "99%", "kind": "percent", "context": "not in source"}],
+                "entailment": None,
+            }
+        ),
+    )
+
+    # 3. Canonical v3 mismatched SHA -> invalid
+    bad_md = '---\ntitle: "V3 Mismatch"\n---\nBody.\n'
+    bad_path = tdir / "papers" / "v3bad" / "v3bad_Insights.md"
+    _write(bad_path, bad_md)
+    _write(
+        bad_path.with_name("v3bad_Verify.json"),
+        json.dumps(
+            {
+                "schema_version": 3,
+                "mode": "warn",
+                "insight": bad_path.name,
+                "insight_sha256": "0" * 64,
+                "checked": 1,
+                "supported": 1,
+                "unsupported": [],
+                "entailment": None,
+            }
+        ),
+    )
+
+    # 4. Canonical v3 zero-checked -> unchecked
+    zero_md = '---\ntitle: "V3 Zero"\n---\nBody.\n'
+    zero_path = tdir / "papers" / "v3zero" / "v3zero_Insights.md"
+    _write(zero_path, zero_md)
+    _write(
+        zero_path.with_name("v3zero_Verify.json"),
+        json.dumps(
+            {
+                "schema_version": 3,
+                "mode": "warn",
+                "insight": zero_path.name,
+                "insight_sha256": insight_content_sha256(zero_md),
+                "checked": 0,
+                "supported": 0,
+                "unsupported": [],
+                "entailment": None,
+            }
+        ),
+    )
+
+    matrix = build_evidence_matrix(config, topic="v3")
+    by_id = {row.source_id: row for row in matrix.rows}
+    assert by_id["v3ok"].verification_status == "verified"
+    assert by_id["v3flag"].verification_status == "flagged"
+    assert by_id["v3flag"].flagged_claims == 1
+    # Fail-closed discover_insights excludes mismatched v3 sidecars; also verify direct helper
+    assert "v3bad" not in by_id
+    assert by_id["v3zero"].verification_status == "unchecked"
+
+    from distill.pipeline.evidence_matrix import _canonical_sidecar_status
+
+    assert _canonical_sidecar_status(
+        {
+            "schema_version": 3,
+            "mode": "warn",
+            "insight": "v3bad_Insights.md",
+            "insight_sha256": "0" * 64,
+            "checked": 1,
+            "supported": 1,
+            "unsupported": [],
+            "entailment": None,
+        },
+        insight_content_sha256(bad_md),
+    ) == ("invalid", 0)

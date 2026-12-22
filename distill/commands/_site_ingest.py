@@ -553,16 +553,19 @@ def process_site_seed(  # noqa: C901 - legacy site ingest helper
     )
     console.print(f"  [dim]site result: {site_ingest_status_phase(result)}[/dim]")
 
+    existing_site_synth = find_artifact(
+        config.site_dir(seed.topic, site_name),
+        "site_synthesis",
+        identity=f"{seed.topic}_{site_name}",
+    )
+    if analyzed_pages == 0 and existing_site_synth.is_file():
+        summary.add_output(existing_site_synth)
+        return result
+
     try:
         synthesis = synthesize_site(seed.topic, site_name, config, tracker=tracker)
         if synthesis:
-            summary.add_output(
-                find_artifact(
-                    config.site_dir(seed.topic, site_name),
-                    "site_synthesis",
-                    identity=f"{seed.topic}_{site_name}",
-                )
-            )
+            summary.add_output(existing_site_synth)
     except (BudgetExceededError, CostPolicyError, ProviderBusyTimeoutError):
         raise
     except Exception as exc:

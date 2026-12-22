@@ -8,7 +8,6 @@ here is a verified or current badge.
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 from typing import Literal, cast
@@ -27,6 +26,7 @@ from distill.library.paths import (
     legacy_artifact_path,
 )
 from distill.library.verify_sidecar import parse_verify_sidecar
+from distill.parsing import strict_json_loads
 from distill.pipeline.search import classify_artifact
 
 LOGICAL_DIGEST_MEANING = (
@@ -200,8 +200,8 @@ def _parse_sidecar(
     if text is None:
         return None
     try:
-        payload = json.loads(text)
-    except (json.JSONDecodeError, RecursionError, ValueError):
+        payload = strict_json_loads(text)
+    except (RecursionError, ValueError):
         return None
     parsed = parse_verify_sidecar(payload)
     if parsed is None or not isinstance(payload, dict):

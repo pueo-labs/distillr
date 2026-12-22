@@ -507,6 +507,15 @@ def test_evidence_desk_contested_concepts_recent_docs_and_split_view(config):
     assert bl_data["count"] == 1
     assert bl_data["backlinks"][0]["source_path"] == "topics/ai/ai_Topic_Synthesis.md"
 
+    # Deterministic citation impact report API (JSON + Markdown)
+    imp_json = client.get("/api/impact?topic=all")
+    assert imp_json.status_code == 200
+    assert imp_json.json()["scope"] == "all"
+
+    imp_md = client.get("/api/impact?topic=ai&format=markdown")
+    assert imp_md.status_code == 200
+    assert "# Citation Impact Report (ai)" in imp_md.text
+
     # Topic detail exposes trust strip, Evidence tab, and Copy path
     topic_resp = client.get("/topics/ai")
     assert topic_resp.status_code == 200

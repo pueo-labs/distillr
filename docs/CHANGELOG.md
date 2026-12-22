@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.27 (2026-12-21)
+
+### Added
+
+- **Deterministic Citation Impact & Selective-Refresh Report (`distill/pipeline/impact.py`, `GET /api/impact`)**:
+  combines the Living Evidence Matrix with `collect_backlink_index()` (`$0` spend,
+  zero new dependencies) to surface every downstream synthesis, answer, or note
+  that cites flagged, invalid, stale, or partial-coverage sources, with JSON and
+  Markdown outputs.
+- **Live `$0` local site and video journey receipts**: recorded end-to-end
+  local Ollama (`qwen3.6:27b`, `DISTILL_LOCAL_THINK=false`, `$0.0000`) site and
+  video capture -> analyze -> verify -> synthesize -> no-op repeat receipts in
+  [`docs/performance/live-journeys-0.20.27.md`](performance/live-journeys-0.20.27.md).
+- **Freeze-readiness security & edge-case audit**: published
+  [`docs/research/evidence/2026-12-21/freeze-readiness-security-audit.md`](research/evidence/2026-12-21/freeze-readiness-security-audit.md)
+  covering all `v0.20.16-0.20.27` surfaces (0 open medium+ findings).
+
+### Fixed
+
+- **Skip redundant syntheses on unchanged `distill site` repeats**:
+  `distill/commands/_site_ingest.py` and `distill/commands/discover.py` now
+  reuse existing site, topic-site, and corpus synthesis artifacts when
+  `analyzed_pages == 0`, reducing unchanged site repeats from 25m 52s (8,741
+  tokens) to 4.3s (0 tokens) in live verification.
+- **Canonical v3 `_Verify.json` sidecar classification in Living Evidence Matrix**:
+  updated `distill/pipeline/evidence_matrix.py` to parse canonical v1/v2/v3
+  verify sidecars via `parse_verify_sidecar()` first so real live-verified
+  artifacts classify accurately as `verified`, `flagged`, `invalid`, or
+  `unchecked`.
+- **Strict JSON parsing for remaining verify-sidecar loaders**: switched
+  `distill/mcp/tools/evidence.py` and `distill/library/local_receipts.py` from
+  `json.loads` to `strict_json_loads`.
+
 ## 0.20.26 (2026-12-21)
 
 ### Added
