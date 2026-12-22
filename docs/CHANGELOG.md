@@ -25,6 +25,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Leaf-section BM25 excerpt scoring in `ask`**:
+  added shared `distill/pipeline/_section_rank.py` (reused by both
+  `distill/pipeline/ask.py` and `distill/eval/outline_read_path.py`) so long
+  source receipts (`> 6,000` chars) rank populated leaf sections instead of
+  enclosing level-1 title sections, keep level-1 winners leaf-only, skip fenced
+  code blocks during heading scans, preserve `see <Heading>` cross-reference
+  expansion (`max_xrefs=2`) and the 800-char intro prefix, and record
+  `citation_sections` (chosen heading, `"document head"`, or `"full artifact"`)
+  in answer frontmatter. On the 20-question titled site-receipt probe, excerpt
+  hits rose from 5/20 to 20/20.
 - **Gemini 4 cache-write cost authorization from 2027-01-12**:
   `distill/llm/cost.py` now applies the 1.25x input rate for
   `gemini-4-hydrogen`, `gemini-4-neon`, and `gemini-4-carbon` on dates on or

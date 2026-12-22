@@ -13,6 +13,7 @@ any unsupported load-bearing claim refuses the promotion, never silently.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -30,6 +31,12 @@ from distill.library.paths import (
 )
 from distill.llm import call as llm_call
 from distill.llm.router import RouterConfig
+from distill.pipeline._section_rank import (
+    LeafSection,
+    extract_section_span,
+    rank_leaf_sections,
+    split_leaf_sections,
+)
 from distill.pipeline.citation_refs import (
     artifact_citation_handles,
     citation_refusal_reason,
@@ -38,7 +45,7 @@ from distill.pipeline.citation_refs import (
 from distill.pipeline.costs import CostTracker, TokenUsage, estimate_ask_workflow_cost
 from distill.pipeline.search import (
     SearchResult,
-    extract_section_with_xrefs,
+    append_section_xrefs,
     read_search_result,
     search_all_topics,
     search_corpus,
@@ -111,52 +118,72 @@ def _origin_label(result: SearchResult) -> str:
     return result.origin
 
 
-_HEADING_RE = re.compile(r"^#{1,6}\s+(.+?)\s*$")
-_QUERY_TOKEN_RE = re.compile(r"[a-z0-9]{3,}")
 _MAX_INTRO_CHARS = 800
+_DOCUMENT_HEAD_LABEL = "document head"
+_FULL_ARTIFACT_LABEL = "full artifact"
 
 
-def _best_matching_heading(body: str, query_terms: set[str]) -> str:
-    headings = [
-        match.group(1).strip()
-        for line in body.split("\n")
-        if (match := _HEADING_RE.match(line.strip())) is not None
-    ]
-    best_heading = ""
-    best_score = 0
-    for heading in headings:
-        section_text, found, _ = extract_section_with_xrefs(body, heading, max_xrefs=0)
-        if not found:
-            continue
-        section_terms = set(_QUERY_TOKEN_RE.findall(section_text.lower()))
-        heading_terms = set(_QUERY_TOKEN_RE.findall(heading.lower()))
-        score = len(query_terms & section_terms) + 2 * len(query_terms & heading_terms)
-        if score > best_score:
-            best_score = score
-            best_heading = heading
-    return best_heading if best_score > 0 else ""
+def _candidate_leaf_sections(body: str) -> tuple[LeafSection, ...]:
+    """Return leaf sections eligible to win excerpt selection.
+
+    When a document has ``##`` or deeper subheadings, exclude the leading
+    level-1 title preamble because the 800-character intro prefix already
+    preserves the title and receipt metadata.
+    """
+    sections = split_leaf_sections(body)
+    if not sections:
+        return ()
+    if any(sec.level >= 2 for sec in sections):
+        return tuple(sec for sec in sections if not (sec.level == 1 and sec.start_line == 0))
+    return sections
 
 
-def _select_source_excerpt(body: str, question: str, *, max_chars: int = _MAX_SOURCE_CHARS) -> str:
-    """Return a bounded excerpt, preferring the best-matching section plus cross-references."""
+def _best_matching_section(body: str, query: str) -> LeafSection | None:
+    candidates = _candidate_leaf_sections(body)
+    if not candidates:
+        return None
+    ranked = rank_leaf_sections(query, candidates, heading_tf_bonus=2, min_token_len=2)
+    if not ranked or ranked[0][1] <= 0.0:
+        return None
+    return candidates[ranked[0][0]]
+
+
+def _select_source_excerpt_with_section(
+    body: str,
+    question: str,
+    *,
+    max_chars: int = _MAX_SOURCE_CHARS,
+    extra_queries: Sequence[str] = (),
+) -> tuple[str, str]:
+    """Return ``(excerpt, selected_section)`` using leaf-section BM25 plus cross-references."""
     if len(body) <= max_chars:
-        return body
-    query_terms = set(_QUERY_TOKEN_RE.findall(question.lower()))
-    if not query_terms:
-        return body[:max_chars]
+        return body, _FULL_ARTIFACT_LABEL
+    combined_query = " ".join(part for part in (question, *extra_queries) if part.strip())
+    winner = _best_matching_section(body, combined_query)
+    if winner is None:
+        return body[:max_chars], _DOCUMENT_HEAD_LABEL
 
-    best_heading = _best_matching_heading(body, query_terms)
-    if not best_heading:
-        return body[:max_chars]
-
-    focused, found, _ = extract_section_with_xrefs(body, best_heading, max_xrefs=2)
-    if not found:
-        return body[:max_chars]
+    lines = body.split("\n")
+    primary = extract_section_span(lines, winner)
+    focused, _ = append_section_xrefs(
+        body,
+        primary,
+        primary_heading=winner.heading,
+        max_xrefs=2,
+    )
 
     intro = body[:_MAX_INTRO_CHARS].strip()
     if intro and focused not in intro and not focused.startswith(intro[:120]):
-        return f"{intro}\n\n...\n\n{focused}"[:max_chars]
-    return focused[:max_chars]
+        return f"{intro}\n\n...\n\n{focused}"[:max_chars], winner.heading
+    return focused[:max_chars], winner.heading
+
+
+def _select_source_excerpt(  # pyright: ignore[reportUnusedFunction] -- exercised directly by unit tests and #145 repro
+    body: str, question: str, *, max_chars: int = _MAX_SOURCE_CHARS
+) -> str:
+    """Return a bounded excerpt, preferring the best-matching leaf section plus cross-references."""
+    excerpt, _ = _select_source_excerpt_with_section(body, question, max_chars=max_chars)
+    return excerpt
 
 
 def _gather_sources(
@@ -166,6 +193,7 @@ def _gather_sources(
     *,
     origins: dict[str, str] | None = None,
     paths: dict[str, str] | None = None,
+    sections: dict[str, str] | None = None,
     snapshots: list[SearchResult] | None = None,
     source_receipts: list[tuple[str, str]] | None = None,
 ) -> tuple[list[str], str, str]:
@@ -185,13 +213,17 @@ def _gather_sources(
         if content is None:
             continue
         body = strip_frontmatter(content)
-        body = _select_source_excerpt(body, question, max_chars=_MAX_SOURCE_CHARS)
+        body, chosen_section = _select_source_excerpt_with_section(
+            body, question, max_chars=_MAX_SOURCE_CHARS
+        )
         stem = handles[r.path]
         stems.append(stem)
         if origins is not None:
             origins[stem] = r.origin
         if paths is not None:
             paths[stem] = r.path
+        if sections is not None:
+            sections[stem] = chosen_section
         if snapshots is not None:
             snapshots.append(r)
         if source_receipts is not None:
@@ -305,6 +337,7 @@ def ask_corpus(
     """Answer *question* from *topic*'s corpus; optionally promote the answer."""
     origins: dict[str, str] = {}
     paths: dict[str, str] = {}
+    sections: dict[str, str] = {}
     snapshots: list[SearchResult] = []
     source_receipts: list[tuple[str, str]] = []
     stems, sources_block, receipt = _gather_sources(
@@ -313,6 +346,7 @@ def ask_corpus(
         question,
         origins=origins,
         paths=paths,
+        sections=sections,
         snapshots=snapshots,
         source_receipts=source_receipts,
     )
@@ -439,6 +473,7 @@ def ask_corpus(
                 "cited_sources": cited or stems,
                 "citation_origins": {s: origins.get(s, "unknown") for s in cited or stems},
                 "citation_paths": {s: paths[s] for s in cited or stems},
+                "citation_sections": {s: sections[s] for s in (cited or stems) if s in sections},
             },
             provenance=ProvenanceFields(
                 model=response.model,
