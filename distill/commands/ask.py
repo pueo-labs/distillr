@@ -37,6 +37,12 @@ def ask_cmd(
         help="Promote a verified answer into the corpus as a first-class insight "
         "(refused if any load-bearing claim lacks source support).",
     ),
+    query: list[str] | None = typer.Option(
+        None,
+        "--query",
+        "-q",
+        help="Optional extra lexical query variant fused via RRF (up to 5).",
+    ),
 ):
     """Answer a question from the corpus, grounded-only, with citation receipts.
 
@@ -49,7 +55,12 @@ def ask_cmd(
     _require_model("qa")
     tracker = budgeted_cost_tracker(config, "ask")
 
-    result = ask_corpus(question, topic=topic, config=config, save=save, tracker=tracker)
+    if query:
+        result = ask_corpus(
+            question, topic=topic, config=config, save=save, tracker=tracker, queries=query
+        )
+    else:
+        result = ask_corpus(question, topic=topic, config=config, save=save, tracker=tracker)
 
     if result.no_coverage:
         console.print(

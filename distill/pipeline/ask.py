@@ -44,6 +44,7 @@ from distill.pipeline.citation_refs import (
 )
 from distill.pipeline.costs import CostTracker, TokenUsage, estimate_ask_workflow_cost
 from distill.pipeline.search import (
+    MAX_SEARCH_QUERY_CHARS,
     SearchResult,
     append_section_xrefs,
     read_search_result,
@@ -59,13 +60,24 @@ from distill.pipeline.verify import (
 from distill.prompts.ask import ask_prompt
 from distill.prompts.registry import PROMPT_IDS
 
-__all__ = ["MAX_ASK_ANSWER_CHARS", "MAX_ASK_QUESTION_CHARS", "AskResult", "ask_corpus"]
+__all__ = [
+    "MAX_ASK_ANSWER_CHARS",
+    "MAX_ASK_EXTRA_QUERIES",
+    "MAX_ASK_QUESTION_CHARS",
+    "AskResult",
+    "ask_corpus",
+    "fuse_search_results_rrf",
+]
 
 PROMPT_ID = PROMPT_IDS["ask"]
 _TOP_K = 6
 _MAX_SOURCE_CHARS = 6_000
+MAX_ASK_EXTRA_QUERIES = 5
 MAX_ASK_QUESTION_CHARS = 4_096
 MAX_ASK_ANSWER_CHARS = 64_000
+_RRF_K = 60
+_RRF_PRIMARY_WEIGHT = 2.0
+_RRF_VARIANT_WEIGHT = 1.0
 _SAVE_VERIFIER_REFUSAL = (
     "save requires semantic verification; install distillr[entailment] and ensure "
     "the pinned local checker can load"
@@ -87,6 +99,9 @@ class AskResult:
     save_refused_reason: str = ""
     no_coverage: bool = False
     estimated_cost: float | None = None
+    queries_used: list[str] = field(  # pyright: ignore[reportUnknownVariableType] -- default_factory=list reads as list[Unknown] under strict; the annotation is the real element type
+        default_factory=list
+    )
 
 
 def _stem(rel_path: str) -> str:
@@ -186,11 +201,64 @@ def _select_source_excerpt(  # pyright: ignore[reportUnusedFunction] -- exercise
     return excerpt
 
 
+def _normalize_extra_queries(question: str, queries: Sequence[str] | None) -> tuple[str, ...]:
+    """Validate, strip, and deduplicate optional caller-supplied lexical query variants."""
+    if not queries:
+        return ()
+    seen = {question.strip().casefold()}
+    cleaned: list[str] = []
+    for raw in queries:
+        item = raw.strip()
+        if not item:
+            continue
+        if len(item) > MAX_SEARCH_QUERY_CHARS:
+            raise ValueError(f"query variant exceeds {MAX_SEARCH_QUERY_CHARS} characters")
+        key = item.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append(item)
+        if len(cleaned) >= MAX_ASK_EXTRA_QUERIES:
+            break
+    return tuple(cleaned)
+
+
+def fuse_search_results_rrf(
+    ranked_lists: Sequence[tuple[float, Sequence[SearchResult]]],
+    *,
+    k: int = _RRF_K,
+    limit: int = _TOP_K + 3,
+) -> list[SearchResult]:
+    """Fuse weighted search result lists with deterministic reciprocal rank fusion."""
+    scores: dict[str, float] = {}
+    first_seen: dict[str, SearchResult] = {}
+    for weight, results in ranked_lists:
+        if weight <= 0.0:
+            continue
+        for rank, hit in enumerate(results, start=1):
+            scores[hit.path] = scores.get(hit.path, 0.0) + weight / (k + rank)
+            if hit.path not in first_seen:
+                first_seen[hit.path] = hit
+    ordered_paths = sorted(scores, key=lambda path: (-scores[path], path))
+    return [first_seen[path] for path in ordered_paths[:limit]]
+
+
+def _run_corpus_search(
+    config: DistillConfig, topic: str, query: str, *, limit: int
+) -> list[SearchResult]:
+    return (
+        search_all_topics(config, query, limit=limit)
+        if topic == "all"
+        else search_corpus(config, topic, query, limit=limit)
+    )
+
+
 def _gather_sources(
     config: DistillConfig,
     topic: str,
     question: str,
     *,
+    extra_queries: Sequence[str] = (),
     origins: dict[str, str] | None = None,
     paths: dict[str, str] | None = None,
     sections: dict[str, str] | None = None,
@@ -198,11 +266,21 @@ def _gather_sources(
     source_receipts: list[tuple[str, str]] | None = None,
 ) -> tuple[list[str], str, str]:
     """Retrieve top-K artifacts; return (stems, prompt block, concatenated receipt)."""
-    raw_results = (
-        search_all_topics(config, question, limit=_TOP_K + 3)
-        if topic == "all"
-        else search_corpus(config, topic, question, limit=_TOP_K + 3)
-    )
+    search_limit = _TOP_K + 3
+    if extra_queries:
+        ranked_lists: list[tuple[float, Sequence[SearchResult]]] = [
+            (_RRF_PRIMARY_WEIGHT, _run_corpus_search(config, topic, question, limit=search_limit))
+        ]
+        for variant in extra_queries:
+            ranked_lists.append(
+                (
+                    _RRF_VARIANT_WEIGHT,
+                    _run_corpus_search(config, topic, variant, limit=search_limit),
+                )
+            )
+        raw_results = fuse_search_results_rrf(ranked_lists, k=_RRF_K, limit=search_limit)
+    else:
+        raw_results = _run_corpus_search(config, topic, question, limit=search_limit)
     results = _select_ask_results(raw_results, limit=_TOP_K)
     stems: list[str] = []
     blocks: list[str] = []
@@ -214,7 +292,7 @@ def _gather_sources(
             continue
         body = strip_frontmatter(content)
         body, chosen_section = _select_source_excerpt_with_section(
-            body, question, max_chars=_MAX_SOURCE_CHARS
+            body, question, max_chars=_MAX_SOURCE_CHARS, extra_queries=extra_queries
         )
         stem = handles[r.path]
         stems.append(stem)
@@ -333,8 +411,11 @@ def ask_corpus(
     config: DistillConfig,
     save: bool = False,
     tracker: CostTracker | None = None,
+    queries: Sequence[str] | None = None,
 ) -> AskResult:
     """Answer *question* from *topic*'s corpus; optionally promote the answer."""
+    extra_queries = _normalize_extra_queries(question, queries)
+    queries_used = [question, *extra_queries]
     origins: dict[str, str] = {}
     paths: dict[str, str] = {}
     sections: dict[str, str] = {}
@@ -344,6 +425,7 @@ def ask_corpus(
         config,
         topic,
         question,
+        extra_queries=extra_queries,
         origins=origins,
         paths=paths,
         sections=sections,
@@ -351,7 +433,13 @@ def ask_corpus(
         source_receipts=source_receipts,
     )
     if not stems:
-        return AskResult(question=question, answer_path=None, answer_text="", no_coverage=True)
+        return AskResult(
+            question=question,
+            answer_path=None,
+            answer_text="",
+            no_coverage=True,
+            queries_used=queries_used,
+        )
     rc = RouterConfig()
     projected_cost = _enforce_ask_projected_budget(
         config,
@@ -470,6 +558,7 @@ def ask_corpus(
             tags=tags_for(topic, "answer"),
             extra={
                 "question": question,
+                "retrieval_queries": queries_used,
                 "cited_sources": cited or stems,
                 "citation_origins": {s: origins.get(s, "unknown") for s in cited or stems},
                 "citation_paths": {s: paths[s] for s in cited or stems},
@@ -489,6 +578,7 @@ def ask_corpus(
         answer_text=answer,
         sources=cited or stems,
         estimated_cost=projected_cost,
+        queries_used=queries_used,
     )
 
     # Verify the artifact that will be written or promoted, including the

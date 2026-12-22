@@ -59,6 +59,7 @@ class AskData(BaseModel):
     answer: str = ""
     sources: list[str] = Field(default_factory=list)
     answer_path: str = ""
+    queries_used: list[str] = Field(default_factory=list[str])
     cost: CostSummary | None = None
 
 

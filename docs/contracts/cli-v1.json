@@ -240,6 +240,23 @@
         },
         {
           "count": false,
+          "default": null,
+          "is_flag": false,
+          "kind": "option",
+          "multiple": true,
+          "name": "query",
+          "names": [
+            "--query",
+            "-q"
+          ],
+          "nargs": 1,
+          "required": false,
+          "type": {
+            "name": "text"
+          }
+        },
+        {
+          "count": false,
           "default": false,
           "flag_value": null,
           "is_flag": true,

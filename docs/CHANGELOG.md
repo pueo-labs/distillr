@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Known-item retrieval benchmark (`distill/eval/ask_retrieval.py`) and optional RRF query variants in `ask`**:
+  added 36 verified known-item cases over `examples/library/topics/claim-verification/`
+  (plus a 19-doc expanded corpus and #145 before/after excerpt-reach comparison:
+  `0/10 -> 10/10`). Stemming tested as NO-GO (`+0.0097` real / `+0.0333` expanded
+  low-overlap nDCG@10) and was not adopted. Additive caller-supplied lexical
+  query variants (up to 5, fused via deterministic RRF `k=60` with original
+  question weighted 2x, zero added cost or model calls) improved non-circular
+  low-overlap `R@1` (`+11.1` pts), `MRR` (`+12.6` real / `+11.0` expanded),
+  `nDCG@10` (`+9.8` real / `+8.6` expanded), and `sec@6` (`+5.6` pts) with `0.0`
+  loss on controls; wired into `ask_corpus(queries=...)`, CLI `--query`, and
+  additive MCP `ask(queries=..., queries_used=...)`, recorded in answer
+  frontmatter as `retrieval_queries`, and amended `docs/design/ask-loop.md`
+  Design Decision 1.
+
 ### Changed
 
 - **Typed MCP tool results, closed `outcome`, and `isError` (pre-1.0 contract update)**:

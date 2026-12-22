@@ -473,3 +473,46 @@ def test_all_27_tools_validate_success_and_error_paths(
                 assert refused["requires_approval"] is True
 
     asyncio.run(_exercise())
+
+
+def test_mcp_ask_accepts_and_echoes_optional_queries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _populate_fixture_corpus(tmp_path)
+    monkeypatch.delenv("DISTILL_MCP_READ_ONLY", raising=False)
+    monkeypatch.setattr("distill.mcp.server._config", lambda: config)
+    monkeypatch.setattr("distill.mcp.tools.ask.model_available", lambda workload: True)
+    schemas = {t.name: t.output_schema for t in asyncio.run(mcp.list_tools()) if t.output_schema}
+
+    async def _exercise() -> None:
+        async with Client(mcp) as client:
+            with patch(
+                "distill.pipeline.ask.ask_corpus",
+                return_value=AskResult(
+                    question="q",
+                    answer_path=None,
+                    answer_text="Answer [v1].",
+                    sources=["v1"],
+                    queries_used=["q", "alt one"],
+                ),
+            ) as mock_ask:
+                ok = await _validate_call(
+                    client,
+                    schemas,
+                    "ask",
+                    {"topic": "ai", "question": "q", "queries": ["alt one"]},
+                    expect_error=False,
+                )
+                assert ok["data"]["queries_used"] == ["q", "alt one"]
+                assert mock_ask.call_args.kwargs["queries"] == ["alt one"]
+
+            bad = await _validate_call(
+                client,
+                schemas,
+                "ask",
+                {"topic": "ai", "question": "q", "queries": ["x" * 4097]},
+                expect_error=True,
+            )
+            assert bad["outcome"] == "error"
+
+    asyncio.run(_exercise())
