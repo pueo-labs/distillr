@@ -296,6 +296,93 @@ def test_gemini38_standard_pricing_after_cutover(monkeypatch: pytest.MonkeyPatch
     assert compute_cost("gemini-3.8-flash", 1_000_000, 1_000_000) == 9.0
 
 
+@pytest.mark.parametrize(
+    ("model", "base_input", "base_output"),
+    [
+        ("gemini-4-hydrogen", 1.50, 7.50),
+        ("gemini-4-neon", 3.00, 15.00),
+        ("gemini-4-carbon", 4.00, 20.00),
+        ("  Gemini-4-Carbon-001  ", 4.00, 20.00),
+    ],
+)
+def test_gemini4_cache_write_pricing_window(
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+    base_input: float,
+    base_output: float,
+) -> None:
+    import distill.llm.cost as cost_mod
+
+    # Day before effective date: 1.0x base input rate even at/above 4,096 tokens.
+    monkeypatch.setattr(cost_mod, "_pricing_reference_date", lambda: date(2027, 1, 11))
+    assert compute_cost(model, 4_096, 1_000) == pytest.approx(
+        (4_096 * base_input + 1_000 * base_output) / 1_000_000
+    )
+    assert compute_cost(model, 100_000, 10_000) == pytest.approx(
+        (100_000 * base_input + 10_000 * base_output) / 1_000_000
+    )
+
+    # Effective date and after: 1.25x input rate at >= 4,096 tokens; output unchanged.
+    for day in (date(2027, 1, 12), date(2027, 2, 1)):
+        monkeypatch.setattr(cost_mod, "_pricing_reference_date", lambda d=day: d)
+        assert compute_cost(model, 4_095, 1_000) == pytest.approx(
+            (4_095 * base_input + 1_000 * base_output) / 1_000_000
+        )
+        assert compute_cost(model, 4_096, 1_000) == pytest.approx(
+            (4_096 * base_input * 1.25 + 1_000 * base_output) / 1_000_000
+        )
+        assert compute_cost(model, 100_000, 10_000) == pytest.approx(
+            (100_000 * base_input * 1.25 + 10_000 * base_output) / 1_000_000
+        )
+
+
+def test_gemini4_cache_write_excludes_flash_argon_batch_and_routed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import distill.llm.cost as cost_mod
+
+    monkeypatch.setattr(cost_mod, "_pricing_reference_date", lambda: date(2027, 1, 12))
+    # Gemini 3 Flash uses standard rate, no 1.25x write surcharge.
+    assert compute_cost("gemini-3.8-flash", 100_000, 10_000) == pytest.approx(
+        (100_000 * 1.50 + 10_000 * 7.50) / 1_000_000
+    )
+    # Historical Argon stays at its $4/$20 standard rate.
+    assert compute_cost("gemini-4-argon", 100_000, 10_000) == pytest.approx(
+        (100_000 * 4.00 + 10_000 * 20.00) / 1_000_000
+    )
+    # Batch variants and routed OpenRouter slugs stay unaffected.
+    assert compute_cost("gemini-4-carbon-batch", 100_000, 10_000) == pytest.approx(
+        (100_000 * 4.00 + 10_000 * 20.00) / 1_000_000
+    )
+    assert compute_cost("google/gemini-4-carbon", 100_000, 10_000) == pytest.approx(
+        (100_000 * 4.00 + 10_000 * 20.00) / 1_000_000
+    )
+
+
+def test_gemini4_budget_authorization_accounts_for_cache_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import distill.llm.cost as cost_mod
+    from distill.pipeline.budget import ProjectedBudgetExceededError
+    from distill.pipeline.costs import CostTracker, TokenUsage
+
+    # For 100k input / 10k output on gemini-4-carbon:
+    # 1.0x = $0.60, 1.25x input = $0.70. Cap of $0.65 sits between the two.
+    usage = TokenUsage(
+        model="gemini-4-carbon",
+        prompt_tokens=100_000,
+        completion_tokens=10_000,
+    )
+    tracker = CostTracker(budget=0.65)
+
+    monkeypatch.setattr(cost_mod, "_pricing_reference_date", lambda: date(2027, 1, 11))
+    tracker.authorize_token_usage(usage)
+
+    monkeypatch.setattr(cost_mod, "_pricing_reference_date", lambda: date(2027, 1, 12))
+    with pytest.raises(ProjectedBudgetExceededError):
+        tracker.authorize_token_usage(usage)
+
+
 def test_pricing_sources_are_auditable_without_network_access() -> None:
     assert PRICING_VERIFIED_ON == "2026-10-06"
     assert pricing_source_for_model("grok-4.6") == PRICING_SOURCE_URLS["xai"]

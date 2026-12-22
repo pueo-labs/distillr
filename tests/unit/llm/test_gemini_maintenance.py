@@ -54,6 +54,7 @@ def test_argon_cutover_requires_explicit_carbon_selection(monkeypatch):
         "ollama",
         "gemini-4-argon",
     )
+    monkeypatch.setattr(cost, "_pricing_reference_date", lambda: date(2026, 12, 15))
     assert cost.has_known_pricing("gemini-4-argon")
     assert cost.compute_cost("gemini-4-carbon", 1_000_000, 1_000_000) == 24.0
 
