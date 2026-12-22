@@ -16,6 +16,7 @@ from unittest.mock import patch
 import pytest
 
 from distill.config import DistillConfig
+from tests.unit.mcp._result_view import unwrap_result
 
 # ── Helpers ──────────────────────────────────────────────────────────
 
@@ -108,7 +109,7 @@ class TestFindInsightsReadInsightFlow:
             from distill.mcp.tools.find import find_insights
 
             raw = find_insights("integration-test", "deep learning")
-            result = json.loads(raw)
+            result = unwrap_result(raw)
 
         assert result["count"] > 0
         assert result["topic"] == "integration-test"
@@ -125,12 +126,12 @@ class TestFindInsightsReadInsightFlow:
             from distill.mcp.tools.find import find_insights, read_insight
 
             # Step 1: Search
-            search_result = json.loads(find_insights("integration-test", "deep learning"))
+            search_result = unwrap_result(find_insights("integration-test", "deep learning"))
             assert search_result["count"] > 0
 
             # Step 2: Drill down into first result
             first_path = search_result["results"][0]["path"]
-            read_result = json.loads(read_insight(first_path))
+            read_result = unwrap_result(read_insight(first_path))
 
             assert "content" in read_result
             assert read_result["path"] == first_path
@@ -143,7 +144,7 @@ class TestFindInsightsReadInsightFlow:
         with patch("distill.mcp.server._config", return_value=corpus_config):
             from distill.mcp.tools.find import find_insights, read_insight
 
-            search_result = json.loads(find_insights("integration-test", "deep learning"))
+            search_result = unwrap_result(find_insights("integration-test", "deep learning"))
             assert search_result["count"] > 0
 
             # Find the insights file and extract a section
@@ -151,7 +152,7 @@ class TestFindInsightsReadInsightFlow:
             assert len(insights_results) > 0
 
             path = insights_results[0]["path"]
-            section_result = json.loads(read_insight(path, section="Key Findings"))
+            section_result = unwrap_result(read_insight(path, section="Key Findings"))
             assert section_result["section_found"] is True
             assert "deep learning" in section_result["content"].lower()
             # Should NOT contain content from the "Methods" section
@@ -162,7 +163,7 @@ class TestFindInsightsReadInsightFlow:
         with patch("distill.mcp.server._config", return_value=corpus_config):
             from distill.mcp.tools.find import find_insights
 
-            result = json.loads(find_insights("integration-test", "deep learning", limit=20))
+            result = unwrap_result(find_insights("integration-test", "deep learning", limit=20))
 
         # Should find results from multiple artifact types
         paths = [r["path"] for r in result["results"]]

@@ -10,7 +10,6 @@ are short and stay focused on the agent-facing contract.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any, cast
 
@@ -18,16 +17,26 @@ from distill.concepts import recovery
 from distill.concepts.exports import concepts_jsonl_path, entities_jsonl_path
 from distill.library.confined import list_confined_files, read_confined_text, validate_confined_path
 from distill.library.paths import extract_frontmatter, strip_frontmatter
+from distill.mcp._tool_schemas import (
+    ConceptDiffData,
+    ConceptDiffResult,
+    ConceptFieldChangeItem,
+    ConceptHistoryData,
+    ConceptHistoryResult,
+    ConceptHistoryStep,
+    ConceptRepolarizedItem,
+    ConceptSearchItem,
+    FindConceptsData,
+    FindConceptsResult,
+    ReadConceptData,
+    ReadConceptResult,
+)
 from distill.mcp.server import READ_TOOL_ANNOTATIONS, load_config, mcp, resolve_within_library
 from distill.parsing import strict_json_loads
 
 __all__: list[str] = []
 
 type ConceptJsonRow = dict[str, Any]
-type ConceptSearchRow = dict[str, str | int | bool]
-type ConceptHistoryRow = dict[str, str | None]
-type ConceptRepolarizedRow = dict[str, str]
-type ConceptFieldChangeRow = dict[str, Any]
 type DiffSelection = tuple[Path, Path, str, str]
 
 _MAX_CONCEPT_FILE_BYTES = 8 * 1024 * 1024
@@ -231,13 +240,6 @@ def _resolve_snapshot(
     )
 
 
-def _unsafe_note_response() -> str:
-    return json.dumps(
-        {"status": "error", "error": "Note path is unsafe or unreadable."},
-        indent=2,
-    )
-
-
 @mcp.tool(title="Find concepts", annotations=READ_TOOL_ANNOTATIONS)
 def find_concepts(
     topic: str,
@@ -245,7 +247,7 @@ def find_concepts(
     kind: str = "",
     contested_only: bool = False,
     limit: int = 20,
-) -> str:
+) -> FindConceptsResult:
     """Search topic concept playbook; return ranked rows.
 
     Args:
@@ -259,12 +261,13 @@ def find_concepts(
     config = load_config()
     topic_dir = config.topic_dir(topic)
     if not _is_confined_topic_dir(topic_dir, config.library_dir):
-        return json.dumps({"status": "error", "error": f"Topic '{topic}' not found."}, indent=2)
+        return FindConceptsResult(
+            outcome="error", reason="error", error=f"Topic '{topic}' not found."
+        )
 
     if isinstance(limit, bool) or limit < 1:
-        return json.dumps(
-            {"status": "error", "error": "limit must be a positive integer."},
-            indent=2,
+        return FindConceptsResult(
+            outcome="error", reason="error", error="limit must be a positive integer."
         )
     limit = min(limit, _MAX_CONCEPT_RESULTS)
 
@@ -284,7 +287,7 @@ def find_concepts(
     rows.sort(key=lambda r: (-_row_int(r, "source_count"), _row_str(r, "slug")))
     rows = rows[:limit]
 
-    results: list[ConceptSearchRow] = []
+    results: list[ConceptSearchItem] = []
     for r in rows:
         kind_value = _row_str(r, "kind")
         is_entity = kind_value in {"person", "organization", "vendor"}
@@ -294,26 +297,30 @@ def find_concepts(
         harmful_lo, harmful_hi = _row_bounds(r, "harmful_evidence", "harmful_count")
         neutral_count = max(0, helpful_hi - helpful_lo, harmful_hi - harmful_lo)
         results.append(
-            {
-                "path": path,
-                "name": _row_str(r, "name"),
-                "kind": kind_value,
-                "source_count": _row_int(r, "source_count"),
-                "helpful_count": helpful_hi,
-                "harmful_count": harmful_hi,
-                "helpful_lower": helpful_lo,
-                "harmful_lower": harmful_lo,
-                "neutral_count": neutral_count,
-                "confirmed_disagreement": helpful_lo >= 1 and harmful_lo >= 1,
-                "contested": _row_bool(r, "contested"),
-            }
+            ConceptSearchItem(
+                path=path,
+                name=_row_str(r, "name"),
+                kind=kind_value,
+                source_count=_row_int(r, "source_count"),
+                helpful_count=helpful_hi,
+                harmful_count=harmful_hi,
+                helpful_lower=helpful_lo,
+                harmful_lower=harmful_lo,
+                neutral_count=neutral_count,
+                confirmed_disagreement=helpful_lo >= 1 and harmful_lo >= 1,
+                contested=_row_bool(r, "contested"),
+            )
         )
 
-    return json.dumps({"results": results, "count": len(results), "topic": topic}, indent=2)
+    return FindConceptsResult(
+        outcome="ok" if results else "empty",
+        reason="ok" if results else "no_matches",
+        data=FindConceptsData(results=results, count=len(results), topic=topic),
+    )
 
 
 @mcp.tool(title="Read concept", annotations=READ_TOOL_ANNOTATIONS)
-def read_concept(path: str) -> str:
+def read_concept(path: str) -> ReadConceptResult:
     """Read concept playbook markdown by relative library path.
 
     Args:
@@ -323,9 +330,10 @@ def read_concept(path: str) -> str:
     full_path = resolve_within_library(config.library_dir, path)
 
     if full_path is None:
-        return json.dumps(
-            {"status": "error", "error": "Path must be a relative path inside the library root."},
-            indent=2,
+        return ReadConceptResult(
+            outcome="error",
+            reason="error",
+            error="Path must be a relative path inside the library root.",
         )
     # SECURITY: enforce the *library-relative* layout, not absolute-path parts.
     # An earlier version did substring checks on the unnormalized path string
@@ -339,9 +347,8 @@ def read_concept(path: str) -> str:
     try:
         relative_parts = full_path.relative_to(config.library_dir.resolve(strict=False)).parts
     except ValueError:
-        return json.dumps(
-            {"status": "error", "error": "Path is not a concept or entity note."},
-            indent=2,
+        return ReadConceptResult(
+            outcome="error", reason="error", error="Path is not a concept or entity note."
         )
     if (
         len(relative_parts) != 4
@@ -349,20 +356,22 @@ def read_concept(path: str) -> str:
         or relative_parts[2] not in {"concepts", "entities"}
         or not relative_parts[3].endswith(".md")
     ):
-        return json.dumps(
-            {"status": "error", "error": "Path is not a concept or entity note."},
-            indent=2,
+        return ReadConceptResult(
+            outcome="error", reason="error", error="Path is not a concept or entity note."
         )
 
     lexical_path = config.library_dir.joinpath(*Path(path).parts)
     raw = _read_confined_text(lexical_path, config.library_dir)
     if raw is None:
-        return json.dumps(
-            {"status": "error", "error": "Cannot read concept or entity note."},
-            indent=2,
+        return ReadConceptResult(
+            outcome="error", reason="error", error="Cannot read concept or entity note."
         )
 
-    return json.dumps({"path": path, "content": strip_frontmatter(raw)}, indent=2)
+    return ReadConceptResult(
+        outcome="ok",
+        reason="ok",
+        data=ReadConceptData(path=path, content=strip_frontmatter(raw)),
+    )
 
 
 # NOTE: there is deliberately no separate list-contested tool. Contested-only
@@ -373,7 +382,7 @@ def read_concept(path: str) -> str:
 
 
 @mcp.tool(title="Concept history", annotations=READ_TOOL_ANNOTATIONS)
-def concept_history(topic: str, slug: str) -> str:
+def concept_history(topic: str, slug: str) -> ConceptHistoryResult:
     """List history snapshots for a concept/entity note, newest first.
 
     Each step summarizes what changed (source deltas, evidence-interval
@@ -386,16 +395,21 @@ def concept_history(topic: str, slug: str) -> str:
     config = load_config()
     topic_dir = config.topic_dir(topic)
     if not _is_confined_topic_dir(topic_dir, config.library_dir):
-        return json.dumps({"status": "error", "error": f"Topic '{topic}' not found."}, indent=2)
+        return ConceptHistoryResult(
+            outcome="error", reason="error", error=f"Topic '{topic}' not found."
+        )
 
     snapshots = _list_confined_snapshots(topic_dir, slug, config.library_dir)
     live_path, unsafe_note = _find_confined_note_path(topic_dir, slug, config.library_dir)
     if snapshots is None or unsafe_note:
-        return _unsafe_note_response()
+        return ConceptHistoryResult(
+            outcome="error", reason="error", error="Note path is unsafe or unreadable."
+        )
     if live_path is None and not snapshots:
-        return json.dumps(
-            {"status": "error", "error": f"No note for slug '{slug}' in topic '{topic}'."},
-            indent=2,
+        return ConceptHistoryResult(
+            outcome="error",
+            reason="error",
+            error=f"No note for slug '{slug}' in topic '{topic}'.",
         )
 
     live_text = (
@@ -404,38 +418,43 @@ def concept_history(topic: str, slug: str) -> str:
         else None
     )
     if live_path is not None and live_text is None:
-        return _unsafe_note_response()
+        return ConceptHistoryResult(
+            outcome="error", reason="error", error="Note path is unsafe or unreadable."
+        )
     newer_fields = recovery.parse_note_fields(live_text) if live_text is not None else None
     newer_label = "current"
-    steps: list[ConceptHistoryRow] = []
+    steps: list[ConceptHistoryStep] = []
     for snap in reversed(snapshots):
         snap_text = _read_topic_note(snap.path, topic_dir, config.library_dir)
         if snap_text is None:
-            return _unsafe_note_response()
+            return ConceptHistoryResult(
+                outcome="error", reason="error", error="Note path is unsafe or unreadable."
+            )
         snap_fields = recovery.parse_note_fields(snap_text)
         steps.append(
-            {
-                "timestamp": snap.iso,
-                "replaced_by": newer_label if newer_fields is not None else None,
-                "change": (
+            ConceptHistoryStep(
+                timestamp=snap.iso,
+                replaced_by=newer_label if newer_fields is not None else None,
+                change=(
                     recovery.summarize_transition(snap_fields, newer_fields)
                     if newer_fields is not None
                     else None
                 ),
-            }
+            )
         )
         newer_label = snap.iso
         newer_fields = snap_fields
 
-    return json.dumps(
-        {
-            "topic": topic,
-            "slug": slug,
-            "has_live_note": live_path is not None,
-            "snapshot_count": len(snapshots),
-            "history": steps,
-        },
-        indent=2,
+    return ConceptHistoryResult(
+        outcome="ok",
+        reason="ok",
+        data=ConceptHistoryData(
+            topic=topic,
+            slug=slug,
+            has_live_note=live_path is not None,
+            snapshot_count=len(snapshots),
+            history=steps,
+        ),
     )
 
 
@@ -446,36 +465,34 @@ def _select_diff_versions(
     snapshots: list[recovery.Snapshot],
     ts_a: str,
     ts_b: str,
-) -> DiffSelection | str:
+) -> DiffSelection | ConceptDiffResult:
     if ts_a and ts_b:
         a = _resolve_snapshot(snapshots, ts_a)
         b = _resolve_snapshot(snapshots, ts_b)
         if a is None or b is None:
             missing = ts_a if a is None else ts_b
-            return json.dumps(
-                {"status": "error", "error": f"No snapshot matching '{missing}'."}, indent=2
+            return ConceptDiffResult(
+                outcome="error", reason="error", error=f"No snapshot matching '{missing}'."
             )
         return (a.path, b.path, a.iso, b.iso)
     if live_path is None:
-        return json.dumps(
-            {"status": "error", "error": "No live note; pass two timestamps."}, indent=2
+        return ConceptDiffResult(
+            outcome="error", reason="error", error="No live note; pass two timestamps."
         )
     if ts_a:
         old = _resolve_snapshot(snapshots, ts_a)
         if old is None:
-            return json.dumps(
-                {"status": "error", "error": f"No snapshot matching '{ts_a}'."}, indent=2
+            return ConceptDiffResult(
+                outcome="error", reason="error", error=f"No snapshot matching '{ts_a}'."
             )
     elif snapshots:
         old = snapshots[-1]
     else:
-        return json.dumps(
-            {
-                "topic": topic,
-                "slug": slug,
-                "message": "No history snapshots yet; nothing to diff.",
-            },
-            indent=2,
+        return ConceptDiffResult(
+            outcome="empty",
+            reason="empty",
+            message="No history snapshots yet; nothing to diff.",
+            data=ConceptDiffData(topic=topic, slug=slug),
         )
     return (old.path, live_path, old.iso, "current")
 
@@ -494,7 +511,7 @@ def _read_diff(
 
 
 @mcp.tool(title="Concept diff", annotations=READ_TOOL_ANNOTATIONS)
-def concept_diff(topic: str, slug: str, ts_a: str = "", ts_b: str = "") -> str:
+def concept_diff(topic: str, slug: str, ts_a: str = "", ts_b: str = "") -> ConceptDiffResult:
     """Diff a concept note across versions; return a structured delta.
 
     No timestamps: most recent snapshot vs the live note. One timestamp:
@@ -509,44 +526,52 @@ def concept_diff(topic: str, slug: str, ts_a: str = "", ts_b: str = "") -> str:
     config = load_config()
     topic_dir = config.topic_dir(topic)
     if not _is_confined_topic_dir(topic_dir, config.library_dir):
-        return json.dumps({"status": "error", "error": f"Topic '{topic}' not found."}, indent=2)
+        return ConceptDiffResult(
+            outcome="error", reason="error", error=f"Topic '{topic}' not found."
+        )
 
     live_path, unsafe_note = _find_confined_note_path(topic_dir, slug, config.library_dir)
     snapshots = _list_confined_snapshots(topic_dir, slug, config.library_dir)
     if snapshots is None or unsafe_note:
-        return _unsafe_note_response()
+        return ConceptDiffResult(
+            outcome="error", reason="error", error="Note path is unsafe or unreadable."
+        )
     if live_path is None and not snapshots:
-        return json.dumps(
-            {"status": "error", "error": f"No note for slug '{slug}' in topic '{topic}'."},
-            indent=2,
+        return ConceptDiffResult(
+            outcome="error",
+            reason="error",
+            error=f"No note for slug '{slug}' in topic '{topic}'.",
         )
 
     selection = _select_diff_versions(topic, slug, live_path, snapshots, ts_a, ts_b)
-    if isinstance(selection, str):
+    if isinstance(selection, ConceptDiffResult):
         return selection
     diff = _read_diff(selection, topic_dir, config.library_dir)
     if diff is None:
-        return _unsafe_note_response()
+        return ConceptDiffResult(
+            outcome="error", reason="error", error="Note path is unsafe or unreadable."
+        )
 
-    sources_repolarized: list[ConceptRepolarizedRow] = [
-        {"source_id": sid, "from": old_pol, "to": new_pol}
+    sources_repolarized: list[ConceptRepolarizedItem] = [
+        ConceptRepolarizedItem.model_validate({"source_id": sid, "from": old_pol, "to": new_pol})
         for sid, old_pol, new_pol in diff.sources_repolarized
     ]
-    field_changes: list[ConceptFieldChangeRow] = [
-        {"field": c.field, "old": c.old, "new": c.new} for c in diff.field_changes
+    field_changes: list[ConceptFieldChangeItem] = [
+        ConceptFieldChangeItem(field=c.field, old=c.old, new=c.new) for c in diff.field_changes
     ]
 
-    return json.dumps(
-        {
-            "topic": topic,
-            "slug": slug,
-            "old": diff.old_label,
-            "new": diff.new_label,
-            "sources_added": diff.sources_added,
-            "sources_removed": diff.sources_removed,
-            "sources_repolarized": sources_repolarized,
-            "field_changes": field_changes,
-            "body_diff": diff.body_diff,
-        },
-        indent=2,
+    return ConceptDiffResult(
+        outcome="ok",
+        reason="ok",
+        data=ConceptDiffData(
+            topic=topic,
+            slug=slug,
+            old=diff.old_label,
+            new=diff.new_label,
+            sources_added=list(diff.sources_added),
+            sources_removed=list(diff.sources_removed),
+            sources_repolarized=sources_repolarized,
+            field_changes=field_changes,
+            body_diff=diff.body_diff,
+        ),
     )

@@ -11,7 +11,6 @@ free, for a sub-agent choosing which topic to query at all.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +18,16 @@ from distill.library.claude_md import count_topic_sources, topic_summary_line
 from distill.library.confined import read_confined_text_prefix, validate_confined_path
 from distill.library.paths import strip_frontmatter
 from distill.llm.availability import model_available
+from distill.mcp.results import (
+    FindInsightsSummaryData,
+    FindInsightsSummaryResult,
+    ListTopicsData,
+    ListTopicsResult,
+    ListTopicSummaryResult,
+    TopicRow,
+    TopicSummaryData,
+    TopicSummaryEvidence,
+)
 from distill.mcp.server import (
     READ_TOOL_ANNOTATIONS,
     capped_tracker,
@@ -95,7 +104,7 @@ def _has_synthesis(topic_dir: Path) -> bool:
 
 
 @mcp.tool(title="List topics", annotations=READ_TOOL_ANNOTATIONS)
-def list_topics(limit: int = 50) -> str:
+def list_topics(limit: int = 50) -> ListTopicsResult:
     """List available corpus topics (free, no model call).
 
     Use this before topic-scoped tools such as find_insights,
@@ -109,16 +118,17 @@ def list_topics(limit: int = 50) -> str:
     topics_dir = config.topics_dir()
     limit = max(1, min(int(limit), 200))
     if not topics_dir.is_dir():
-        return json.dumps(
-            {
-                "topics": [],
-                "count": 0,
-                "message": "No topics directory found. Ingest sources first or set DISTILL_OUTPUT_DIR to the corpus library.",
-            },
-            indent=2,
+        return ListTopicsResult(
+            outcome="empty",
+            reason="empty",
+            message=(
+                "No topics directory found. Ingest sources first or set "
+                "DISTILL_OUTPUT_DIR to the corpus library."
+            ),
+            data=ListTopicsData(topics=[], count=0),
         )
 
-    rows: list[dict[str, object]] = []
+    rows: list[TopicRow] = []
     for topic_dir in sorted(
         (p for p in topics_dir.iterdir() if p.is_dir() and not p.name.startswith(".")),
         key=lambda p: p.name.lower(),
@@ -128,31 +138,48 @@ def list_topics(limit: int = 50) -> str:
         if counts["total"] == 0 and not has_synthesis:
             continue
         rows.append(
-            {
-                "topic": topic_dir.name,
-                "path": f"topics/{topic_dir.name}",
-                "sources": counts,
-                "has_synthesis": has_synthesis,
-                "summary": topic_summary_line(topic_dir, topic_dir.name),
-            }
+            TopicRow(
+                topic=topic_dir.name,
+                path=f"topics/{topic_dir.name}",
+                sources=dict(counts),
+                has_synthesis=has_synthesis,
+                summary=topic_summary_line(topic_dir, topic_dir.name),
+            )
         )
         if len(rows) >= limit:
             break
 
-    response: dict[str, object] = {"topics": rows, "count": len(rows)}
     if not rows:
-        response["message"] = (
-            "No populated topics found. Ingest sources first or set DISTILL_OUTPUT_DIR to the corpus library."
+        return ListTopicsResult(
+            outcome="empty",
+            reason="empty",
+            message=(
+                "No populated topics found. Ingest sources first or set "
+                "DISTILL_OUTPUT_DIR to the corpus library."
+            ),
+            data=ListTopicsData(topics=[], count=0),
         )
-    return json.dumps(response, indent=2)
+    return ListTopicsResult(
+        outcome="ok",
+        reason="ok",
+        data=ListTopicsData(topics=rows, count=len(rows)),
+    )
 
 
 @mcp.tool(
     title="Find insights (summary)",
     annotations=write_tool_annotations(destructive=False, idempotent=True, open_world=False),
 )
-@write_tool("find_insights_summary", ledger_command="summary-query")
-def find_insights_summary(topic: str, query: str, max_tokens: int = 4000) -> str:
+@write_tool(
+    "find_insights_summary",
+    result_model=FindInsightsSummaryResult,
+    ledger_command="summary-query",
+)
+def find_insights_summary(
+    topic: str,
+    query: str,
+    max_tokens: int = 4000,
+) -> FindInsightsSummaryResult:
     """Summarize a topic's best-matching insights, focused on a query, within a token budget.
 
     Built for sub-agents: one bounded brief with bracketed source-stem
@@ -169,51 +196,56 @@ def find_insights_summary(topic: str, query: str, max_tokens: int = 4000) -> str
 
     config = load_config()
     if not model_available():
-        return json.dumps(
-            {
-                "status": "error",
-                "error": "No model configured (set a cloud key or DISTILL_PROVIDER).",
-            },
-            indent=2,
+        return FindInsightsSummaryResult(
+            outcome="error",
+            reason="error",
+            retryable=True,
+            error="No model configured (set a cloud key or DISTILL_PROVIDER).",
         )
     if not config.topic_dir(topic).exists():
-        return json.dumps({"status": "error", "error": f"Topic '{topic}' not found."}, indent=2)
+        return FindInsightsSummaryResult(
+            outcome="error",
+            reason="error",
+            error=f"Topic '{topic}' not found.",
+        )
     max_tokens = max(500, min(int(max_tokens), 16_000))
 
     tracker = capped_tracker()
     result = summarize_query(config, topic, query, max_tokens=max_tokens, tracker=tracker)
     if result is None:
-        return json.dumps(
-            {"status": "no_matches", "message": f"Nothing in '{topic}' matches this query."},
-            indent=2,
+        return FindInsightsSummaryResult(
+            outcome="empty",
+            reason="no_matches",
+            message=f"Nothing in '{topic}' matches this query.",
         )
     if result.refused_reason:
-        return json.dumps(
-            {
-                "status": "refused",
-                "error": result.refused_reason,
-                "summary": result.summary,
-                "sources": result.sources,
-                "cached": result.cached,
-                "model": result.model,
-                "cost": cost_summary(tracker),
-            },
-            indent=2,
+        return FindInsightsSummaryResult(
+            outcome="refused",
+            reason="refused",
+            error=result.refused_reason,
+            data=FindInsightsSummaryData(
+                summary=result.summary,
+                sources=list(result.sources),
+                cached=result.cached,
+                model=result.model,
+                cost=cost_summary(tracker),
+            ),
         )
-    return json.dumps(
-        {
-            "summary": result.summary,
-            "sources": result.sources,
-            "cached": result.cached,
-            "model": result.model,
-            "cost": cost_summary(tracker),
-        },
-        indent=2,
+    return FindInsightsSummaryResult(
+        outcome="ok",
+        reason="ok",
+        data=FindInsightsSummaryData(
+            summary=result.summary,
+            sources=list(result.sources),
+            cached=result.cached,
+            model=result.model,
+            cost=cost_summary(tracker),
+        ),
     )
 
 
 @mcp.tool(title="List topic summary", annotations=READ_TOOL_ANNOTATIONS)
-def list_topic_summary(topic: str) -> str:  # noqa: C901 - bounded candidate fallback states
+def list_topic_summary(topic: str) -> ListTopicSummaryResult:  # noqa: C901 - bounded candidate fallback states
     """One-paragraph orientation for a topic (free, no model call).
 
     Pulled from the topic's newest synthesis artifact; used when a sub-agent
@@ -227,14 +259,16 @@ def list_topic_summary(topic: str) -> str:  # noqa: C901 - bounded candidate fal
     try:
         topic_dir.lstat()
     except FileNotFoundError:
-        return json.dumps({"status": "error", "error": f"Topic '{topic}' not found."}, indent=2)
+        return ListTopicSummaryResult(
+            outcome="error", reason="error", error=f"Topic '{topic}' not found."
+        )
     except OSError:
-        return json.dumps(
-            {"status": "error", "error": f"Topic '{topic}' is unavailable."}, indent=2
+        return ListTopicSummaryResult(
+            outcome="error", reason="error", error=f"Topic '{topic}' is unavailable."
         )
     if validate_confined_path(topic_dir, config.library_dir, expect_directory=True) is None:
-        return json.dumps(
-            {"status": "error", "error": f"Topic '{topic}' is unavailable."}, indent=2
+        return ListTopicSummaryResult(
+            outcome="error", reason="error", error=f"Topic '{topic}' is unavailable."
         )
 
     candidates = _synthesis_candidates(topic_dir, config.library_dir)
@@ -242,24 +276,30 @@ def list_topic_summary(topic: str) -> str:  # noqa: C901 - bounded candidate fal
 
     insight_count = len(discover_insights(topic_dir))
     if not candidates:
-        return json.dumps(
-            {
-                "topic": topic,
-                "summary": (
-                    f"No synthesis artifact yet; the topic holds {insight_count} insight "
-                    "artifact(s). Run distill synthesize to produce an overview."
-                ),
-                "from": "",
-                "insights": insight_count,
-                "status": "unavailable",
-                "evidence": {
-                    "status": "absent",
-                    "newest": "",
-                    "selected": "",
-                    "reason": "no_synthesis",
-                },
-            },
-            indent=2,
+        return ListTopicSummaryResult(
+            outcome="error",
+            reason="unavailable",
+            error=(
+                f"No synthesis artifact yet; the topic holds {insight_count} insight "
+                "artifact(s). Run distill synthesize to produce an overview."
+            ),
+            data=TopicSummaryData.model_validate(
+                {
+                    "topic": topic,
+                    "summary": (
+                        f"No synthesis artifact yet; the topic holds {insight_count} insight "
+                        "artifact(s). Run distill synthesize to produce an overview."
+                    ),
+                    "from": "",
+                    "insights": insight_count,
+                    "evidence": TopicSummaryEvidence(
+                        status="absent",
+                        newest="",
+                        selected="",
+                        reason="no_synthesis",
+                    ),
+                }
+            ),
         )
 
     newest = candidates[0]
@@ -282,21 +322,23 @@ def list_topic_summary(topic: str) -> str:  # noqa: C901 - bounded candidate fal
                     reason = "no_summary_text"
         if paragraph:
             degraded = bool(first_failure)
-            return json.dumps(
-                {
-                    "topic": topic,
-                    "summary": paragraph,
-                    "from": candidate.path.name,
-                    "insights": insight_count,
-                    "status": "degraded" if degraded else "ok",
-                    "evidence": {
-                        "status": "degraded" if degraded else "available",
-                        "newest": newest.path.name,
-                        "selected": candidate.path.name,
-                        **({"reason": first_failure} if degraded else {}),
-                    },
-                },
-                indent=2,
+            return ListTopicSummaryResult(
+                outcome="degraded" if degraded else "ok",
+                reason="degraded" if degraded else "ok",
+                data=TopicSummaryData.model_validate(
+                    {
+                        "topic": topic,
+                        "summary": paragraph,
+                        "from": candidate.path.name,
+                        "insights": insight_count,
+                        "evidence": TopicSummaryEvidence(
+                            status="degraded" if degraded else "available",
+                            newest=newest.path.name,
+                            selected=candidate.path.name,
+                            reason=first_failure if degraded else None,
+                        ),
+                    }
+                ),
             )
         if not first_failure:
             first_failure = reason
@@ -311,19 +353,22 @@ def list_topic_summary(topic: str) -> str:  # noqa: C901 - bounded candidate fal
             f"Synthesis evidence is unavailable ({first_failure}); the topic holds "
             f"{insight_count} insight artifact(s)."
         )
-    return json.dumps(
-        {
-            "topic": topic,
-            "summary": paragraph,
-            "from": "",
-            "insights": insight_count,
-            "status": "unavailable",
-            "evidence": {
-                "status": "unavailable",
-                "newest": newest.path.name,
-                "selected": "",
-                "reason": first_failure,
-            },
-        },
-        indent=2,
+    return ListTopicSummaryResult(
+        outcome="error",
+        reason="unavailable",
+        error=paragraph,
+        data=TopicSummaryData.model_validate(
+            {
+                "topic": topic,
+                "summary": paragraph,
+                "from": "",
+                "insights": insight_count,
+                "evidence": TopicSummaryEvidence(
+                    status="unavailable",
+                    newest=newest.path.name,
+                    selected="",
+                    reason=first_failure,
+                ),
+            }
+        ),
     )

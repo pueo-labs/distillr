@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import functools
 import inspect
-import json
 import logging
 import math
 import os
@@ -24,7 +23,7 @@ from dataclasses import dataclass
 from importlib import import_module
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Any, ParamSpec, TypeVar, cast
+from typing import Any, ParamSpec, TypeVar, cast, overload
 from urllib.parse import urlparse
 
 from mcp.extensions.skills.catalog import SkillCatalog
@@ -51,6 +50,14 @@ from distill.llm.run_context import (
     mark_current_run_outcome,
     run_scope,
     update_current_run,
+)
+from distill.mcp.results import (
+    ERROR_OUTCOMES,
+    CostSummary,
+    MCPToolEnvelope,
+    MCPWriteToolEnvelope,
+    RefusalInfo,
+    TWriteResult,
 )
 from distill.pipeline.costs import (
     BudgetExceededError,
@@ -103,7 +110,7 @@ _POSIX_HOME_ABS_PATH = re.compile(
 )
 
 P = ParamSpec("P")
-R = TypeVar("R", str, Awaitable[str])
+R = TypeVar("R", MCPToolEnvelope, Awaitable[MCPToolEnvelope])
 _SAFE_TOOL_NAME_CHARS = frozenset(string.ascii_letters + string.digits + "_.-")
 _ACCOUNTING_FAILURE_NOTE = "MCP cost-ledger persistence failed; inspect local logs."
 logger = logging.getLogger(__name__)
@@ -220,7 +227,14 @@ class DistillMCPServer(MCPServer):
         ):
             with suppress(Exception):
                 update_current_run(ops_dir=_config().library_dir / ".distill")
-            return await super().call_tool(name, arguments, context)
+            result = await super().call_tool(name, arguments, context)
+            if isinstance(result, CallToolResult):
+                raw_structured = cast("object", result.structured_content)
+                if isinstance(raw_structured, dict):
+                    structured = cast("dict[str, object]", raw_structured)
+                    if structured.get("outcome") in ERROR_OUTCOMES:
+                        return result.model_copy(update={"is_error": True})
+            return result
 
     # Listings sort on stable keys so the wire order is deterministic (a
     # client-caching SHOULD in MCP 2026-07-28) regardless of module import
@@ -311,25 +325,19 @@ def load_config() -> DistillConfig:
     return _config()
 
 
-def _refusal_observability(
+def _refusal_info(
     *,
     action: str,
     phase: str,
-    limit: Mapping[str, object] | None = None,
-) -> dict[str, object]:
-    """Fields every MCP bounded refusal should carry for operators and loops.
+    limit: dict[str, object] | None = None,
+    cost_policy_refused: bool = False,
+    details: dict[str, object] | None = None,
+) -> RefusalInfo:
+    """Structured fields every MCP bounded refusal carries for operators and loops.
 
     Paths are library-relative when known. ``run_id`` is empty when the call
     is outside ``run_scope`` (unit tests that invoke tools directly).
     """
-    fields: dict[str, object] = {
-        "action": action,
-        "phase": phase,
-        "run_id": current_run_id(),
-    }
-    if limit is not None:
-        fields["limit"] = dict(limit)
-
     library_dir: Path | None = None
     telemetry: Path | None = None
     context = current_run()
@@ -344,37 +352,52 @@ def _refusal_observability(
             library_dir = None
             telemetry = None
 
-    if library_dir is not None and telemetry is not None:
-        fields["telemetry_path"] = agent_visible_path(library_dir, telemetry)
-    return fields
+    telemetry_path = (
+        agent_visible_path(library_dir, telemetry)
+        if library_dir is not None and telemetry is not None
+        else None
+    )
+    return RefusalInfo(
+        action=action,
+        phase=phase,
+        run_id=current_run_id(),
+        telemetry_path=telemetry_path,
+        cost_policy_refused=cost_policy_refused,
+        limit=limit,
+        details=details,
+    )
 
 
-def _refuse_if_read_only(action: str) -> str | None:
+def _refuse_if_read_only(
+    action: str,
+    result_model: type[TWriteResult],
+) -> TWriteResult | None:
     """Gate for write-side tools: spend, ingest, or corpus mutation.
 
     With ``DISTILL_MCP_READ_ONLY`` set, any connected agent gets the full read
     surface but cannot burn budget or poison the corpus by tool call -- the
     recommended posture for agent-facing deployments (ingest happens via the
-    CLI by a named operator). Returns the refusal JSON, or ``None`` to
+    CLI by a named operator). Returns the refusal envelope, or ``None`` to
     proceed.
     """
     if not _config().distill_mcp_read_only:
         return None
 
-    return json.dumps(
-        {
-            "status": "read_only",
-            "error": f"This MCP server is read-only (DISTILL_MCP_READ_ONLY); "
+    return result_model(
+        outcome="refused",
+        reason="read_only",
+        requires_approval=True,
+        error=(
+            f"This MCP server is read-only (DISTILL_MCP_READ_ONLY); "
             f"'{action}' spends money or mutates the corpus and is disabled. "
             "Use the read tools (find_insights, read_insight, find_concepts, "
-            "research_gaps, ...) or run the action via the distill CLI.",
-            **_refusal_observability(
-                action=action,
-                phase="gate.read_only",
-                limit={"kind": "read_only", "env": "DISTILL_MCP_READ_ONLY"},
-            ),
-        },
-        indent=2,
+            "research_gaps, ...) or run the action via the distill CLI."
+        ),
+        refusal=_refusal_info(
+            action=action,
+            phase="gate.read_only",
+            limit={"kind": "read_only", "env": "DISTILL_MCP_READ_ONLY"},
+        ).model_dump(exclude_none=True),
     )
 
 
@@ -446,28 +469,37 @@ def _tool_cost_scope(command: str) -> Generator[None]:
             _current_tool_cost_state.reset(token)
 
 
-def _cost_policy_response(action: str, exc: CostPolicyError) -> str:
-    payload: dict[str, object] = {
-        "status": "refused",
-        "cost_policy_refused": True,
-        "error": agent_safe_error(exc),
-        "action": action,
-    }
-    return json.dumps(payload, indent=2)
+def _cost_policy_response(
+    action: str,
+    exc: CostPolicyError,
+    result_model: type[TWriteResult],
+) -> TWriteResult:
+    return result_model(
+        outcome="refused",
+        reason="refused",
+        requires_approval=True,
+        error=agent_safe_error(exc),
+        refusal=RefusalInfo(action=action, cost_policy_refused=True).model_dump(exclude_none=True),
+    )
 
 
 def _handle_write_tool_policy_error(
     action: str,
     exc: BudgetExceededError | CostPolicyError,
-) -> str:
+    result_model: type[TWriteResult],
+) -> TWriteResult:
     if isinstance(exc, BudgetExceededError):
         mark_current_run_outcome("budget_exceeded")
-        return _budget_response(action, exc)
+        return _budget_response(action, exc, result_model)
     mark_current_run_outcome("refused")
-    return _cost_policy_response(action, exc)
+    return _cost_policy_response(action, exc, result_model)
 
 
-def _budget_response(action: str, exc: BudgetExceededError) -> str:
+def _budget_response(
+    action: str,
+    exc: BudgetExceededError,
+    result_model: type[TWriteResult],
+) -> TWriteResult:
     unbounded = isinstance(exc, UnboundedProviderCostError)
     if unbounded:
         message = (
@@ -495,43 +527,49 @@ def _budget_response(action: str, exc: BudgetExceededError) -> str:
             "cap": exc.budget,
             "spent": round(exc.spent, 6),
         }
-    payload: dict[str, object] = {
-        "status": "budget_exceeded",
-        "error": message,
+    details: dict[str, object] = {
         "spent": round(exc.spent, 6),
         "cap": exc.budget,
-        **_refusal_observability(
+    }
+    if unbounded:
+        details["unbounded_external_cost"] = True
+        details["provider"] = exc.provider
+    if isinstance(exc, ProjectedBudgetExceededError):
+        details["projected"] = True
+        details["projected_usd"] = round(exc.projected, 6)
+    if _ACCOUNTING_FAILURE_NOTE in getattr(exc, "__notes__", ()):
+        details["accounting_status"] = "failed"
+        details["accounting_error"] = _ACCOUNTING_FAILURE_NOTE
+    return result_model(
+        outcome="refused",
+        reason="budget_exceeded",
+        requires_approval=True,
+        error=message,
+        refusal=_refusal_info(
             action=action,
             phase="gate.budget",
             limit=limit,
-        ),
-    }
-    if unbounded:
-        payload["unbounded_external_cost"] = True
-        payload["provider"] = exc.provider
-    if isinstance(exc, ProjectedBudgetExceededError):
-        payload["projected"] = True
-        payload["projected_usd"] = round(exc.projected, 6)
-    if _ACCOUNTING_FAILURE_NOTE in getattr(exc, "__notes__", ()):
-        payload["accounting_status"] = "failed"
-        payload["accounting_error"] = _ACCOUNTING_FAILURE_NOTE
-    return json.dumps(payload, indent=2)
+            details=details,
+        ).model_dump(exclude_none=True),
+    )
 
 
 def _write_tool_read_only_refusal(
     action: str,
     *,
+    result_model: type[TWriteResult],
     allow_preview: bool,
     kwargs: Mapping[str, object],
-) -> str | None:
+) -> TWriteResult | None:
     if allow_preview and kwargs.get("preview") is True:
         return None
-    return _refuse_if_read_only(action)
+    return _refuse_if_read_only(action, result_model)
 
 
 def write_tool(
     action: str,
     *,
+    result_model: type[MCPWriteToolEnvelope] = MCPWriteToolEnvelope,
     allow_preview: bool = False,
     ledger_command: str | None = None,
 ) -> Callable[[Callable[P, R]], Callable[P, R]]:
@@ -558,12 +596,13 @@ def write_tool(
         # registry lets tests hold tool annotations to the write/read split.
         _WRITE_TOOL_NAMES.add(fn.__name__)
         if inspect.iscoroutinefunction(fn):
-            async_fn = cast("Callable[P, Awaitable[str]]", fn)
+            async_fn = cast("Callable[P, Awaitable[MCPToolEnvelope]]", fn)
 
             @functools.wraps(fn)
-            async def async_wrapper(*args: P.args, **kwargs: P.kwargs) -> str:
+            async def async_wrapper(*args: P.args, **kwargs: P.kwargs) -> MCPToolEnvelope:
                 refusal = _write_tool_read_only_refusal(
                     action,
+                    result_model=result_model,
                     allow_preview=allow_preview,
                     kwargs=cast("Mapping[str, object]", kwargs),
                 )
@@ -574,16 +613,17 @@ def write_tool(
                     with _tool_cost_scope(command):
                         return await async_fn(*args, **kwargs)
                 except (BudgetExceededError, CostPolicyError) as exc:
-                    return _handle_write_tool_policy_error(action, exc)
+                    return _handle_write_tool_policy_error(action, exc, result_model)
 
             return cast("Callable[P, R]", async_wrapper)
 
-        sync_fn = cast("Callable[P, str]", fn)
+        sync_fn = cast("Callable[P, MCPToolEnvelope]", fn)
 
         @functools.wraps(fn)
-        def wrapper(*args: P.args, **kwargs: P.kwargs) -> str:
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> MCPToolEnvelope:
             refusal = _write_tool_read_only_refusal(
                 action,
+                result_model=result_model,
                 allow_preview=allow_preview,
                 kwargs=cast("Mapping[str, object]", kwargs),
             )
@@ -594,7 +634,7 @@ def write_tool(
                 with _tool_cost_scope(command):
                     return sync_fn(*args, **kwargs)
             except (BudgetExceededError, CostPolicyError) as exc:
-                return _handle_write_tool_policy_error(action, exc)
+                return _handle_write_tool_policy_error(action, exc, result_model)
 
         return cast("Callable[P, R]", wrapper)
 
@@ -664,7 +704,30 @@ def host_not_on_ingest_allowlist(url: str) -> str | None:
     )
 
 
-def refuse_if_host_not_allowed(url: str, *, action: str = "ingest") -> str | None:
+@overload
+def refuse_if_host_not_allowed(
+    url: str,
+    *,
+    action: str = "ingest",
+    result_model: type[TWriteResult],
+) -> TWriteResult | None: ...
+
+
+@overload
+def refuse_if_host_not_allowed(
+    url: str,
+    *,
+    action: str = "ingest",
+    result_model: None = None,
+) -> MCPWriteToolEnvelope | None: ...
+
+
+def refuse_if_host_not_allowed(
+    url: str,
+    *,
+    action: str = "ingest",
+    result_model: type[TWriteResult] | None = None,
+) -> TWriteResult | MCPWriteToolEnvelope | None:
     """Gate for URL-taking and stored-URL ingest tools: the host allowlist.
 
     With ``DISTILL_MCP_INGEST_ALLOWLIST`` set (comma-separated hostnames), a
@@ -682,7 +745,7 @@ def refuse_if_host_not_allowed(url: str, *, action: str = "ingest") -> str | Non
     :func:`host_not_on_ingest_allowlist` so one blocked URL cannot clobber a
     successful multi-channel outcome.
 
-    Returns the refusal JSON, or ``None`` to proceed.
+    Returns the refusal envelope, or ``None`` to proceed.
     """
     error = host_not_on_ingest_allowlist(url)
     if error is None:
@@ -690,22 +753,24 @@ def refuse_if_host_not_allowed(url: str, *, action: str = "ingest") -> str | Non
 
     mark_current_run_outcome("refused")
     host = (urlparse(url).hostname or "").lower()
-    return json.dumps(
-        {
-            "status": "domain_not_allowed",
-            "error": error,
-            **_refusal_observability(
-                action=action,
-                phase="gate.ingest_allowlist",
-                limit={
-                    "kind": "ingest_allowlist",
-                    "env": "DISTILL_MCP_INGEST_ALLOWLIST",
-                    "hosts": _ingest_allowlist_entries(),
-                    "requested_host": host,
-                },
-            ),
-        },
-        indent=2,
+    model: type[MCPWriteToolEnvelope] = (
+        result_model if result_model is not None else MCPWriteToolEnvelope
+    )
+    return model(
+        outcome="refused",
+        reason="domain_not_allowed",
+        requires_approval=True,
+        error=error,
+        refusal=_refusal_info(
+            action=action,
+            phase="gate.ingest_allowlist",
+            limit={
+                "kind": "ingest_allowlist",
+                "env": "DISTILL_MCP_INGEST_ALLOWLIST",
+                "hosts": _ingest_allowlist_entries(),
+                "requested_host": host,
+            },
+        ).model_dump(exclude_none=True),
     )
 
 
@@ -738,9 +803,15 @@ def _cost_summary(tracker: CostTracker) -> dict[str, int | float]:
     }
 
 
-def cost_summary(tracker: CostTracker) -> dict[str, int | float]:
-    """Return the JSON-serializable cost summary for an MCP call."""
-    return _cost_summary(tracker)
+def cost_summary(tracker: CostTracker) -> CostSummary:
+    """Return the typed cost summary for an MCP call."""
+    raw = _cost_summary(tracker)
+    return CostSummary(
+        total_cost=float(raw["total_cost"]),
+        total_input_tokens=int(raw["total_input_tokens"]),
+        total_output_tokens=int(raw["total_output_tokens"]),
+        calls=int(raw["calls"]),
+    )
 
 
 def _strip_frontmatter(content: str) -> str:

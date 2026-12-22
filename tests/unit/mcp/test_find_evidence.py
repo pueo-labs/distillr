@@ -12,6 +12,7 @@ from distill.library.insights import insight_content_sha256, receipt_body_sha256
 from distill.library.paths import artifact_filename
 from distill.mcp.tools.evidence import evidence_for_snapshot
 from distill.mcp.tools.find import find_insights, read_insight
+from tests.unit.mcp._result_view import unwrap_result
 
 _OLD = "retired claim alpha stays in history"
 _NEW = "corrected source sentence beta"
@@ -29,7 +30,7 @@ def _call(
             raw = find_insights(*args, **kwargs)  # type: ignore[arg-type]
         else:
             raw = read_insight(*args, **kwargs)  # type: ignore[arg-type]
-    parsed = json.loads(raw)
+    parsed = unwrap_result(raw)
     assert isinstance(parsed, dict)
     return parsed
 

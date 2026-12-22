@@ -52,6 +52,7 @@ from distill.mcp.tools.reports import generate_report, resynthesize_topic
 from distill.mcp.tools.topics import process_video_url
 from distill.mcp.tools.watch import catch_up, watch_add, watch_remove
 from distill.pipeline.costs import TokenUsage
+from tests.unit.mcp._result_view import unwrap_result
 
 # Stable mock return for _cost_summary so we don't hit CostTracker.total_calls bug
 _FAKE_COST = {"total_cost": 0, "total_input_tokens": 0, "total_output_tokens": 0, "calls": 0}
@@ -727,7 +728,7 @@ class TestWatchAdd:
             patch("distill.mcp.server._config", return_value=mock_config),
             patch("distill.ingestors.youtube.discovery.resolve_channel_name") as resolve,
         ):
-            result = json.loads(watch_add(url=raw_url))
+            result = unwrap_result(watch_add(url=raw_url))
 
         assert result["status"] == "invalid_url"
         assert "WATCH-CANARY" not in json.dumps(result)
@@ -745,7 +746,7 @@ class TestWatchAdd:
             ),
             patch("distill.ingestors.youtube.discovery.discover_videos", return_value=[]),
         ):
-            result = json.loads(
+            result = unwrap_result(
                 watch_add(
                     url="https://youtube.com/@NewChan",
                     topic="tech",
@@ -768,7 +769,7 @@ class TestWatchAdd:
             ) as resolve,
             patch("distill.ingestors.youtube.discovery.discover_videos") as discover,
         ):
-            result = json.loads(watch_add(url="https://youtube.com/@Dup"))
+            result = unwrap_result(watch_add(url="https://youtube.com/@Dup"))
         assert result["status"] == "already_watching"
         resolve.assert_not_called()
         discover.assert_not_called()
@@ -782,7 +783,7 @@ class TestWatchAdd:
                 "distill.ingestors.youtube.discovery.resolve_channel_name", return_value="DealCh"
             ),
         ):
-            result = json.loads(
+            result = unwrap_result(
                 watch_add(
                     url="https://youtube.com/@DealCh",
                     topic="deals",
@@ -820,7 +821,7 @@ class TestWatchAdd:
                 side_effect=generate,
             ),
         ):
-            result = json.loads(watch_add(url="https://youtube.com/@DealCh"))
+            result = unwrap_result(watch_add(url="https://youtube.com/@DealCh"))
 
         assert result["status"] == "added"
         assert result["instructions"] == "(none)"
@@ -868,7 +869,7 @@ class TestWatchAdd:
                 side_effect=exceed_budget,
             ),
         ):
-            payload = json.loads(watch_add(url="https://youtube.com/@DealCh"))
+            payload = unwrap_result(watch_add(url="https://youtube.com/@DealCh"))
 
         assert payload["status"] == "budget_exceeded"
         assert Library(mock_config).get_watchlist() == []
@@ -895,7 +896,7 @@ class TestWatchAdd:
                 side_effect=RuntimeError("boom"),
             ),
         ):
-            result = json.loads(watch_add(url="https://youtube.com/@DealCh"))
+            result = unwrap_result(watch_add(url="https://youtube.com/@DealCh"))
 
         assert result["status"] == "added"
         assert result["instructions"] == "(none)"
@@ -908,13 +909,13 @@ class TestWatchRemove:
         lib.add_to_watchlist("https://youtube.com/@Channel", "Ch", topic="t")
 
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(watch_remove("Ch"))
+            result = unwrap_result(watch_remove("Ch"))
         assert result["status"] == "removed"
 
     def test_remove_nonexistent(self, mock_config):
         Library(mock_config)
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(watch_remove("Ghost"))
+            result = unwrap_result(watch_remove("Ghost"))
         assert result["status"] == "not_found"
 
 
@@ -922,8 +923,9 @@ class TestCatchUp:
     def test_empty_watchlist(self, mock_config):
         Library(mock_config)
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = catch_up()
-        assert "empty" in result.lower()
+            result = unwrap_result(catch_up())
+        assert result["outcome"] == "empty"
+        assert "empty" in result["message"].lower()
 
     def test_no_model(self, tmp_path, monkeypatch):
         monkeypatch.setenv("DISTILL_PROVIDER", "openai")  # not implemented -> no model
@@ -932,8 +934,9 @@ class TestCatchUp:
             distill_output_dir=tmp_path / "library",
         )
         with patch("distill.mcp.server._config", return_value=config):
-            result = catch_up()
-        assert "model" in result.lower()
+            result = unwrap_result(catch_up())
+        assert result["outcome"] == "error"
+        assert "model" in result["error"].lower()
 
     def test_channel_up_to_date(self, mock_config):
         lib = Library(mock_config)
@@ -955,7 +958,7 @@ class TestCatchUp:
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
             patch("distill.mcp.server.save_run_log"),
         ):
-            result = json.loads(catch_up())
+            result = unwrap_result(catch_up())
         # vid000 is already processed, so channel is up_to_date
         assert result["results"][0]["status"] == "up_to_date"
 
@@ -982,7 +985,7 @@ class TestCatchUp:
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
             patch("distill.mcp.server.save_run_log"),
         ):
-            result = json.loads(catch_up())
+            result = unwrap_result(catch_up())
         assert result["results"][0]["status"] == "processed"
         assert result["results"][0]["new_videos"] == 1
 
@@ -995,8 +998,9 @@ class TestCatchUp:
             days=7,
         )
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = catch_up(channel="NoSuchChannel")
-        assert "not on watch list" in result.lower()
+            result = unwrap_result(catch_up(channel="NoSuchChannel"))
+        assert result["outcome"] == "empty"
+        assert "not on watch list" in result["message"].lower()
 
     def test_topic_filter_no_match(self, mock_config):
         lib = Library(mock_config)
@@ -1007,8 +1011,9 @@ class TestCatchUp:
             days=7,
         )
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = catch_up(topic="security")
-        assert "No watched channels" in result
+            result = unwrap_result(catch_up(topic="security"))
+        assert result["outcome"] == "empty"
+        assert "No watched channels" in result["message"]
 
     def test_discovery_error(self, mock_config):
         lib = Library(mock_config)
@@ -1027,7 +1032,7 @@ class TestCatchUp:
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
             patch("distill.mcp.server.save_run_log"),
         ):
-            result = json.loads(catch_up())
+            result = unwrap_result(catch_up())
         assert result["results"][0]["status"] == "error"
         assert "network fail" in result["results"][0]["error"]
 
@@ -1043,7 +1048,7 @@ class TestCatchUp:
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
             patch("distill.mcp.server.save_run_log"),
         ):
-            json.loads(catch_up(days=2))
+            unwrap_result(catch_up(days=2))
 
         assert mock_discover.call_args.kwargs["days"] == 2
 
@@ -1052,7 +1057,7 @@ class TestResearchGaps:
     def test_returns_structured_gap_report(self, mock_config):
         _setup_library(mock_config, "ai", "TestChannel")
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(research_gaps("ai"))
+            result = unwrap_result(research_gaps("ai"))
         assert result["topic"] == "ai"
         assert "recommended_actions" in result
         assert any("Run distill diff ai" in action for action in result["recommended_actions"])
@@ -1067,7 +1072,7 @@ class TestSearchVideos:
             ),
             patch("distill.ingestors.youtube.discovery.search_videos", return_value=[]),
         ):
-            result = json.loads(search_videos("nonexistent topic"))
+            result = unwrap_result(search_videos("nonexistent topic"))
         assert result["results"] == []
         assert "No videos found" in result["message"]
 
@@ -1098,7 +1103,7 @@ class TestSearchVideos:
             patch("distill.pipeline.ranking.rerank_videos", return_value=[fake_ranked]),
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
         ):
-            result = json.loads(search_videos("AI updates", limit=1))
+            result = unwrap_result(search_videos("AI updates", limit=1))
         assert len(result["results"]) == 1
         assert result["results"][0]["title"] == "Great AI Video"
         assert result["results"][0]["score"] == 0.95
@@ -1138,7 +1143,7 @@ class TestSearchVideos:
             patch("distill.pipeline.ranking.rerank_videos", return_value=[ranked]),
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
         ):
-            result = json.loads(search_videos("AI updates", limit=1))
+            result = unwrap_result(search_videos("AI updates", limit=1))
 
         assert len(result["results"]) == 1
         assert mock_enrich.call_args.args[0] == [vid1]
@@ -1170,7 +1175,7 @@ class TestSearchVideos:
             patch("distill.pipeline.ranking.rerank_videos", return_value=[ranked]),
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
         ):
-            result = json.loads(search_videos("AI updates", limit=1))
+            result = unwrap_result(search_videos("AI updates", limit=1))
         assert result["ranked_by"] == "no-model"
         assert result["results"][0]["ranked_by"] == "no-model"
         assert "No model configured" in result["notice"]
@@ -1181,8 +1186,9 @@ class TestLearnTopic:
         monkeypatch.setenv("DISTILL_PROVIDER", "openai")  # not implemented -> no model
         config = DistillConfig(xai_api_key="", distill_output_dir=tmp_path / "library")
         with patch("distill.mcp.server._config", return_value=config):
-            result = learn_topic("ai agents")
-        assert "model" in result.lower()
+            result = unwrap_result(learn_topic("ai agents"))
+        assert result["outcome"] == "error"
+        assert "model" in result["error"].lower()
 
     def test_no_videos_found(self, mock_config):
         with (
@@ -1192,9 +1198,10 @@ class TestLearnTopic:
             ),
             patch("distill.ingestors.youtube.discovery.search_videos", return_value=[]),
         ):
-            result = json.loads(learn_topic("ai agents"))
+            result = unwrap_result(learn_topic("ai agents"))
 
-        assert result["error"] == "No videos found for this query"
+        assert result["outcome"] == "empty"
+        assert result["message"] == "No videos found for this query"
 
     def test_processes_ranked_results_and_respects_existing_state(self, mock_config):
         already = MagicMock()
@@ -1238,7 +1245,7 @@ class TestLearnTopic:
             patch("distill.mcp.server.save_run_log"),
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
         ):
-            result = json.loads(learn_topic("ai agents", limit=2))
+            result = unwrap_result(learn_topic("ai agents", limit=2))
 
         statuses = {item["title"]: item["status"] for item in result["videos"]}
         assert result["topic"] == "derived-topic"
@@ -1251,16 +1258,18 @@ class TestProcessVideoUrl:
         monkeypatch.setenv("DISTILL_PROVIDER", "openai")  # not implemented -> no model
         config = DistillConfig(xai_api_key="", distill_output_dir=tmp_path / "library")
         with patch("distill.mcp.server._config", return_value=config):
-            result = process_video_url("https://youtube.com/watch?v=abc")
-        assert "model" in result.lower()
+            result = unwrap_result(process_video_url("https://youtube.com/watch?v=abc"))
+        assert result["outcome"] == "error"
+        assert "model" in result["error"].lower()
 
     def test_missing_video_info(self, mock_config):
         with (
             patch("distill.mcp.server._config", return_value=mock_config),
             patch("distill.ingestors.youtube.discovery.get_video_info", return_value=None),
         ):
-            result = process_video_url("https://youtube.com/watch?v=abc")
-        assert "Could not get video info" in result
+            result = unwrap_result(process_video_url("https://youtube.com/watch?v=abc"))
+        assert result["outcome"] == "error"
+        assert "Could not get video info" in result["error"]
 
     def test_success_includes_insights(self, mock_config):
         info = MagicMock()
@@ -1285,7 +1294,7 @@ class TestProcessVideoUrl:
             patch("distill.mcp.server.save_run_log"),
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
         ):
-            result = json.loads(process_video_url("https://youtube.com/watch?v=abc"))
+            result = unwrap_result(process_video_url("https://youtube.com/watch?v=abc"))
 
         assert result["success"] is True
         assert result["channel"] == "Chan"
@@ -1297,8 +1306,9 @@ class TestGenerateReport:
     def test_no_gemini_key(self, tmp_path):
         config = DistillConfig(gemini_api_key="", distill_output_dir=tmp_path / "library")
         with patch("distill.mcp.server._config", return_value=config):
-            result = generate_report("ai")
-        assert "GEMINI_API_KEY" in result
+            result = unwrap_result(generate_report("ai"))
+        assert result["outcome"] == "error"
+        assert "GEMINI_API_KEY" in result["error"]
 
     def test_handles_report_exceptions(self, mock_config):
         with (
@@ -1308,13 +1318,13 @@ class TestGenerateReport:
                 side_effect=RuntimeError("bad run"),
             ),
         ):
-            result = json.loads(generate_report("ai"))
+            result = unwrap_result(generate_report("ai"))
 
         assert result["error"] == "bad run"
 
     def test_rejects_unknown_profile(self, mock_config):
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(generate_report("ai", profile="unknown"))
+            result = unwrap_result(generate_report("ai", profile="unknown"))
 
         assert "unknown report profile" in result["error"]
 
@@ -1331,7 +1341,7 @@ class TestGenerateReport:
             patch("distill.mcp.server.save_run_log"),
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
         ):
-            result = json.loads(generate_report("ai", profile="corpus-report"))
+            result = unwrap_result(generate_report("ai", profile="corpus-report"))
 
         assert result["status"] == "complete"
         assert result["profile"] == "corpus-report"
@@ -1344,7 +1354,7 @@ class TestGenerateReport:
             patch("distill.mcp.server.save_run_log"),
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
         ):
-            result = json.loads(generate_report("ai", channel="TestChannel"))
+            result = unwrap_result(generate_report("ai", channel="TestChannel"))
 
         assert result["status"] == "complete"
         assert result["profile"] == "accordion"
@@ -1359,7 +1369,7 @@ class TestGenerateReport:
             patch("distill.mcp.server.save_run_log"),
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
         ):
-            result = json.loads(generate_report("ai"))
+            result = unwrap_result(generate_report("ai"))
 
         assert result["status"] == "failed"
 
@@ -1372,8 +1382,9 @@ class TestResynthesizeTopic:
             distill_output_dir=tmp_path / "library",
         )
         with patch("distill.mcp.server._config", return_value=config):
-            result = resynthesize_topic("ai")
-        assert "model" in result.lower()
+            result = unwrap_result(resynthesize_topic("ai"))
+        assert result["outcome"] == "error"
+        assert "model" in result["error"].lower()
 
     def test_resynthesize_all_channels(self, mock_config):
         _setup_library(mock_config, "ai", "TestChannel")
@@ -1384,7 +1395,7 @@ class TestResynthesizeTopic:
             patch("distill.pipeline.synthesis.topic.synthesize_topic") as mock_tp,
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
         ):
-            result = json.loads(resynthesize_topic("ai"))
+            result = unwrap_result(resynthesize_topic("ai"))
 
         mock_ch.assert_called_once()
         mock_tp.assert_called_once()
@@ -1402,7 +1413,7 @@ class TestResynthesizeTopic:
             patch("distill.pipeline.synthesis.topic.synthesize_topic") as mock_tp,
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
         ):
-            json.loads(resynthesize_topic("ai", channel="TestChannel"))
+            unwrap_result(resynthesize_topic("ai", channel="TestChannel"))
 
         mock_ch.assert_called_once()
         # When channel is specified, topic synthesis is NOT called
@@ -1420,7 +1431,7 @@ class TestResynthesizeTopic:
             patch("distill.pipeline.synthesis.topic.synthesize_topic"),
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
         ):
-            result = json.loads(resynthesize_topic("ai"))
+            result = unwrap_result(resynthesize_topic("ai"))
         error_result = [r for r in result["results"] if r.get("channel") == "TestChannel"]
         assert error_result[0]["status"] == "error"
         assert "LLM fail" in error_result[0]["error"]
@@ -1435,7 +1446,7 @@ class TestResynthesizeTopic:
             patch("distill.pipeline.synthesis.corpus.synthesize_corpus", return_value=""),
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
         ):
-            result = json.loads(resynthesize_topic("ai"))
+            result = unwrap_result(resynthesize_topic("ai"))
 
         assert any(r.get("corpus") == "ai" and r["status"] == "skipped" for r in result["results"])
 
@@ -1452,7 +1463,7 @@ class TestResynthesizeTopic:
             ),
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
         ):
-            result = json.loads(resynthesize_topic("ai"))
+            result = unwrap_result(resynthesize_topic("ai"))
 
         corpus_rows = [r for r in result["results"] if r.get("corpus") == "ai"]
         assert corpus_rows[0]["status"] == "error"
@@ -1555,9 +1566,11 @@ def test_mcp_host_allowlist_refusal_marks_correlated_run(tmp_path):
     )
     server = DistillMCPServer("allowlist-telemetry-test")
 
+    from distill.mcp.results import MCPWriteToolEnvelope
+
     @server.tool()
-    def gated_ingest(url: str) -> str:
-        return refuse_if_host_not_allowed(url) or "allowed"
+    def gated_ingest(url: str) -> MCPWriteToolEnvelope:
+        return refuse_if_host_not_allowed(url) or MCPWriteToolEnvelope(outcome="ok", reason="ok")
 
     async def invoke() -> None:
         await server.call_tool("gated_ingest", {"url": "https://blocked.test/private"})

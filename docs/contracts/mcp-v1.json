@@ -128,13 +128,132 @@
       },
       "name": "ask",
       "outputSchema": {
+        "$defs": {
+          "AskData": {
+            "properties": {
+              "answer": {
+                "default": "",
+                "type": "string"
+              },
+              "answer_path": {
+                "default": "",
+                "type": "string"
+              },
+              "cost": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "sources": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "CostSummary": {
+            "properties": {
+              "calls": {
+                "type": "integer"
+              },
+              "total_cost": {
+                "type": "number"
+              },
+              "total_input_tokens": {
+                "type": "integer"
+              },
+              "total_output_tokens": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total_cost",
+              "total_input_tokens",
+              "total_output_tokens",
+              "calls"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AskData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -187,13 +306,204 @@
       },
       "name": "catch_up",
       "outputSchema": {
+        "$defs": {
+          "CatchUpChannelItem": {
+            "properties": {
+              "channel": {
+                "type": "string"
+              },
+              "checked": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "days": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "new_videos": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "string"
+              },
+              "videos": {
+                "items": {
+                  "$ref": "#/$defs/CatchUpVideoItem"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "channel",
+              "status"
+            ],
+            "type": "object"
+          },
+          "CatchUpData": {
+            "properties": {
+              "cost": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "results": {
+                "items": {
+                  "$ref": "#/$defs/CatchUpChannelItem"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "CatchUpVideoItem": {
+            "properties": {
+              "success": {
+                "type": "boolean"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "success"
+            ],
+            "type": "object"
+          },
+          "CostSummary": {
+            "properties": {
+              "calls": {
+                "type": "integer"
+              },
+              "total_cost": {
+                "type": "number"
+              },
+              "total_input_tokens": {
+                "type": "integer"
+              },
+              "total_output_tokens": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total_cost",
+              "total_input_tokens",
+              "total_output_tokens",
+              "calls"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CatchUpData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -231,13 +541,152 @@
       },
       "name": "concept_diff",
       "outputSchema": {
+        "$defs": {
+          "ConceptDiffData": {
+            "properties": {
+              "body_diff": {
+                "default": "",
+                "type": "string"
+              },
+              "field_changes": {
+                "items": {
+                  "$ref": "#/$defs/ConceptFieldChangeItem"
+                },
+                "type": "array"
+              },
+              "new": {
+                "default": "",
+                "type": "string"
+              },
+              "old": {
+                "default": "",
+                "type": "string"
+              },
+              "slug": {
+                "default": "",
+                "type": "string"
+              },
+              "sources_added": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "sources_removed": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "sources_repolarized": {
+                "items": {
+                  "$ref": "#/$defs/ConceptRepolarizedItem"
+                },
+                "type": "array"
+              },
+              "topic": {
+                "default": "",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "ConceptFieldChangeItem": {
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "new": {
+                "default": null
+              },
+              "old": {
+                "default": null
+              }
+            },
+            "required": [
+              "field"
+            ],
+            "type": "object"
+          },
+          "ConceptRepolarizedItem": {
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "source_id": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "source_id",
+              "from",
+              "to"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ConceptDiffData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -267,13 +716,127 @@
       },
       "name": "concept_history",
       "outputSchema": {
+        "$defs": {
+          "ConceptHistoryData": {
+            "properties": {
+              "has_live_note": {
+                "default": false,
+                "type": "boolean"
+              },
+              "history": {
+                "items": {
+                  "$ref": "#/$defs/ConceptHistoryStep"
+                },
+                "type": "array"
+              },
+              "slug": {
+                "default": "",
+                "type": "string"
+              },
+              "snapshot_count": {
+                "default": 0,
+                "type": "integer"
+              },
+              "topic": {
+                "default": "",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "ConceptHistoryStep": {
+            "properties": {
+              "change": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "replaced_by": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "timestamp": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "timestamp"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ConceptHistoryData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -301,13 +864,106 @@
       },
       "name": "costs",
       "outputSchema": {
+        "$defs": {
+          "CostsData": {
+            "properties": {
+              "cost_history": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "external_cost_status": {
+                "default": "complete",
+                "type": "string"
+              },
+              "runs": {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "runs_shown": {
+                "default": 0,
+                "type": "integer"
+              },
+              "total_cost": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "total_scope": {
+                "default": "returned_valid_runs",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CostsData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -356,13 +1012,234 @@
       },
       "name": "discover",
       "outputSchema": {
+        "$defs": {
+          "CostSummary": {
+            "properties": {
+              "calls": {
+                "type": "integer"
+              },
+              "total_cost": {
+                "type": "number"
+              },
+              "total_input_tokens": {
+                "type": "integer"
+              },
+              "total_output_tokens": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total_cost",
+              "total_input_tokens",
+              "total_output_tokens",
+              "calls"
+            ],
+            "type": "object"
+          },
+          "DiscoverCostEstimate": {
+            "properties": {
+              "calibrated": {
+                "type": "boolean"
+              },
+              "expected": {
+                "type": "number"
+              },
+              "high": {
+                "type": "number"
+              },
+              "low": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "expected",
+              "low",
+              "high",
+              "calibrated"
+            ],
+            "type": "object"
+          },
+          "DiscoverData": {
+            "properties": {
+              "cost": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "cost_estimate": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DiscoverCostEstimate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "paper_error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "papers": {
+                "items": {
+                  "$ref": "#/$defs/DiscoverPaperItem"
+                },
+                "type": "array"
+              },
+              "topic": {
+                "default": "",
+                "type": "string"
+              },
+              "video_error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "videos": {
+                "items": {
+                  "$ref": "#/$defs/DiscoverVideoItem"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "DiscoverPaperItem": {
+            "properties": {
+              "authors": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "title": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "url"
+            ],
+            "type": "object"
+          },
+          "DiscoverVideoItem": {
+            "properties": {
+              "channel": {
+                "type": "string"
+              },
+              "score": {
+                "type": "number"
+              },
+              "title": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "channel",
+              "url",
+              "score"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DiscoverData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -381,13 +1258,159 @@
       },
       "name": "doctor",
       "outputSchema": {
+        "$defs": {
+          "DoctorCheckItem": {
+            "properties": {
+              "check": {
+                "type": "string"
+              },
+              "detail": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "field": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "model": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "path": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "replacement": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "retirement_date": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "check",
+              "status"
+            ],
+            "type": "object"
+          },
+          "DoctorData": {
+            "properties": {
+              "checks": {
+                "items": {
+                  "$ref": "#/$defs/DoctorCheckItem"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DoctorData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -429,13 +1452,137 @@
       },
       "name": "find_concepts",
       "outputSchema": {
+        "$defs": {
+          "ConceptSearchItem": {
+            "properties": {
+              "confirmed_disagreement": {
+                "type": "boolean"
+              },
+              "contested": {
+                "type": "boolean"
+              },
+              "harmful_count": {
+                "type": "integer"
+              },
+              "harmful_lower": {
+                "type": "integer"
+              },
+              "helpful_count": {
+                "type": "integer"
+              },
+              "helpful_lower": {
+                "type": "integer"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "neutral_count": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "string"
+              },
+              "source_count": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "name",
+              "kind",
+              "source_count",
+              "helpful_count",
+              "harmful_count",
+              "helpful_lower",
+              "harmful_lower",
+              "neutral_count",
+              "confirmed_disagreement",
+              "contested"
+            ],
+            "type": "object"
+          },
+          "FindConceptsData": {
+            "properties": {
+              "count": {
+                "default": 0,
+                "type": "integer"
+              },
+              "results": {
+                "items": {
+                  "$ref": "#/$defs/ConceptSearchItem"
+                },
+                "type": "array"
+              },
+              "topic": {
+                "default": "",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/FindConceptsData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -473,13 +1620,121 @@
       },
       "name": "find_insights",
       "outputSchema": {
+        "$defs": {
+          "FindInsightsData": {
+            "properties": {
+              "content_sha256_meaning": {
+                "default": "",
+                "type": "string"
+              },
+              "count": {
+                "default": 0,
+                "type": "integer"
+              },
+              "results": {
+                "items": {
+                  "$ref": "#/$defs/InsightSearchHit"
+                },
+                "type": "array"
+              },
+              "topic": {
+                "default": "",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "InsightSearchHit": {
+            "properties": {
+              "artifact_type": {
+                "type": "string"
+              },
+              "content_sha256": {
+                "type": "string"
+              },
+              "origin": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "preview": {
+                "type": "string"
+              },
+              "score": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "path",
+              "preview",
+              "score",
+              "artifact_type",
+              "origin",
+              "content_sha256"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/FindInsightsData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -513,13 +1768,136 @@
       },
       "name": "find_insights_summary",
       "outputSchema": {
+        "$defs": {
+          "CostSummary": {
+            "properties": {
+              "calls": {
+                "type": "integer"
+              },
+              "total_cost": {
+                "type": "number"
+              },
+              "total_input_tokens": {
+                "type": "integer"
+              },
+              "total_output_tokens": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total_cost",
+              "total_input_tokens",
+              "total_output_tokens",
+              "calls"
+            ],
+            "type": "object"
+          },
+          "FindInsightsSummaryData": {
+            "properties": {
+              "cached": {
+                "default": false,
+                "type": "boolean"
+              },
+              "cost": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "model": {
+                "default": "",
+                "type": "string"
+              },
+              "sources": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "summary": {
+                "default": "",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/FindInsightsSummaryData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -560,13 +1938,134 @@
       },
       "name": "generate_report",
       "outputSchema": {
+        "$defs": {
+          "CostSummary": {
+            "properties": {
+              "calls": {
+                "type": "integer"
+              },
+              "total_cost": {
+                "type": "number"
+              },
+              "total_input_tokens": {
+                "type": "integer"
+              },
+              "total_output_tokens": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total_cost",
+              "total_input_tokens",
+              "total_output_tokens",
+              "calls"
+            ],
+            "type": "object"
+          },
+          "GenerateReportData": {
+            "properties": {
+              "characters": {
+                "default": 0,
+                "type": "integer"
+              },
+              "cost": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "profile": {
+                "default": "",
+                "type": "string"
+              },
+              "report": {
+                "default": "",
+                "type": "string"
+              },
+              "words": {
+                "default": 0,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/GenerateReportData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -611,13 +2110,143 @@
       },
       "name": "learn_topic",
       "outputSchema": {
+        "$defs": {
+          "CostSummary": {
+            "properties": {
+              "calls": {
+                "type": "integer"
+              },
+              "total_cost": {
+                "type": "number"
+              },
+              "total_input_tokens": {
+                "type": "integer"
+              },
+              "total_output_tokens": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total_cost",
+              "total_input_tokens",
+              "total_output_tokens",
+              "calls"
+            ],
+            "type": "object"
+          },
+          "LearnTopicData": {
+            "properties": {
+              "cost": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "topic": {
+                "default": "",
+                "type": "string"
+              },
+              "videos": {
+                "items": {
+                  "$ref": "#/$defs/LearnVideoItem"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "LearnVideoItem": {
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "status"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LearnTopicData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -643,13 +2272,131 @@
       },
       "name": "list_topic_summary",
       "outputSchema": {
+        "$defs": {
+          "TopicSummaryData": {
+            "properties": {
+              "evidence": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TopicSummaryEvidence"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "from": {
+                "default": "",
+                "type": "string"
+              },
+              "insights": {
+                "default": 0,
+                "type": "integer"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "topic": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "topic",
+              "summary"
+            ],
+            "type": "object"
+          },
+          "TopicSummaryEvidence": {
+            "properties": {
+              "newest": {
+                "default": "",
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "selected": {
+                "default": "",
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TopicSummaryData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -673,13 +2420,111 @@
       },
       "name": "list_topics",
       "outputSchema": {
+        "$defs": {
+          "ListTopicsData": {
+            "properties": {
+              "count": {
+                "default": 0,
+                "type": "integer"
+              },
+              "topics": {
+                "items": {
+                  "$ref": "#/$defs/TopicRow"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "TopicRow": {
+            "properties": {
+              "has_synthesis": {
+                "default": false,
+                "type": "boolean"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sources": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              "summary": {
+                "default": "",
+                "type": "string"
+              },
+              "topic": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "topic",
+              "path"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ListTopicsData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -705,13 +2550,156 @@
       },
       "name": "okf_export",
       "outputSchema": {
+        "$defs": {
+          "OkfExportData": {
+            "properties": {
+              "files_written": {
+                "default": 0,
+                "type": "integer"
+              },
+              "index_path": {
+                "default": "",
+                "type": "string"
+              },
+              "llms_txt_path": {
+                "default": "",
+                "type": "string"
+              },
+              "log_path": {
+                "default": "",
+                "type": "string"
+              },
+              "output_dir": {
+                "default": "",
+                "type": "string"
+              },
+              "preview": {
+                "default": "",
+                "type": "string"
+              },
+              "topic": {
+                "default": "",
+                "type": "string"
+              },
+              "validation": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/OkfValidationPayload"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "type": "object"
+          },
+          "OkfValidationPayload": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "files_checked": {
+                "type": "integer"
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "root": {
+                "type": "string"
+              },
+              "warnings": {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "root",
+              "files_checked",
+              "ok"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/OkfExportData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -737,13 +2725,116 @@
       },
       "name": "okf_validate",
       "outputSchema": {
+        "$defs": {
+          "OkfValidateData": {
+            "properties": {
+              "validation": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/OkfValidationPayload"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "type": "object"
+          },
+          "OkfValidationPayload": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "files_checked": {
+                "type": "integer"
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "root": {
+                "type": "string"
+              },
+              "warnings": {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "root",
+              "files_checked",
+              "ok"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/OkfValidateData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -777,13 +2868,154 @@
       },
       "name": "papers",
       "outputSchema": {
+        "$defs": {
+          "CostSummary": {
+            "properties": {
+              "calls": {
+                "type": "integer"
+              },
+              "total_cost": {
+                "type": "number"
+              },
+              "total_input_tokens": {
+                "type": "integer"
+              },
+              "total_output_tokens": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total_cost",
+              "total_input_tokens",
+              "total_output_tokens",
+              "calls"
+            ],
+            "type": "object"
+          },
+          "PaperItem": {
+            "properties": {
+              "error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "status"
+            ],
+            "type": "object"
+          },
+          "PapersData": {
+            "properties": {
+              "cost": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "count": {
+                "default": 0,
+                "type": "integer"
+              },
+              "papers": {
+                "items": {
+                  "$ref": "#/$defs/PaperItem"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PapersData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -813,13 +3045,141 @@
       },
       "name": "process_video_url",
       "outputSchema": {
+        "$defs": {
+          "CostSummary": {
+            "properties": {
+              "calls": {
+                "type": "integer"
+              },
+              "total_cost": {
+                "type": "number"
+              },
+              "total_input_tokens": {
+                "type": "integer"
+              },
+              "total_output_tokens": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total_cost",
+              "total_input_tokens",
+              "total_output_tokens",
+              "calls"
+            ],
+            "type": "object"
+          },
+          "ProcessVideoData": {
+            "properties": {
+              "channel": {
+                "default": "",
+                "type": "string"
+              },
+              "cost": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "insights_path": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "success": {
+                "default": false,
+                "type": "boolean"
+              },
+              "title": {
+                "default": "",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ProcessVideoData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -845,13 +3205,80 @@
       },
       "name": "read_concept",
       "outputSchema": {
+        "$defs": {
+          "ReadConceptData": {
+            "properties": {
+              "content": {
+                "default": "",
+                "type": "string"
+              },
+              "path": {
+                "default": "",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ReadConceptData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -906,13 +3333,198 @@
       },
       "name": "read_insight",
       "outputSchema": {
+        "$defs": {
+          "DeliveredRange": {
+            "properties": {
+              "meaning": {
+                "type": "string"
+              },
+              "range": {
+                "type": "string"
+              },
+              "section": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "truncated": {
+                "default": false,
+                "type": "boolean"
+              },
+              "whole_artifact_sha256": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "range",
+              "whole_artifact_sha256",
+              "meaning"
+            ],
+            "type": "object"
+          },
+          "ReadInsightData": {
+            "properties": {
+              "appended_xref_sections": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "content": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "content_sha256": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "delivered": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DeliveredRange"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "evidence": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "expected_content_sha256": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "path": {
+                "default": "",
+                "type": "string"
+              },
+              "section": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "section_found": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "truncated": {
+                "default": false,
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ReadInsightData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -938,13 +3550,163 @@
       },
       "name": "research_gaps",
       "outputSchema": {
+        "$defs": {
+          "ResearchGapsData": {
+            "properties": {
+              "active_source_types": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "channels": {
+                "default": 0,
+                "type": "integer"
+              },
+              "gaps": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "latest_video_date": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "missing_artifacts": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "missing_insights": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "missing_transcripts": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "next_actions": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "pages": {
+                "default": 0,
+                "type": "integer"
+              },
+              "papers": {
+                "default": 0,
+                "type": "integer"
+              },
+              "recency_status": {
+                "default": "",
+                "type": "string"
+              },
+              "recommended_actions": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "sites": {
+                "default": 0,
+                "type": "integer"
+              },
+              "thin_insights": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "topic": {
+                "default": "",
+                "type": "string"
+              },
+              "videos": {
+                "default": 0,
+                "type": "integer"
+              },
+              "x_posts": {
+                "default": 0,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ResearchGapsData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -981,13 +3743,212 @@
       },
       "name": "resynthesize_topic",
       "outputSchema": {
+        "$defs": {
+          "CostSummary": {
+            "properties": {
+              "calls": {
+                "type": "integer"
+              },
+              "total_cost": {
+                "type": "number"
+              },
+              "total_input_tokens": {
+                "type": "integer"
+              },
+              "total_output_tokens": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total_cost",
+              "total_input_tokens",
+              "total_output_tokens",
+              "calls"
+            ],
+            "type": "object"
+          },
+          "ResynthesizeTopicData": {
+            "properties": {
+              "cost": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "results": {
+                "items": {
+                  "$ref": "#/$defs/SynthesisScopeItem"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "SynthesisScopeItem": {
+            "properties": {
+              "channel": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "corpus": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "scope": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "string"
+              },
+              "topic": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "two_pass": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ResynthesizeTopicData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -1021,13 +3982,182 @@
       },
       "name": "search_videos",
       "outputSchema": {
+        "$defs": {
+          "CostSummary": {
+            "properties": {
+              "calls": {
+                "type": "integer"
+              },
+              "total_cost": {
+                "type": "number"
+              },
+              "total_input_tokens": {
+                "type": "integer"
+              },
+              "total_output_tokens": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total_cost",
+              "total_input_tokens",
+              "total_output_tokens",
+              "calls"
+            ],
+            "type": "object"
+          },
+          "SearchVideoItem": {
+            "properties": {
+              "channel": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              },
+              "duration": {
+                "type": "integer"
+              },
+              "ranked_by": {
+                "type": "string"
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "score": {
+                "type": "number"
+              },
+              "title": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "view_count": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "title",
+              "channel",
+              "date",
+              "url",
+              "duration",
+              "view_count",
+              "score",
+              "rationale",
+              "ranked_by"
+            ],
+            "type": "object"
+          },
+          "SearchVideosData": {
+            "properties": {
+              "cost": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "notice": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "ranked_by": {
+                "default": "none",
+                "type": "string"
+              },
+              "results": {
+                "items": {
+                  "$ref": "#/$defs/SearchVideoItem"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/SearchVideosData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -1090,13 +4220,228 @@
       },
       "name": "site_batch",
       "outputSchema": {
+        "$defs": {
+          "CostSummary": {
+            "properties": {
+              "calls": {
+                "type": "integer"
+              },
+              "total_cost": {
+                "type": "number"
+              },
+              "total_input_tokens": {
+                "type": "integer"
+              },
+              "total_output_tokens": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total_cost",
+              "total_input_tokens",
+              "total_output_tokens",
+              "calls"
+            ],
+            "type": "object"
+          },
+          "SiteBatchData": {
+            "properties": {
+              "cost": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "count": {
+                "default": 0,
+                "type": "integer"
+              },
+              "pages": {
+                "items": {
+                  "$ref": "#/$defs/SiteBatchPageItem"
+                },
+                "type": "array"
+              },
+              "plan": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "type": "object"
+          },
+          "SiteBatchPageItem": {
+            "properties": {
+              "analyzed_pages": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "failed_pages": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "pages": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "site": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "skipped_pages": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "status"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/SiteBatchData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -1134,13 +4479,235 @@
       },
       "name": "synthesize",
       "outputSchema": {
+        "$defs": {
+          "CostSummary": {
+            "properties": {
+              "calls": {
+                "type": "integer"
+              },
+              "total_cost": {
+                "type": "number"
+              },
+              "total_input_tokens": {
+                "type": "integer"
+              },
+              "total_output_tokens": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total_cost",
+              "total_input_tokens",
+              "total_output_tokens",
+              "calls"
+            ],
+            "type": "object"
+          },
+          "SynthesisScopeItem": {
+            "properties": {
+              "channel": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "corpus": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "scope": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "string"
+              },
+              "topic": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "two_pass": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "type": "object"
+          },
+          "SynthesizeData": {
+            "properties": {
+              "action": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "cost": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "required": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "results": {
+                "items": {
+                  "$ref": "#/$defs/SynthesisScopeItem"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/SynthesizeData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -1178,13 +4745,122 @@
       },
       "name": "watch_add",
       "outputSchema": {
+        "$defs": {
+          "WatchAddData": {
+            "properties": {
+              "days": {
+                "default": 0,
+                "type": "integer"
+              },
+              "instructions": {
+                "default": "",
+                "type": "string"
+              },
+              "name": {
+                "default": "",
+                "type": "string"
+              },
+              "suggested_instructions": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "topic": {
+                "default": "",
+                "type": "string"
+              },
+              "warning": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/WatchAddData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },
@@ -1210,13 +4886,88 @@
       },
       "name": "watch_remove",
       "outputSchema": {
+        "$defs": {
+          "WatchRemoveData": {
+            "properties": {
+              "name": {
+                "default": "",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
         "properties": {
-          "result": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/WatchRemoveData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "empty",
+              "refused",
+              "degraded",
+              "error"
+            ],
             "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "requires_approval": {
+            "default": false,
+            "type": "boolean"
+          },
+          "retryable": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
-          "result"
+          "outcome",
+          "reason"
         ],
         "type": "object"
       },

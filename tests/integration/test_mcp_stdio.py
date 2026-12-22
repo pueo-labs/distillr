@@ -98,8 +98,13 @@ main()
             assert "second" in after.contents[0].text
 
             refused = await client.call_tool("synthesize", {"topic": "first", "force": True})
+            assert refused.is_error is True
+            assert refused.structured_content is not None
+            assert refused.structured_content["outcome"] == "refused"
             result = json.loads(refused.content[0].text)
-            assert result["status"] == "read_only"
-            assert result["phase"] == "gate.read_only"
+            assert result["outcome"] == "refused"
+            assert result["reason"] == "read_only"
+            assert result["requires_approval"] is True
+            assert result["refusal"]["phase"] == "gate.read_only"
 
     asyncio.run(exercise())

@@ -18,6 +18,7 @@ from mcp.types import TextContent
 from distill.config import DistillConfig
 from distill.library import Library
 from distill.pipeline.costs import BudgetExceededError, CostTracker
+from tests.unit.mcp._result_view import unwrap_result
 
 _FAKE_COST = {"total_cost": 0, "total_input_tokens": 0, "total_output_tokens": 0, "calls": 0}
 
@@ -110,8 +111,8 @@ class TestCostsTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.costs import costs
 
-            result = json.loads(costs())
-        assert result["status"] == "ok"
+            result = unwrap_result(costs())
+        assert result["outcome"] == "empty"
         assert result["runs"] == []
         assert "No cost history" in result.get("message", "")
         assert result["cost_history"]["complete"] is True
@@ -127,7 +128,7 @@ class TestCostsTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.costs import costs
 
-            result = json.loads(costs())
+            result = unwrap_result(costs())
         assert result["runs_shown"] == 2
         assert result["total_cost"] == 0.15
 
@@ -148,7 +149,7 @@ class TestCostsTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.costs import costs
 
-            result = json.loads(costs())
+            result = unwrap_result(costs())
 
         assert result["runs_shown"] == 1
         assert result["total_cost"] == 0.25
@@ -173,7 +174,7 @@ class TestCostsTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.costs import costs
 
-            result = json.loads(costs())
+            result = unwrap_result(costs())
 
         assert result["runs_shown"] == 1
         assert result["total_cost"] == 0.03
@@ -219,7 +220,7 @@ class TestCostsTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.costs import costs
 
-            result = json.loads(costs(days=30, limit=10))
+            result = unwrap_result(costs(days=30, limit=10))
 
         commands = [run["command"] for run in result["runs"]]
         assert commands == ["invalid-timestamp", "recent"]
@@ -235,10 +236,10 @@ class TestCostsTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.costs import costs
 
-            zero = json.loads(costs(limit=0))
-            invalid_days = json.loads(costs(days=0))
-            invalid_limit = json.loads(costs(limit=101))
-            boolean_limit = json.loads(costs(limit=True))
+            zero = unwrap_result(costs(limit=0))
+            invalid_days = unwrap_result(costs(days=0))
+            invalid_limit = unwrap_result(costs(limit=101))
+            boolean_limit = unwrap_result(costs(limit=True))
 
         assert zero["runs"] == []
         assert zero["runs_shown"] == 0
@@ -263,7 +264,7 @@ class TestCostsTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.costs import costs
 
-            result = json.loads(costs())
+            result = unwrap_result(costs())
 
         assert result["runs"][0]["command"] == "aware"
 
@@ -288,12 +289,13 @@ class TestCostsTool:
             from distill.mcp.tools.costs import costs
 
             raw = costs()
-            result = json.loads(raw)
+            result = unwrap_result(raw)
 
         assert result["status"] == "warning"
-        assert result["total_cost"] is None
+        assert raw.data is not None
+        assert raw.data.total_cost is None
         assert "supported aggregate range" in result["message"]
-        assert "Infinity" not in raw
+        assert "Infinity" not in raw.model_dump_json()
 
     def test_incomplete_cost_history_uses_library_relative_ledger_path(self, mock_config):
         """Integrity warnings must not hand the host absolute ledger path to MCP."""
@@ -303,7 +305,7 @@ class TestCostsTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.costs import costs
 
-            result = json.loads(costs())
+            result = unwrap_result(costs())
 
         assert result["status"] == "warning"
         message = result["message"]
@@ -324,7 +326,7 @@ class TestDoctorTool:
         ):
             from distill.mcp.tools.doctor import doctor
 
-            result = json.loads(doctor())
+            result = unwrap_result(doctor())
         assert "checks" in result
         check_names = [c["check"] for c in result["checks"]]
         assert "xai_api_key" in check_names
@@ -346,7 +348,7 @@ class TestDoctorTool:
         ):
             from distill.mcp.tools.doctor import doctor
 
-            result = json.loads(doctor())
+            result = unwrap_result(doctor())
 
         xai = next(c for c in result["checks"] if c["check"] == "xai_api_key")
         assert xai["status"] == "unknown"
@@ -363,7 +365,7 @@ class TestDoctorTool:
         with patch("distill.mcp.server._config", return_value=config):
             from distill.mcp.tools.doctor import doctor
 
-            result = json.loads(doctor())
+            result = unwrap_result(doctor())
         xai_check = next(c for c in result["checks"] if c["check"] == "xai_api_key")
         assert xai_check["status"] == "missing"
 
@@ -378,7 +380,7 @@ class TestPapersTool:
         with patch("distill.mcp.server._config", return_value=config):
             from distill.mcp.tools.papers import papers
 
-            result = json.loads(asyncio.run(papers("ai", "transformers")))
+            result = unwrap_result(asyncio.run(papers("ai", "transformers")))
         assert result["status"] == "error"
         assert "model" in result["error"].lower()
 
@@ -414,7 +416,7 @@ class TestPapersTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.papers import papers
 
-            result = json.loads(asyncio.run(papers("ai", "agent memory", limit=1)))
+            result = unwrap_result(asyncio.run(papers("ai", "agent memory", limit=1)))
 
         assert result["status"] == "complete"
         assert result["papers"] == [{"title": "Agent Memory Systems", "status": "ok"}]
@@ -446,7 +448,7 @@ class TestPapersTool:
             analyze_paper=analyze,
         )
 
-        assert row == {
+        assert row.model_dump(exclude_none=True) == {
             "title": "Broken Paper",
             "status": "error",
             "error": "analysis failed",
@@ -464,10 +466,11 @@ class TestPapersTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.papers import papers
 
-            result = json.loads(asyncio.run(papers("ai", "agent memory", limit="bad")))
+            result = unwrap_result(asyncio.run(papers("ai", "agent memory", limit="bad")))
 
         assert seen["max_results"] == 10
-        assert result == {"status": "error", "error": "arXiv search failed: search down"}
+        assert result["outcome"] == "error"
+        assert result["error"] == "arXiv search failed: search down"
 
     def test_progress_and_synthesis_warning_do_not_fail_tool(
         self, mock_config, monkeypatch, tmp_path
@@ -576,7 +579,7 @@ class TestPapersTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.papers import papers
 
-            result = json.loads(asyncio.run(papers("ai", "agent memory", limit=1, ctx=ctx)))
+            result = unwrap_result(asyncio.run(papers("ai", "agent memory", limit=1, ctx=ctx)))
 
         assert result["status"] == "complete"
         assert result["papers"] == [{"title": "Agent Memory Systems", "status": "ok"}]
@@ -660,18 +663,16 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai", urls=["https://example.com/docs"])))
+            result = unwrap_result(asyncio.run(site_batch("ai", urls=["https://example.com/docs"])))
 
-        assert result == {
-            "status": "error",
-            "error": "Site dependencies missing: site adapter unavailable",
-        }
+        assert result["outcome"] == "error"
+        assert result["error"] == "Site dependencies missing: site adapter unavailable"
 
     def test_site_batch_rejects_excess_or_invalid_direct_urls(self, mock_config):
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            excess = json.loads(
+            excess = unwrap_result(
                 asyncio.run(
                     site_batch(
                         "ai",
@@ -679,7 +680,7 @@ class TestSiteBatchTool:
                     )
                 )
             )
-            invalid = json.loads(asyncio.run(site_batch("ai", urls=["http://example.com"])))
+            invalid = unwrap_result(asyncio.run(site_batch("ai", urls=["http://example.com"])))
 
         assert "at most 50" in excess["error"]
         assert "public HTTPS" in invalid["error"]
@@ -695,9 +696,10 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai", seed_file=seed_file)))
+            result = unwrap_result(asyncio.run(site_batch("ai", seed_file=seed_file)))
 
-        assert result == {"status": "error", "error": "Seed manifest is unavailable."}
+        assert result["outcome"] == "error"
+        assert result["error"] == "Seed manifest is unavailable."
 
     @pytest.mark.parametrize(
         ("payload", "message"),
@@ -720,7 +722,7 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai", seed_file=seed_file)))
+            result = unwrap_result(asyncio.run(site_batch("ai", seed_file=seed_file)))
 
         assert message in result["error"]
 
@@ -732,23 +734,29 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            empty = json.loads(asyncio.run(site_batch("ai", seed_file=seed_file)))
+            empty = unwrap_result(asyncio.run(site_batch("ai", seed_file=seed_file)))
+            from distill.mcp._tool_schemas import SiteBatchResult
+
             monkeypatch.setattr(
                 "distill.mcp.tools.sites.refuse_if_host_not_allowed",
-                lambda _url, **_kwargs: json.dumps({"status": "error", "error": "host refused"}),
+                lambda _url, **_kwargs: SiteBatchResult(
+                    outcome="error", reason="error", error="host refused"
+                ),
             )
-            refused = json.loads(
+            refused = unwrap_result(
                 asyncio.run(site_batch("ai", urls=["https://example.com/docs"], preview=True))
             )
 
-        assert empty == {"status": "error", "error": "No URLs to process."}
-        assert refused == {"status": "error", "error": "host refused"}
+        assert empty["outcome"] == "error"
+        assert empty["error"] == "No URLs to process."
+        assert refused["outcome"] == "error"
+        assert refused["error"] == "host refused"
 
     def test_no_urls_or_seed(self, mock_config):
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai")))
+            result = unwrap_result(asyncio.run(site_batch("ai")))
         assert result["status"] == "error"
         assert "urls" in result["error"] or "seed_file" in result["error"]
 
@@ -756,7 +764,7 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-        result = json.loads(asyncio.run(site_batch("ai", seed_file="/nonexistent.txt")))
+        result = unwrap_result(asyncio.run(site_batch("ai", seed_file="/nonexistent.txt")))
         assert result["status"] == "error"
         assert "library/site-seeds" in result["error"]
 
@@ -769,7 +777,7 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(
+            result = unwrap_result(
                 asyncio.run(site_batch("ai", seed_file="site-seeds/huge-seeds.json"))
             )
 
@@ -788,7 +796,9 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai", seed_file="README.md", preview=True)))
+            result = unwrap_result(
+                asyncio.run(site_batch("ai", seed_file="README.md", preview=True))
+            )
 
         assert result["status"] == "error"
         assert "private sentinel" not in json.dumps(result)
@@ -800,7 +810,7 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai", seed_file=str(outside))))
+            result = unwrap_result(asyncio.run(site_batch("ai", seed_file=str(outside))))
 
         assert result["status"] == "error"
         assert "library/site-seeds" in result["error"]
@@ -823,7 +833,7 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai", seed_file=seed_file)))
+            result = unwrap_result(asyncio.run(site_batch("ai", seed_file=seed_file)))
 
         assert result["status"] == "complete"
         assert result["pages"] == [
@@ -883,7 +893,7 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai", seed_file=seed_file)))
+            result = unwrap_result(asyncio.run(site_batch("ai", seed_file=seed_file)))
 
         assert result["status"] == "complete"
         assert [page["url"] for page in result["pages"]] == [
@@ -918,7 +928,7 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai", seed_file=seed_file)))
+            result = unwrap_result(asyncio.run(site_batch("ai", seed_file=seed_file)))
 
         assert result["status"] == "error"
         assert "Unsupported site crawl mode" in result["error"]
@@ -949,12 +959,10 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai", seed_file=seed_file, preview=True)))
+            result = unwrap_result(asyncio.run(site_batch("ai", seed_file=seed_file, preview=True)))
 
-        assert result == {
-            "status": "error",
-            "error": "site batch page budget exceeds 500",
-        }
+        assert result["outcome"] == "error"
+        assert result["error"] == "site batch page budget exceeds 500"
         assert calls == []
 
     def test_preview_returns_plan_without_model_or_processing(self, mock_config, monkeypatch):
@@ -993,7 +1001,7 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai", seed_file=seed_file, preview=True)))
+            result = unwrap_result(asyncio.run(site_batch("ai", seed_file=seed_file, preview=True)))
 
         assert result["status"] == "preview"
         assert result["plan"]["workflow"] == "site-batch"
@@ -1019,7 +1027,9 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai", urls=["https://example.com/guide"])))
+            result = unwrap_result(
+                asyncio.run(site_batch("ai", urls=["https://example.com/guide"]))
+            )
 
         assert result["status"] == "complete"
         assert result["pages"][0]["status"] == "skipped"
@@ -1075,7 +1085,7 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai", seed_file=seed_file, ctx=ctx)))
+            result = unwrap_result(asyncio.run(site_batch("ai", seed_file=seed_file, ctx=ctx)))
 
         assert result["status"] == "complete"
         assert result["pages"] == [
@@ -1134,7 +1144,7 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai", seed_file=seed_file)))
+            result = unwrap_result(asyncio.run(site_batch("ai", seed_file=seed_file)))
 
         assert result["pages"] == [
             {
@@ -1167,7 +1177,7 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai", seed_file=seed_file)))
+            result = unwrap_result(asyncio.run(site_batch("ai", seed_file=seed_file)))
 
         assert "failed_pages" not in result["pages"][0]
 
@@ -1187,7 +1197,9 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai", urls=["https://example.com/guide"])))
+            result = unwrap_result(
+                asyncio.run(site_batch("ai", urls=["https://example.com/guide"]))
+            )
 
         assert result["status"] == "budget_exceeded"
         assert result["spent"] == 0.61
@@ -1210,7 +1222,9 @@ class TestSiteBatchTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai", urls=["https://example.com/guide"])))
+            result = unwrap_result(
+                asyncio.run(site_batch("ai", urls=["https://example.com/guide"]))
+            )
 
         assert result["status"] == "complete"
         assert result["pages"] == [
@@ -1264,7 +1278,7 @@ class TestSynthesizeTool:
             result = asyncio.run(mcp.call_tool("synthesize", {"topic": "ai", "force": False}))
             content = cast(list[TextContent], result.content)
 
-        assert json.loads(content[0].text)["status"] == "authorization_required"
+        assert json.loads(content[0].text)["reason"] == "authorization_required"
         mock_load.assert_not_called()
         mock_model.assert_not_called()
         mock_tracker.assert_not_called()
@@ -1302,16 +1316,17 @@ class TestSynthesizeTool:
             patch("distill.mcp.tools.synthesis.model_available") as mock_model,
             patch("distill.mcp.tools.synthesis.capped_tracker") as mock_tracker,
         ):
-            result = json.loads(asyncio.run(synthesize("ai", force=force)))
+            result = unwrap_result(asyncio.run(synthesize("ai", force=force)))
 
-        assert result == {
-            "status": "authorization_required",
-            "action": "regenerate_synthesis",
-            "message": (
-                "Synthesis regeneration requires explicit authorization. Retry with force=true."
-            ),
-            "required": {"force": True},
-        }
+        assert result["outcome"] == "refused"
+        assert result["status"] == "authorization_required"
+        assert result["requires_approval"] is True
+        assert result["action"] == "regenerate_synthesis"
+        assert (
+            result["message"]
+            == "Synthesis regeneration requires explicit authorization. Retry with force=true."
+        )
+        assert result["required"] == {"force": True}
         mock_load.assert_not_called()
         mock_model.assert_not_called()
         mock_tracker.assert_not_called()
@@ -1325,7 +1340,7 @@ class TestSynthesizeTool:
         with patch("distill.mcp.server._config", return_value=config):
             from distill.mcp.tools.synthesis import synthesize
 
-            result = json.loads(asyncio.run(synthesize("ai", force=True)))
+            result = unwrap_result(asyncio.run(synthesize("ai", force=True)))
         assert result["status"] == "error"
         assert "model" in result["error"].lower()
 
@@ -1333,7 +1348,7 @@ class TestSynthesizeTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.synthesis import synthesize
 
-            result = json.loads(asyncio.run(synthesize("ai", force=True, style="bogus")))
+            result = unwrap_result(asyncio.run(synthesize("ai", force=True, style="bogus")))
 
         assert result["status"] == "error"
         assert "Unknown style" in result["error"]
@@ -1355,7 +1370,7 @@ class TestSynthesizeTool:
         ):
             from distill.mcp.tools.synthesis import synthesize
 
-            result = json.loads(asyncio.run(synthesize("ai", force=True, style="exec")))
+            result = unwrap_result(asyncio.run(synthesize("ai", force=True, style="exec")))
 
         mock_ch.assert_called_once_with(
             "ai", "TestChannel", mock_config, tracker=mock_ch.call_args.kwargs["tracker"]
@@ -1398,7 +1413,7 @@ class TestSynthesizeTool:
         ):
             from distill.mcp.tools.synthesis import synthesize
 
-            result = json.loads(asyncio.run(synthesize("ai", force=True, two_pass=True)))
+            result = unwrap_result(asyncio.run(synthesize("ai", force=True, two_pass=True)))
 
         assert mock_corpus.call_args.kwargs["two_pass"] is True
         corpus_row = next(r for r in result["results"] if r.get("scope") == "corpus")
@@ -1421,7 +1436,7 @@ class TestSynthesizeTool:
         ):
             from distill.mcp.tools.synthesis import synthesize
 
-            result = json.loads(asyncio.run(synthesize("ai", force=True)))
+            result = unwrap_result(asyncio.run(synthesize("ai", force=True)))
 
         channel_row = next(r for r in result["results"] if r.get("channel") == "TestChannel")
         assert channel_row["status"] == "error"
@@ -1444,7 +1459,7 @@ class TestSynthesizeTool:
         ):
             from distill.mcp.tools.synthesis import synthesize
 
-            result = json.loads(asyncio.run(synthesize("ai", force=True)))
+            result = unwrap_result(asyncio.run(synthesize("ai", force=True)))
 
         topic_row = next(r for r in result["results"] if r.get("scope") == "topic")
         assert topic_row["status"] == "error"
@@ -1463,7 +1478,7 @@ class TestSynthesizeTool:
         ):
             from distill.mcp.tools.synthesis import synthesize
 
-            result = json.loads(asyncio.run(synthesize("ai", force=True)))
+            result = unwrap_result(asyncio.run(synthesize("ai", force=True)))
 
         corpus_row = next(r for r in result["results"] if r.get("scope") == "corpus")
         assert corpus_row["status"] == "skipped"
@@ -1485,7 +1500,7 @@ class TestSynthesizeTool:
         ):
             from distill.mcp.tools.synthesis import synthesize
 
-            result = json.loads(asyncio.run(synthesize("ai", force=True)))
+            result = unwrap_result(asyncio.run(synthesize("ai", force=True)))
 
         corpus_row = next(r for r in result["results"] if r.get("scope") == "corpus")
         assert corpus_row["status"] == "error"
@@ -1506,7 +1521,7 @@ class TestSynthesizeTool:
         ):
             from distill.mcp.tools.synthesis import synthesize
 
-            result = json.loads(asyncio.run(synthesize("ai", force=True)))
+            result = unwrap_result(asyncio.run(synthesize("ai", force=True)))
 
         mock_tp.assert_not_called()
         assert result["status"] == "budget_exceeded"
@@ -1528,7 +1543,7 @@ class TestSynthesizeTool:
         ):
             from distill.mcp.tools.synthesis import synthesize
 
-            result = json.loads(asyncio.run(synthesize("ai", force=True)))
+            result = unwrap_result(asyncio.run(synthesize("ai", force=True)))
 
         mock_corpus.assert_not_called()
         assert result["status"] == "budget_exceeded"
@@ -1549,7 +1564,7 @@ class TestSynthesizeTool:
         ):
             from distill.mcp.tools.synthesis import synthesize
 
-            result = json.loads(asyncio.run(synthesize("ai", force=True)))
+            result = unwrap_result(asyncio.run(synthesize("ai", force=True)))
 
         assert result["status"] == "budget_exceeded"
 
@@ -1583,7 +1598,7 @@ class TestDiscoverTool:
         with patch("distill.mcp.server._config", return_value=config):
             from distill.mcp.tools.discover import discover
 
-            result = json.loads(asyncio.run(discover("test goal")))
+            result = unwrap_result(asyncio.run(discover("test goal")))
         assert result["status"] == "error"
         assert "model" in result["error"].lower()
 
@@ -1606,7 +1621,7 @@ class TestDiscoverTool:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.discover import discover
 
-            result = json.loads(asyncio.run(discover("agent memory", papers_only=True)))
+            result = unwrap_result(asyncio.run(discover("agent memory", papers_only=True)))
 
         assert result["status"] == "complete"
         assert result["papers"] == [
@@ -1668,9 +1683,11 @@ class TestDiscoverTool:
         monkeypatch.setattr(discover_tool, "_search_candidates", search)
 
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(discover_tool.search_videos("agent memory", limit=2))
+            result = unwrap_result(discover_tool.search_videos("agent memory", limit=2))
 
-        assert result == {"results": [], "message": "No videos found"}
+        assert result["outcome"] == "empty"
+        assert result["results"] == []
+        assert result["message"] == "No videos found"
 
     def test_search_videos_labels_no_model_ranking(self, mock_config, monkeypatch):
         from distill.mcp.tools import discover as discover_tool
@@ -1696,7 +1713,7 @@ class TestDiscoverTool:
         monkeypatch.setattr(discover_tool, "cost_summary", lambda tracker: _FAKE_COST)
 
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(discover_tool.search_videos("agent memory", limit=2))
+            result = unwrap_result(discover_tool.search_videos("agent memory", limit=2))
 
         assert result["ranked_by"] == "no-model"
         assert result["results"][0]["ranked_by"] == "no-model"
@@ -1714,7 +1731,7 @@ class TestDiscoverTool:
         monkeypatch.setattr(discover_tool, "cost_summary", lambda tracker: _FAKE_COST)
 
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(discover_tool.search_videos("agent memory", limit=2))
+            result = unwrap_result(discover_tool.search_videos("agent memory", limit=2))
 
         assert result["ranked_by"] == "rerank-failed"
         assert result["results"][0]["ranked_by"] == "rerank-failed"
@@ -1769,7 +1786,9 @@ class TestDiscoverTool:
                 synthesize_channel=synthesize_channel,
             )
 
-        assert rows == [{"title": "Failed Video", "status": "failed"}]
+        assert [r.model_dump(exclude_none=True) for r in rows] == [
+            {"title": "Failed Video", "status": "failed"}
+        ]
         assert "discover channel synthesis failed" in caplog.text
 
     def test_discover_records_video_and_paper_errors_with_progress(self, mock_config, monkeypatch):
@@ -1806,11 +1825,12 @@ class TestDiscoverTool:
         monkeypatch.setattr(discover_tool, "cost_summary", lambda tracker: _FAKE_COST)
 
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(
+            result = unwrap_result(
                 asyncio.run(discover_tool.discover("agent memory", limit=2, ctx=ctx))
             )
 
-        assert result["status"] == "complete"
+        assert result["outcome"] == "degraded"
+        assert result["status"] == "degraded"
         assert result["video_error"] == "video search down"
         assert result["paper_error"] == "paper search down"
         assert ctx.calls == [(0, 3), (1, 3), (3, 3)]
@@ -1846,7 +1866,7 @@ class TestDiscoverTool:
         monkeypatch.setattr(discover_tool, "cost_summary", lambda tracker: _FAKE_COST)
 
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(
+            result = unwrap_result(
                 asyncio.run(discover_tool.discover("agent memory", limit=2, videos_only=True))
             )
 
@@ -1871,7 +1891,7 @@ class TestDiscoverTool:
         monkeypatch.setattr("distill.ingestors.papers.arxiv.search_arxiv", fail_paper_search)
 
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(
+            result = unwrap_result(
                 asyncio.run(discover_tool.discover("agent memory", limit=1, papers_only=True))
             )
 

@@ -3,11 +3,11 @@
 
 from __future__ import annotations
 
-import json
 import math
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from distill.mcp._tool_schemas import CostsData, CostsResult
 from distill.mcp.server import READ_TOOL_ANNOTATIONS, agent_visible_path, load_config, mcp
 from distill.pipeline.cost_history import (
     CostLogScan,
@@ -43,13 +43,11 @@ def _finite_total(entries: list[dict[str, object]]) -> float | None:
     return total if math.isfinite(total) else None
 
 
-def _invalid_range(name: str, minimum: int, maximum: int) -> str:
-    return json.dumps(
-        {
-            "status": "error",
-            "error": f"{name} must be an integer from {minimum} to {maximum}.",
-        },
-        indent=2,
+def _invalid_range(name: str, minimum: int, maximum: int) -> CostsResult:
+    return CostsResult(
+        outcome="error",
+        reason="error",
+        error=f"{name} must be an integer from {minimum} to {maximum}.",
     )
 
 
@@ -59,7 +57,7 @@ def _cost_result(
     log_file: Path,
     *,
     library_dir: Path,
-) -> str:
+) -> CostsResult:
     total = _finite_total(recent)
     messages: list[str] = []
     if not cost_scan.complete:
@@ -82,30 +80,26 @@ def _cost_result(
             "The returned total covers direct Distill charges only: at least one run "
             "used a route whose external cost is unavailable."
         )
-    return json.dumps(
-        {
-            "status": (
-                "ok"
-                if cost_scan.complete and total is not None and not external_cost_unavailable
-                else "warning"
-            ),
-            "runs": recent,
-            "total_cost": round(total, 4) if total is not None else None,
-            "runs_shown": len(recent),
-            "total_scope": (
+    all_ok = cost_scan.complete and total is not None and not external_cost_unavailable
+    return CostsResult(
+        outcome="ok" if all_ok else "degraded",
+        reason="ok" if all_ok else "warning",
+        message=" ".join(messages) if messages else None,
+        data=CostsData(
+            runs=recent,
+            total_cost=round(total, 4) if total is not None else None,
+            runs_shown=len(recent),
+            total_scope=(
                 "distill-direct-charges" if external_cost_unavailable else "returned_valid_runs"
             ),
-            "external_cost_status": "unavailable" if external_cost_unavailable else "complete",
-            "cost_history": cost_scan.coverage(),
-            **({"message": " ".join(messages)} if messages else {}),
-        },
-        indent=2,
-        allow_nan=False,
+            external_cost_status="unavailable" if external_cost_unavailable else "complete",
+            cost_history=dict(cost_scan.coverage()),
+        ),
     )
 
 
 @mcp.tool(title="Review recorded costs", annotations=READ_TOOL_ANNOTATIONS)
-def costs(days: int = 30, limit: int = 20) -> str:
+def costs(days: int = 30, limit: int = 20) -> CostsResult:
     """Show recent LLM cost history and per-run spend breakdown.
 
     Args:
@@ -120,15 +114,15 @@ def costs(days: int = 30, limit: int = 20) -> str:
     config = load_config()
     log_file = select_cost_log_path(config.library_dir)
     if log_file is None:
-        return json.dumps(
-            {
-                "status": "ok",
-                "runs": [],
-                "total_cost": 0,
-                "message": "No cost history yet.",
-                "cost_history": CostLogScan().coverage(),
-            },
-            indent=2,
+        return CostsResult(
+            outcome="empty",
+            reason="empty",
+            message="No cost history yet.",
+            data=CostsData(
+                runs=[],
+                total_cost=0,
+                cost_history=dict(CostLogScan().coverage()),
+            ),
         )
 
     entries: list[dict[str, object]] = []

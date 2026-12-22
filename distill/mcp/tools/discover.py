@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -18,6 +17,19 @@ from distill.library.state import ChannelState
 from distill.llm.availability import model_available
 from distill.llm.cost_policy import CostPolicyError
 from distill.llm.router import RouterConfig
+from distill.mcp._tool_schemas import (
+    DiscoverCostEstimate,
+    DiscoverData,
+    DiscoverPaperItem,
+    DiscoverResult,
+    DiscoverVideoItem,
+    LearnTopicData,
+    LearnTopicResult,
+    LearnVideoItem,
+    SearchVideoItem,
+    SearchVideosData,
+    SearchVideosResult,
+)
 from distill.mcp.server import (
     agent_safe_error,
     capped_tracker,
@@ -41,10 +53,6 @@ __all__: list[str] = []
 # prompt-injected agent passing limit=100000 would run up unbounded cloud spend.
 # Clamp to a sane ceiling (mirrors site_batch's bounded-cost discipline).
 _MAX_LIMIT = 25
-
-type JsonObject = dict[str, object]
-type LearnVideoRow = dict[str, str]
-type SearchVideoRow = dict[str, str | int | float]
 
 
 def _clamp_limit(limit: object) -> int:
@@ -103,23 +111,22 @@ def _rank_candidates(
     )
 
 
-def _search_video_row(item: RankedVideo) -> SearchVideoRow:
+def _search_video_row(item: RankedVideo) -> SearchVideoItem:
     video = item.video
-    return {
-        "title": video.title,
-        "channel": video.channel_name or "unknown",
-        "date": video.upload_date,
-        "url": video.url,
-        "duration": video.duration,
-        "view_count": video.view_count,
-        "score": round(item.final_score, 2),
-        "rationale": item.rationale,
+    return SearchVideoItem(
+        title=video.title,
+        channel=video.channel_name or "unknown",
+        date=video.upload_date,
+        url=video.url,
+        duration=video.duration,
+        view_count=video.view_count,
+        score=round(item.final_score, 2),
+        rationale=item.rationale,
         # How this set was ordered, so an agent consumer can see a degraded
         # ranking: "llm" (model-judged), "heuristic" (deterministic), or
-        # "no-model" (forced fallback, no model configured). The graceful-
-        # degradation mandate: label it.
-        "ranked_by": item.selected_by,
-    }
+        # "no-model" (forced fallback, no model configured).
+        ranked_by=item.selected_by,
+    )
 
 
 def _paper_authors(paper: PaperRecord) -> list[str]:
@@ -138,7 +145,7 @@ def _learn_one_channel(
     ensure_channel_context: Callable[..., None],
     process_video: Callable[..., bool],
     synthesize_channel: Callable[..., str],
-) -> list[LearnVideoRow]:
+) -> list[LearnVideoItem]:
     """Process one channel's selected videos into result rows; budget aborts re-raise."""
     from distill.pipeline.summary import ETATracker
 
@@ -150,10 +157,10 @@ def _learn_one_channel(
     ensure_channel_context(topic_name, channel_name, videos, config, tracker)
     eta = ETATracker(total=len(videos))
 
-    rows: list[LearnVideoRow] = []
+    rows: list[LearnVideoItem] = []
     for vid in videos:
         if state.is_processed(vid.video_id):
-            rows.append({"title": vid.title, "status": "already_done"})
+            rows.append(LearnVideoItem(title=vid.title, status="already_done"))
             continue
         success = process_video(
             topic_name,
@@ -165,7 +172,7 @@ def _learn_one_channel(
             state=state,
             eta=eta,
         )
-        rows.append({"title": vid.title, "status": "ok" if success else "failed"})
+        rows.append(LearnVideoItem(title=vid.title, status="ok" if success else "failed"))
 
     try:
         synthesize_channel(topic_name, channel_name, config, tracker=tracker)
@@ -180,13 +187,13 @@ def _learn_one_channel(
     title="Learn topic",
     annotations=write_tool_annotations(destructive=False, idempotent=False, open_world=True),
 )
-@write_tool("learn_topic", ledger_command="learn")
+@write_tool("learn_topic", result_model=LearnTopicResult, ledger_command="learn")
 def learn_topic(
     query: str,
     topic: str | None = None,
     days: int = 60,
     limit: int = 5,
-) -> str:
+) -> LearnTopicResult:
     """Find, process, and synthesize the best YouTube videos for a topic.
 
     Args:
@@ -201,7 +208,12 @@ def learn_topic(
 
     config = load_config()
     if not model_available():
-        return "Error: No model configured (set a cloud key or DISTILL_PROVIDER)."
+        return LearnTopicResult(
+            outcome="error",
+            reason="error",
+            retryable=True,
+            error="No model configured (set a cloud key or DISTILL_PROVIDER).",
+        )
 
     limit = _clamp_limit(limit)
     topic_name = topic or topic_from_query(query)
@@ -210,7 +222,12 @@ def learn_topic(
     # Search + rank
     candidates = _search_candidates(query, days=days, limit=max(limit * 2, 12))
     if not candidates:
-        return json.dumps({"error": "No videos found for this query"})
+        return LearnTopicResult(
+            outcome="empty",
+            reason="no_matches",
+            message="No videos found for this query",
+            data=LearnTopicData(topic=topic_name, videos=[], cost=cost_summary(tracker)),
+        )
 
     ranked = _rank_candidates(query, candidates, config, tracker, limit=limit)
     selected = ranked[:limit]
@@ -223,7 +240,7 @@ def learn_topic(
 
     lib = library(config)
     summary = RunSummary(command="learn")
-    processed_videos: list[LearnVideoRow] = []
+    processed_videos: list[LearnVideoItem] = []
 
     for channel_name, videos in grouped.items():
         processed_videos += _learn_one_channel(
@@ -246,13 +263,14 @@ def learn_topic(
     except Exception as exc:
         logger.warning("learn_topic synthesis failed for %s: %s", topic_name, exc)
 
-    return json.dumps(
-        {
-            "topic": topic_name,
-            "videos": processed_videos,
-            "cost": cost_summary(tracker),
-        },
-        indent=2,
+    return LearnTopicResult(
+        outcome="ok",
+        reason="ok",
+        data=LearnTopicData(
+            topic=topic_name,
+            videos=processed_videos,
+            cost=cost_summary(tracker),
+        ),
     )
 
 
@@ -260,8 +278,8 @@ def learn_topic(
     title="Search videos",
     annotations=write_tool_annotations(destructive=False, idempotent=False, open_world=True),
 )
-@write_tool("search_videos", ledger_command="search-videos")
-def search_videos(query: str, days: int = 60, limit: int = 5) -> str:
+@write_tool("search_videos", result_model=SearchVideosResult, ledger_command="search-videos")
+def search_videos(query: str, days: int = 60, limit: int = 5) -> SearchVideosResult:
     """Search YouTube for a topic; return ranked videos without processing.
 
     Args:
@@ -275,38 +293,50 @@ def search_videos(query: str, days: int = 60, limit: int = 5) -> str:
 
     candidates = _search_candidates(query, days=days, limit=max(limit * 2, 12))
     if not candidates:
-        return json.dumps({"results": [], "message": "No videos found"})
+        return SearchVideosResult(
+            outcome="empty",
+            reason="no_matches",
+            message="No videos found",
+            data=SearchVideosData(results=[], ranked_by="none", cost=cost_summary(tracker)),
+        )
 
     ranked = _rank_candidates(query, candidates, config, tracker, limit=limit)
 
     results = [_search_video_row(item) for item in ranked[:limit]]
 
     ranked_by = ranked[0].selected_by if ranked else "none"
-    payload: JsonObject = {
-        "results": results,
-        "ranked_by": ranked_by,
-        "cost": cost_summary(tracker),
-    }
+    notice: str | None = None
     if ranked_by == "no-model":
-        payload["notice"] = (
+        notice = (
             "No model configured -- results are a deterministic fallback order, not model-ranked. "
             "Set a cloud key or DISTILL_PROVIDER=ollama for model reranking."
         )
     elif ranked_by == "rerank-failed":
         reason = ranked[0].rerank_failure_reason if ranked else ""
         detail = f" ({reason})" if reason else ""
-        payload["notice"] = (
+        notice = (
             f"Model rerank failed{detail} -- results are a deterministic fallback order, "
             "not model-ranked."
         )
-    return json.dumps(payload, indent=2)
+    degraded = ranked_by in {"no-model", "rerank-failed"}
+    return SearchVideosResult(
+        outcome="degraded" if degraded else "ok",
+        reason="degraded" if degraded else "ok",
+        message=notice,
+        data=SearchVideosData(
+            results=results,
+            ranked_by=ranked_by,
+            notice=notice,
+            cost=cost_summary(tracker),
+        ),
+    )
 
 
 @mcp.tool(
     title="Discover",
     annotations=write_tool_annotations(destructive=False, idempotent=False, open_world=True),
 )
-@write_tool("discover")
+@write_tool("discover", result_model=DiscoverResult)
 async def discover(  # noqa: C901 - legacy discovery workflow
     goal: str,
     topic: str | None = None,
@@ -314,7 +344,7 @@ async def discover(  # noqa: C901 - legacy discovery workflow
     papers_only: bool = False,
     videos_only: bool = False,
     ctx: Context[Any, Any] | None = None,
-) -> str:
+) -> DiscoverResult:
     """Goal-aware cross-source discovery: papers + videos, ranked.
 
     Args:
@@ -328,19 +358,20 @@ async def discover(  # noqa: C901 - legacy discovery workflow
 
     config = load_config()
     if not model_available():
-        return json.dumps(
-            {
-                "status": "error",
-                "error": "No model configured (set a cloud key or DISTILL_PROVIDER).",
-            }
+        return DiscoverResult(
+            outcome="error",
+            reason="error",
+            retryable=True,
+            error="No model configured (set a cloud key or DISTILL_PROVIDER).",
         )
 
     limit = _clamp_limit(limit)
     topic_name = topic or topic_from_query(goal)
     tracker = capped_tracker()
-    video_results: list[JsonObject] = []
-    paper_results: list[JsonObject] = []
-    errors: JsonObject = {}
+    video_results: list[DiscoverVideoItem] = []
+    paper_results: list[DiscoverPaperItem] = []
+    video_error: str | None = None
+    paper_error: str | None = None
 
     # Stage 1: Search videos (unless papers_only)
     if not papers_only:
@@ -354,17 +385,17 @@ async def discover(  # noqa: C901 - legacy discovery workflow
                 for item in ranked[:limit]:
                     v = item.video
                     video_results.append(
-                        {
-                            "title": v.title,
-                            "channel": v.channel_name or "unknown",
-                            "url": v.url,
-                            "score": round(item.final_score, 2),
-                        }
+                        DiscoverVideoItem(
+                            title=v.title,
+                            channel=v.channel_name or "unknown",
+                            url=v.url,
+                            score=round(item.final_score, 2),
+                        )
                     )
         except (BudgetExceededError, CostPolicyError):
             raise  # spend cap and cost-policy refusals are hard stops; write_tool answers
         except Exception as e:
-            errors["video_error"] = agent_safe_error(e)
+            video_error = agent_safe_error(e)
 
     # Stage 2: Search papers (unless videos_only)
     if not videos_only:
@@ -376,16 +407,16 @@ async def discover(  # noqa: C901 - legacy discovery workflow
             found = search_arxiv(goal, max_results=limit)
             for paper in found[:limit]:
                 paper_results.append(
-                    {
-                        "title": paper.title,
-                        "authors": _paper_authors(paper),
-                        "url": getattr(paper, "entry_id", "") or getattr(paper, "abs_url", ""),
-                    }
+                    DiscoverPaperItem(
+                        title=paper.title,
+                        authors=_paper_authors(paper),
+                        url=getattr(paper, "entry_id", "") or getattr(paper, "abs_url", ""),
+                    )
                 )
         except (BudgetExceededError, CostPolicyError):
             raise
         except Exception as e:
-            errors["paper_error"] = agent_safe_error(e)
+            paper_error = agent_safe_error(e)
 
     # Stage 3: Done
     if ctx:
@@ -402,19 +433,22 @@ async def discover(  # noqa: C901 - legacy discovery workflow
         router_config=RouterConfig(),
     )
     set_tracker_estimated_cost(tracker, estimate.expected)
-    payload: JsonObject = {
-        "topic": topic_name,
-        "videos": video_results,
-        "papers": paper_results,
-        **errors,
-        "cost_estimate": {
-            "expected": round(estimate.expected, 4),
-            "low": round(estimate.low, 4),
-            "high": round(estimate.high, 4),
-            "calibrated": estimate.calibrated,
-        },
-        "status": "complete",
-        "cost": cost_summary(tracker),
-    }
-
-    return json.dumps(payload, indent=2)
+    has_partial_error = bool(video_error or paper_error)
+    return DiscoverResult(
+        outcome="degraded" if has_partial_error else "ok",
+        reason="degraded" if has_partial_error else "complete",
+        data=DiscoverData(
+            topic=topic_name,
+            videos=video_results,
+            papers=paper_results,
+            video_error=video_error,
+            paper_error=paper_error,
+            cost_estimate=DiscoverCostEstimate(
+                expected=round(estimate.expected, 4),
+                low=round(estimate.low, 4),
+                high=round(estimate.high, 4),
+                calibrated=estimate.calibrated,
+            ),
+            cost=cost_summary(tracker),
+        ),
+    )

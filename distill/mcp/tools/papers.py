@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any, Protocol
 
@@ -15,6 +14,7 @@ from distill.library.intent import CorpusIntent
 from distill.llm.availability import model_available
 from distill.llm.cost_policy import CostPolicyError
 from distill.llm.router import RouterConfig
+from distill.mcp._tool_schemas import PaperItem, PapersData, PapersResult
 from distill.mcp.server import (
     agent_safe_error,
     capped_tracker,
@@ -29,8 +29,6 @@ from distill.pipeline.costs import BudgetExceededError, CostTracker
 logger = logging.getLogger(__name__)
 
 __all__: list[str] = []
-
-type PaperResultRow = dict[str, str]
 
 
 class PaperAnalyzer(Protocol):
@@ -58,31 +56,31 @@ def _analyze_one(
     intent: CorpusIntent | None,
     *,
     analyze_paper: PaperAnalyzer,
-) -> PaperResultRow:
+) -> PaperItem:
     """Analyze one paper into its result row; budget aborts re-raise."""
     from distill.commands._paper_artifacts import write_paper_artifacts
 
     try:
         insights, document = analyze_paper(paper, config, tracker=tracker, intent=intent)
         write_paper_artifacts(topic, paper, config, insights, document)
-        return {"title": paper.title, "status": "ok"}
+        return PaperItem(title=paper.title, status="ok")
     except (BudgetExceededError, CostPolicyError):
         raise  # spend cap and cost-policy refusals are hard stops; write_tool answers
     except Exception as e:
-        return {"title": paper.title, "status": "error", "error": agent_safe_error(e)}
+        return PaperItem(title=paper.title, status="error", error=agent_safe_error(e))
 
 
 @mcp.tool(
     title="Find and process papers",
     annotations=write_tool_annotations(destructive=False, idempotent=False, open_world=True),
 )
-@write_tool("papers")
+@write_tool("papers", result_model=PapersResult)
 async def papers(
     topic: str,
     query: str,
     limit: int = 5,
     ctx: Context[Any, Any] | None = None,
-) -> str:
+) -> PapersResult:
     """Search arXiv, download, and analyze papers for a topic.
 
     Args:
@@ -92,11 +90,11 @@ async def papers(
     """
     config = load_config()
     if not model_available():
-        return json.dumps(
-            {
-                "status": "error",
-                "error": "No model configured (set a cloud key or DISTILL_PROVIDER).",
-            }
+        return PapersResult(
+            outcome="error",
+            reason="error",
+            retryable=True,
+            error="No model configured (set a cloud key or DISTILL_PROVIDER).",
         )
 
     try:
@@ -109,18 +107,23 @@ async def papers(
         from distill.pipeline.analysis.paper import analyze_paper, synthesize_papers
         from distill.pipeline.synthesis.corpus import synthesize_corpus
     except ImportError as e:
-        return json.dumps(
-            {"status": "error", "error": f"Paper dependencies missing: {agent_safe_error(e)}"}
+        return PapersResult(
+            outcome="error",
+            reason="error",
+            error=f"Paper dependencies missing: {agent_safe_error(e)}",
         )
 
     tracker = capped_tracker()
-    results: list[PaperResultRow] = []
+    results: list[PaperItem] = []
 
     try:
         found = search_arxiv(query, max_results=limit * 2)
     except Exception as e:
-        return json.dumps(
-            {"status": "error", "error": f"arXiv search failed: {agent_safe_error(e)}"}
+        return PapersResult(
+            outcome="error",
+            reason="error",
+            retryable=True,
+            error=f"arXiv search failed: {agent_safe_error(e)}",
         )
 
     selected = found[:limit]
@@ -147,12 +150,8 @@ async def papers(
     except Exception as exc:
         logger.warning("papers synthesis failed for %s: %s", topic, exc)
 
-    return json.dumps(
-        {
-            "status": "complete",
-            "papers": results,
-            "count": len(results),
-            "cost": cost_summary(tracker),
-        },
-        indent=2,
+    return PapersResult(
+        outcome="ok" if results else "empty",
+        reason="complete" if results else "no_matches",
+        data=PapersData(papers=results, count=len(results), cost=cost_summary(tracker)),
     )

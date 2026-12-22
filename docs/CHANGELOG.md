@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Typed MCP tool results, closed `outcome`, and `isError` (pre-1.0 contract update)**:
+  all 27 MCP tools now return concrete Pydantic subclasses of
+  `MCPToolEnvelope` (`MCPWriteToolEnvelope` adds `refusal` on write-side tools)
+  instead of `{result: string}`, eliminating raw plain-text returns from
+  `learn_topic`, `generate_report`, `resynthesize_topic`, `process_video_url`,
+  and `catch_up`. Top-level `outcome` uses the closed 5-value enum
+  (`ok`, `empty`, `refused`, `degraded`, `error`), `reason` preserves legacy
+  status names, and `DistillMCPServer.call_tool` sets `isError: true` when
+  `outcome` is `refused` or `error`. Serialized `tools/list` size changed from
+  `19,754` to `57,881` bytes (full 27 tools) and from `5,571` to `16,137` bytes
+  (8-tool `DISTILL_MCP_PROFILE=lean` profile). Regenerated
+  `docs/contracts/mcp-v1.json` and documented the full 32-literal mapping in
+  `docs/mcp.md`.
+
 ### Fixed
 
 - **Gemini 4 cache-write cost authorization from 2027-01-12**:

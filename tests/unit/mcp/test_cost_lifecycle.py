@@ -14,6 +14,7 @@ from distill.config import DistillConfig
 from distill.library import Library
 from distill.mcp.server import capped_tracker, set_tracker_estimated_cost, write_tool
 from distill.pipeline.costs import CostTracker, TokenUsage
+from tests.unit.mcp._result_view import unwrap_result
 
 
 def _config(tmp_path: Path, *, budget: float = 0.0) -> DistillConfig:
@@ -95,7 +96,7 @@ def test_write_tool_persists_before_budget_response(tmp_path: Path) -> None:
             side_effect=lambda path, command, tracker, **kwargs: saves.append(tracker),
         ),
     ):
-        payload = json.loads(probe())
+        payload = unwrap_result(probe())
 
     assert payload["status"] == "budget_exceeded"
     assert len(saves) == 1
@@ -237,7 +238,7 @@ def test_budget_outcome_survives_ledger_failure_and_reports_it(tmp_path: Path) -
         patch("distill.mcp.server._config", return_value=config),
         patch("distill.mcp.server.save_run_log", side_effect=OSError("disk full")),
     ):
-        payload = json.loads(probe())
+        payload = unwrap_result(probe())
 
     assert payload["status"] == "budget_exceeded"
     assert payload["accounting_status"] == "failed"
@@ -278,7 +279,7 @@ def test_search_videos_success_persists_reranking_usage(tmp_path: Path) -> None:
         patch.object(discover_tool, "_search_candidates", return_value=[video]),
         patch.object(discover_tool, "_rank_candidates", side_effect=rank),
     ):
-        payload = json.loads(discover_tool.search_videos("query", limit=1))
+        payload = unwrap_result(discover_tool.search_videos("query", limit=1))
 
     assert payload["results"][0]["title"] == "Grounded ranking"
     rows = _cost_rows(config)
@@ -306,7 +307,7 @@ def test_resynthesize_topic_success_persists_usage(tmp_path: Path) -> None:
         patch("distill.pipeline.synthesis.topic.synthesize_topic", return_value="topic"),
         patch("distill.pipeline.synthesis.corpus.synthesize_corpus", return_value=""),
     ):
-        payload = json.loads(reports_tool.resynthesize_topic("topic"))
+        payload = unwrap_result(reports_tool.resynthesize_topic("topic"))
 
     assert payload["results"][0] == {"channel": "Channel", "status": "ok"}
     rows = _cost_rows(config)
@@ -334,9 +335,10 @@ def test_report_failure_persists_usage_before_error_response(tmp_path: Path) -> 
             side_effect=fail_report,
         ),
     ):
-        payload = json.loads(reports_tool.generate_report("topic"))
+        payload = unwrap_result(reports_tool.generate_report("topic"))
 
-    assert payload == {"error": "report failed"}
+    assert payload["outcome"] == "error"
+    assert payload["error"] == "report failed"
     rows = _cost_rows(config)
     assert len(rows) == 1
     assert rows[0]["command"] == "report"
@@ -368,7 +370,7 @@ def test_catch_up_budget_stop_persists_crossing_usage(tmp_path: Path) -> None:
         patch("distill.ingestors.youtube.discovery.discover_videos", return_value=[video]),
         patch("distill.cli_shared.ensure_channel_context", side_effect=accrue_usage),
     ):
-        payload = json.loads(watch_tool.catch_up())
+        payload = unwrap_result(watch_tool.catch_up())
 
     assert payload["status"] == "budget_exceeded"
     rows = _cost_rows(config)
@@ -421,7 +423,6 @@ def test_mcp_cost_total_is_scoped_when_external_cost_is_unavailable() -> None:
     records 0 direct spend) was summed and reported as a clean, complete total --
     while ``distill costs`` correctly reported the narrower scope.
     """
-    import json
     from pathlib import Path
 
     from distill.mcp.tools.costs import _cost_result  # pyright: ignore[reportPrivateUsage]
@@ -439,7 +440,7 @@ def test_mcp_cost_total_is_scoped_when_external_cost_is_unavailable() -> None:
     assert row["external_cost_status"] == "unavailable"
     assert row["actual_cost_scope"] == "distill-direct-charges"
 
-    payload = json.loads(
+    payload = unwrap_result(
         _cost_result(
             [row],
             CostLogScan(),
@@ -456,7 +457,6 @@ def test_mcp_cost_total_is_scoped_when_external_cost_is_unavailable() -> None:
 
 def test_mcp_cost_total_stays_complete_for_fully_known_runs() -> None:
     """A run with fully known cost keeps the unqualified scope and ok status."""
-    import json
     from pathlib import Path
 
     from distill.mcp.tools.costs import _cost_result  # pyright: ignore[reportPrivateUsage]
@@ -465,7 +465,7 @@ def test_mcp_cost_total_stays_complete_for_fully_known_runs() -> None:
     row = project_cost_log_row(
         {"timestamp": "2026-07-24T00:00:00Z", "command": "papers", "actual_cost": 1.25}
     )
-    payload = json.loads(
+    payload = unwrap_result(
         _cost_result(
             [row],
             CostLogScan(),

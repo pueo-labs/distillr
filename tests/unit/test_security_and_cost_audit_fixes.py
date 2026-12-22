@@ -39,6 +39,7 @@ from distill.mcp.tools import watch as mcp_watch
 from distill.pipeline.costs import BudgetExceededError, CostTracker, ProjectedBudgetExceededError
 from distill.web import theme as theme_mod
 from distill.web.server import create_app as create_web_app
+from tests.unit.mcp._result_view import unwrap_result
 
 
 class TestNetSecurityFixes:
@@ -261,7 +262,7 @@ class TestMcpAndWebConfinementFixes:
         )
         monkeypatch.setattr(mcp_okf, "validate_okf_bundle", lambda *_a, **_kw: validation)
 
-        payload = json.loads(mcp_okf.okf_validate("output/okf-ai"))
+        payload = unwrap_result(mcp_okf.okf_validate("output/okf-ai"))
         assert str(tmp_path) not in json.dumps(payload)
         assert payload["validation"]["root"] == "output/okf-ai"
         assert payload["validation"]["errors"][0]["path"] == "output/okf-ai"
