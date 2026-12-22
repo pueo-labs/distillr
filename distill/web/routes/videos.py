@@ -16,6 +16,7 @@ from distill.web._helpers import (
     read_web_json,
     read_web_text,
     relative_artifact_path,
+    resolve_artifact_backlinks,
     safe_http_url,
     sibling_source_nav,
 )
@@ -42,6 +43,9 @@ async def video_detail(request: Request, topic: str, channel: str, slug: str):
     reading = estimate_reading_stats(insights)
     external_url = safe_http_url(meta.get("url"))
     artifact_rel_path = relative_artifact_path(insights_path, config.library_dir)
+    backlinks = resolve_artifact_backlinks(
+        config.library_dir, artifact_rel_path, aliases=(slug, f"{slug}_Insights")
+    )
     prev_item, next_item = sibling_source_nav(
         config.videos_dir(topic, channel),
         slug,
@@ -64,6 +68,7 @@ async def video_detail(request: Request, topic: str, channel: str, slug: str):
             "verify": verify,
             "reading": reading,
             "artifact_rel_path": artifact_rel_path,
+            "backlinks": backlinks,
             "prev_item": prev_item,
             "next_item": next_item,
         },

@@ -360,3 +360,52 @@ def split_highlighted_preview(preview: str, query: str) -> list[tuple[str, bool]
     if last < len(preview):
         parts.append((preview[last:], False))
     return parts or [(preview, False)]
+
+
+_GENERIC_BACKLINK_STEMS = frozenset({"insights", "content", "paper", "transcript"})
+
+
+def resolve_artifact_backlinks(
+    library_dir: Path,
+    target: str,
+    *,
+    aliases: tuple[str, ...] = (),
+    limit: int = 25,
+) -> list[dict[str, object]]:
+    """Return resolved inbound wiki-link citations for an artifact stem or path."""
+    from distill.library.links import collect_backlink_index
+
+    candidates: list[str] = []
+    for raw in (target, *aliases):
+        cleaned = raw.strip().replace("\\", "/")
+        if not cleaned:
+            continue
+        stem = Path(cleaned[:-3] if cleaned.lower().endswith(".md") else cleaned).name
+        if stem and stem.casefold() not in _GENERIC_BACKLINK_STEMS and stem not in candidates:
+            candidates.append(stem)
+    if not candidates:
+        return []
+
+    index = collect_backlink_index(library_dir)
+    rows: list[dict[str, object]] = []
+    seen: set[tuple[str, int]] = set()
+    for stem in candidates:
+        for ref in index.get(stem, ()):
+            key = (ref.source_path, ref.line_number)
+            if key in seen:
+                continue
+            seen.add(key)
+            resolved = resolve_search_result_target(ref.source_path)
+            rows.append(
+                {
+                    "source_path": ref.source_path,
+                    "url": resolved["url"],
+                    "label": resolved["label"],
+                    "line_number": ref.line_number,
+                    "link_text": ref.link_text,
+                    "excerpt": ref.excerpt,
+                }
+            )
+            if len(rows) >= limit:
+                return rows
+    return rows

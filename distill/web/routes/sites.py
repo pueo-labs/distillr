@@ -17,6 +17,7 @@ from distill.web._helpers import (
     read_web_json,
     read_web_text,
     relative_artifact_path,
+    resolve_artifact_backlinks,
     safe_http_url,
     sibling_source_nav,
 )
@@ -101,6 +102,9 @@ async def site_page_detail(request: Request, topic: str, site: str, page: str):
         insights_path if insights else content_path,
         config.library_dir,
     )
+    backlinks = resolve_artifact_backlinks(
+        config.library_dir, artifact_rel_path, aliases=(page, f"{page}_Insights")
+    )
     prev_item, next_item = sibling_source_nav(
         site_dir / "pages",
         page,
@@ -124,6 +128,7 @@ async def site_page_detail(request: Request, topic: str, site: str, page: str):
             "verify": verify,
             "reading": reading,
             "artifact_rel_path": artifact_rel_path,
+            "backlinks": backlinks,
             "prev_item": prev_item,
             "next_item": next_item,
         },

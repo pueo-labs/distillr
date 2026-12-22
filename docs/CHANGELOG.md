@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.26 (2026-12-21)
+
+### Added
+
+- **"Cited By" backlinks panel in Web Desk source readers**: added a reusable
+  `_backlinks.html` partial and `resolve_artifact_backlinks()` helper in
+  `distill/web/_helpers.py`, wired into paper, video, and site-page detail
+  readers (`distill/web/routes/papers.py`, `videos.py`, `sites.py`) so every
+  source page displays downstream syntheses, answers, and notes citing it.
+- **Citation impact column (`Cited By`) in the Living Evidence Matrix**:
+  `build_evidence_matrix()` in `distill/pipeline/evidence_matrix.py` now
+  computes `cited_by_count` per source in a single `$0` `collect_backlink_index()`
+  pass and surfaces it in both Markdown (`Cited By` column) and JSON outputs.
+
 ## 0.20.25 (2026-12-21)
 
 ### Added

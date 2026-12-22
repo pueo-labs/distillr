@@ -1,0 +1,19 @@
+{% if backlinks %}
+<section class="card spaced-top" aria-labelledby="backlinks-heading">
+  <div class="card-head">
+    <h2 id="backlinks-heading">Cited By ({{ backlinks|length }})</h2>
+    <span class="card-meta">Downstream syntheses, answers, and notes linking here</span>
+  </div>
+  <ul class="item-list">
+    {% for bl in backlinks %}
+    <li class="item-row">
+      <div>
+        <a href="{{ bl.url }}" class="item-title">{{ bl.label }}</a>
+        <div class="item-meta muted">{{ bl.excerpt }}</div>
+      </div>
+      <span class="mono muted">L{{ bl.line_number }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
