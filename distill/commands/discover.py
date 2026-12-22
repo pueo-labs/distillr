@@ -4,9 +4,14 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import typer
 from rich.text import Text
+
+if TYPE_CHECKING:
+    from distill.config import DistillConfig
+    from distill.pipeline.costs import CostTracker
 
 from distill import cli_shared
 from distill._console import console
@@ -375,7 +380,7 @@ def site_cmd(
     summary = RunSummary(command="site")
     summary.set_metadata(topic=topic, workflow="site", source_type="website")
     summary.estimated_cost = ledger_estimate
-    _process_site_seed(
+    site_result = _process_site_seed(
         seed,
         config,
         tracker,
@@ -385,33 +390,54 @@ def site_cmd(
     )
 
     if not scrape_only:
-        try:
-            site_synth = synthesize_site_topic(topic, config, tracker=tracker)
-            if site_synth:
-                summary.add_output(
-                    find_artifact(config.topic_dir(topic), "site_synthesis", identity=topic)
-                )
-            corpus_synth = synthesize_corpus(topic, config, tracker=tracker)
-            if corpus_synth:
-                summary.add_output(
-                    find_artifact(config.topic_dir(topic), "corpus_synthesis", identity=topic)
-                )
-        except (BudgetExceededError, CostPolicyError, ProviderBusyTimeoutError):
-            raise
-        except Exception as exc:
-            cli_shared.record_exception_issue(
-                summary,
-                stage="site-topic-synthesis",
-                exc=exc,
-                context=topic,
-                details={"topic": topic},
-            )
+        _run_site_topic_syntheses(
+            topic,
+            config,
+            tracker,
+            summary,
+            no_new_pages=getattr(site_result, "analyzed_pages", None) == 0,
+        )
 
     display_summary(summary, cost_tracker=tracker, console=console, log_dir=config.library_dir)
     if any(issue.severity == "error" for issue in summary.issues):
         raise typer.Exit(1)
     if report:
         _run_scope_report(topic, config, tracker, scope="topic", test=test, summary=summary)
+
+
+def _run_site_topic_syntheses(
+    topic: str,
+    config: DistillConfig,
+    tracker: CostTracker,
+    summary: RunSummary,
+    *,
+    no_new_pages: bool,
+) -> None:
+    existing_topic_site_synth = find_artifact(
+        config.topic_dir(topic), "site_synthesis", identity=topic
+    )
+    existing_corpus_synth = find_artifact(
+        config.topic_dir(topic), "corpus_synthesis", identity=topic
+    )
+    try:
+        if (no_new_pages and existing_topic_site_synth.is_file()) or synthesize_site_topic(
+            topic, config, tracker=tracker
+        ):
+            summary.add_output(existing_topic_site_synth)
+        if (no_new_pages and existing_corpus_synth.is_file()) or synthesize_corpus(
+            topic, config, tracker=tracker
+        ):
+            summary.add_output(existing_corpus_synth)
+    except (BudgetExceededError, CostPolicyError, ProviderBusyTimeoutError):
+        raise
+    except Exception as exc:
+        cli_shared.record_exception_issue(
+            summary,
+            stage="site-topic-synthesis",
+            exc=exc,
+            context=topic,
+            details={"topic": topic},
+        )
 
 
 def site_batch_cmd(

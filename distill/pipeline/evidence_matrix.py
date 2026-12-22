@@ -23,6 +23,7 @@ from distill.library.insights import (
 )
 from distill.library.links import collect_backlink_index
 from distill.library.paths import extract_frontmatter
+from distill.library.verify_sidecar import parse_verify_sidecar
 from distill.parsing import strict_json_loads
 from distill.prompts.registry import PROMPT_IDS
 
@@ -88,6 +89,22 @@ def _source_type_from_path(rel_path: str, frontmatter: dict[str, str]) -> str:
     return kind.strip().casefold() or "source"
 
 
+def _canonical_sidecar_status(
+    parsed: object,
+    content_sha: str,
+) -> tuple[VerificationState, int] | None:
+    canonical = parse_verify_sidecar(parsed)
+    if canonical is None:
+        return None
+    if canonical.insight_sha256 and canonical.insight_sha256 != content_sha:
+        return ("invalid", 0)
+    if canonical.flags:
+        return ("flagged", len(canonical.flags))
+    if canonical.has_usable_coverage:
+        return ("verified", 0)
+    return ("unchecked", 0)
+
+
 def _sidecar_status(
     ref: InsightRef,
     content: str,
@@ -106,12 +123,12 @@ def _sidecar_status(
     if not isinstance(parsed, dict):
         return ("invalid", 0)
     payload = cast(dict[str, object], parsed)
+    content_sha = insight_content_sha256(content)
+    canonical_status = _canonical_sidecar_status(payload, content_sha)
+    if canonical_status is not None:
+        return canonical_status
     expected_sha = payload.get("content_sha256")
-    if (
-        isinstance(expected_sha, str)
-        and expected_sha
-        and expected_sha != insight_content_sha256(content)
-    ):
+    if isinstance(expected_sha, str) and expected_sha and expected_sha != content_sha:
         return ("invalid", 0)
     raw_flagged = payload.get("flagged_claims")
     flagged_count = len(cast(list[object], raw_flagged)) if isinstance(raw_flagged, list) else 0
