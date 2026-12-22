@@ -116,8 +116,9 @@ with a write-time verification gate:
 On top of the same corpus:
 
 - `distill ask`: whole-word BM25 corpus search (single-topic or cross-topic
-  `--topic all`), cross-reference-aware section excerpts for long sources, and
-  cited answers with explicit source-vs-synthesis origin labels.
+  `--topic all`, with `"exact phrase"` boosts and `-term` exclusions),
+  cross-reference-aware section excerpts for long sources, and cited answers
+  with explicit source-vs-synthesis origin labels.
 - `distill audit` and `distill health`: free trust reports, deterministic
   Living Evidence Matrix (`distill audit <topic|all> --matrix [--json]`),
   verification coverage, and credal bounds separating confirmed disagreement

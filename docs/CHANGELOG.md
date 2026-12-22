@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.24 (2026-12-21)
+
+### Added
+
+- **Quoted phrase boost and `-term` / `-"phrase"` exclusions in BM25 search**:
+  updated `distill/pipeline/search.py` (`search_corpus` and `search_all_topics`)
+  to boost exact quoted phrase matches and exclude documents matching negated
+  terms or phrases while keeping hyphenated tokens (such as `cross-topic`) as
+  positive query terms. Applies automatically across CLI `distill ask`, MCP
+  `find_insights`, and Web Desk `/search` + `/api/search`.
+- **Cross-reference-aware MCP `read_insight`**: `read_insight(path, section=...)`
+  in `distill/mcp/tools/find.py` now uses `extract_section_with_xrefs()` and
+  reports `appended_xref_sections` when explicit cross-referenced sections
+  (appendices/exceptions) are included, with zero change to the frozen
+  `mcp-v1.json` input schema.
+- **Cross-topic MCP `ask(topic="all", ...)`**: updated `distill/mcp/tools/ask.py`
+  so connected agents can query across every corpus topic via `topic="all"`.
+- **1-click Living Evidence Matrix export in `/evidence`**: added Markdown and
+  JSON download buttons to `distill/web/templates/evidence.html`.
+
 ## 0.20.23 (2026-12-21)
 
 ### Added
