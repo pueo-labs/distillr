@@ -16,6 +16,7 @@ from unittest.mock import patch
 import pytest
 
 from distill.config import DistillConfig
+from tests.unit.mcp._result_view import unwrap_result
 
 
 def _registered_tools():
@@ -122,9 +123,9 @@ class TestProgressEventsValidStructure:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.costs import costs
 
-            result = json.loads(costs())
+            result = unwrap_result(costs())
         # Just verify it works without progress — no ctx parameter
-        assert result["status"] == "ok"
+        assert result["outcome"] in {"ok", "empty"}
 
 
 # ── Smoke tests: all tools registered ──
@@ -194,7 +195,7 @@ class TestMissingConfigErrors:
         with patch("distill.mcp.server._config", return_value=config):
             from distill.mcp.tools.papers import papers
 
-            result = json.loads(asyncio.run(papers("ai", "transformers")))
+            result = unwrap_result(asyncio.run(papers("ai", "transformers")))
         assert result["status"] == "error"
         assert "model" in result["error"].lower()
 
@@ -204,7 +205,7 @@ class TestMissingConfigErrors:
         with patch("distill.mcp.server._config", return_value=config):
             from distill.mcp.tools.discover import discover
 
-            result = json.loads(asyncio.run(discover("test goal")))
+            result = unwrap_result(asyncio.run(discover("test goal")))
         assert result["status"] == "error"
         assert "model" in result["error"].lower()
 
@@ -214,7 +215,7 @@ class TestMissingConfigErrors:
         with patch("distill.mcp.server._config", return_value=config):
             from distill.mcp.tools.synthesis import synthesize
 
-            result = json.loads(asyncio.run(synthesize("ai", force=True)))
+            result = unwrap_result(asyncio.run(synthesize("ai", force=True)))
         assert result["status"] == "error"
         assert "model" in result["error"].lower()
 
@@ -224,6 +225,6 @@ class TestMissingConfigErrors:
         with patch("distill.mcp.server._config", return_value=config):
             from distill.mcp.tools.sites import site_batch
 
-            result = json.loads(asyncio.run(site_batch("ai", urls=["https://example.com"])))
+            result = unwrap_result(asyncio.run(site_batch("ai", urls=["https://example.com"])))
         assert result["status"] == "error"
         assert "model" in result["error"].lower()

@@ -17,6 +17,7 @@ from distill.mcp.tools.concepts import (
     find_concepts,
     read_concept,
 )
+from tests.unit.mcp._result_view import unwrap_result
 
 
 @pytest.fixture
@@ -117,13 +118,13 @@ def test_read_jsonl_skips_nonfinite_and_oversized_numbers(tmp_path: Path) -> Non
 class TestFindConcepts:
     def test_missing_topic_returns_error(self, mock_config: DistillConfig) -> None:
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(find_concepts("ghost"))
+            result = unwrap_result(find_concepts("ghost"))
         assert result["status"] == "error"
 
     def test_returns_all_when_no_filters(self, mock_config: DistillConfig) -> None:
         _seed_topic(mock_config)
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(find_concepts("tkg"))
+            result = unwrap_result(find_concepts("tkg"))
         assert result["count"] == 3
         # Sorted by source_count desc
         assert result["results"][0]["name"] == "Rotational Embeddings"
@@ -144,7 +145,7 @@ class TestFindConcepts:
                 + "\n"
             )
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(find_concepts("tkg", contested_only=True))
+            result = unwrap_result(find_concepts("tkg", contested_only=True))
         assert result["count"] == 1
         assert result["results"][0]["name"] == "Disputed Method"
 
@@ -153,7 +154,7 @@ class TestFindConcepts:
         _seed_topic(mock_config)
 
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(find_concepts("tkg", limit=limit))
+            result = unwrap_result(find_concepts("tkg", limit=limit))
 
         assert result["status"] == "error"
         assert "positive integer" in result["error"]
@@ -175,34 +176,34 @@ class TestFindConcepts:
             patch("distill.mcp.server._config", return_value=mock_config),
             patch("distill.mcp.tools.concepts._read_jsonl", side_effect=[rows, []]),
         ):
-            result = json.loads(find_concepts("tkg", limit=10_000))
+            result = unwrap_result(find_concepts("tkg", limit=10_000))
 
         assert result["count"] == 100
 
     def test_query_substring_match(self, mock_config: DistillConfig) -> None:
         _seed_topic(mock_config)
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(find_concepts("tkg", query="rotation"))
+            result = unwrap_result(find_concepts("tkg", query="rotation"))
         assert result["count"] == 1
         assert result["results"][0]["name"] == "Rotational Embeddings"
 
     def test_kind_filter(self, mock_config: DistillConfig) -> None:
         _seed_topic(mock_config)
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(find_concepts("tkg", kind="vendor"))
+            result = unwrap_result(find_concepts("tkg", kind="vendor"))
         assert result["count"] == 1
         assert result["results"][0]["name"] == "OpenAI"
 
     def test_path_uses_entities_dir_for_entities(self, mock_config: DistillConfig) -> None:
         _seed_topic(mock_config)
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(find_concepts("tkg", kind="vendor"))
+            result = unwrap_result(find_concepts("tkg", kind="vendor"))
         assert "entities/openai.md" in result["results"][0]["path"]
 
     def test_limit_applied(self, mock_config: DistillConfig) -> None:
         _seed_topic(mock_config)
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(find_concepts("tkg", limit=1))
+            result = unwrap_result(find_concepts("tkg", limit=1))
         assert result["count"] == 1
 
 
@@ -210,13 +211,13 @@ class TestReadConcept:
     def test_reads_concept_strips_frontmatter(self, mock_config: DistillConfig) -> None:
         _seed_topic(mock_config)
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(read_concept("topics/tkg/concepts/rotational_embedding.md"))
+            result = unwrap_result(read_concept("topics/tkg/concepts/rotational_embedding.md"))
         assert "type: concept" not in result["content"]  # frontmatter stripped
         assert "Rotational Embeddings" in result["content"]
 
     def test_absolute_path_rejected(self, mock_config: DistillConfig) -> None:
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(read_concept("/etc/passwd"))
+            result = unwrap_result(read_concept("/etc/passwd"))
         assert result["status"] == "error"
 
     def test_non_concept_path_rejected(self, mock_config: DistillConfig) -> None:
@@ -224,7 +225,7 @@ class TestReadConcept:
         rogue = topic_dir / "rogue.md"
         rogue.write_text("body", encoding="utf-8")
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(read_concept("topics/tkg/rogue.md"))
+            result = unwrap_result(read_concept("topics/tkg/rogue.md"))
         assert result["status"] == "error"
         assert "concept" in result["error"].lower()
 
@@ -244,7 +245,7 @@ class TestReadConcept:
         with patch("distill.mcp.server._config", return_value=mock_config):
             # The raw string contains '/concepts/' but the resolved path
             # is topics/tkg/secret.md -- outside concepts/.
-            result = json.loads(read_concept("topics/tkg/concepts/../secret.md"))
+            result = unwrap_result(read_concept("topics/tkg/concepts/../secret.md"))
         assert result["status"] == "error"
         assert "private corpus data" not in result.get("content", "")
 
@@ -255,13 +256,15 @@ class TestReadConcept:
         ops_dir.mkdir(parents=True)
         (ops_dir / "task.md").write_text("private prompt payload", encoding="utf-8")
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(read_concept("topics/tkg/concepts/../../../.distill/tasks/task.md"))
+            result = unwrap_result(
+                read_concept("topics/tkg/concepts/../../../.distill/tasks/task.md")
+            )
         assert result["status"] == "error"
         assert "private prompt payload" not in result.get("content", "")
 
     def test_missing_file_error(self, mock_config: DistillConfig) -> None:
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(read_concept("topics/ghost/concepts/x.md"))
+            result = unwrap_result(read_concept("topics/ghost/concepts/x.md"))
         assert result["status"] == "error"
 
     def test_resolver_result_outside_library_is_rejected(
@@ -273,16 +276,18 @@ class TestReadConcept:
             patch("distill.mcp.server._config", return_value=mock_config),
             patch("distill.mcp.tools.concepts.resolve_within_library", return_value=outside),
         ):
-            result = json.loads(read_concept("topics/tkg/concepts/outside.md"))
-        assert result == {"status": "error", "error": "Path is not a concept or entity note."}
+            result = unwrap_result(read_concept("topics/tkg/concepts/outside.md"))
+        assert result["outcome"] == "error"
+        assert result["error"] == "Path is not a concept or entity note."
 
     def test_invalid_utf8_note_returns_bounded_error(self, mock_config: DistillConfig) -> None:
         _seed_topic(mock_config)
         note = mock_config.topic_dir("tkg") / "concepts" / "rotational_embedding.md"
         note.write_bytes(b"\xff")
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(read_concept("topics/tkg/concepts/rotational_embedding.md"))
-        assert result == {"status": "error", "error": "Cannot read concept or entity note."}
+            result = unwrap_result(read_concept("topics/tkg/concepts/rotational_embedding.md"))
+        assert result["outcome"] == "error"
+        assert result["error"] == "Cannot read concept or entity note."
         assert note.is_file()
 
     def test_note_open_error_returns_bounded_error(self, mock_config: DistillConfig) -> None:
@@ -291,9 +296,10 @@ class TestReadConcept:
             patch("distill.mcp.server._config", return_value=mock_config),
             patch("distill.library.confined.os.open", side_effect=PermissionError("denied")),
         ):
-            result = json.loads(read_concept("topics/tkg/concepts/rotational_embedding.md"))
+            result = unwrap_result(read_concept("topics/tkg/concepts/rotational_embedding.md"))
 
-        assert result == {"status": "error", "error": "Cannot read concept or entity note."}
+        assert result["outcome"] == "error"
+        assert result["error"] == "Cannot read concept or entity note."
 
     def test_rejects_hardlinked_note(self, mock_config: DistillConfig, tmp_path: Path) -> None:
         _seed_topic(mock_config)
@@ -307,7 +313,7 @@ class TestReadConcept:
             pytest.skip(f"hard-link creation unavailable: {exc}")
 
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(read_concept("topics/tkg/concepts/rotational_embedding.md"))
+            result = unwrap_result(read_concept("topics/tkg/concepts/rotational_embedding.md"))
 
         assert result["status"] == "error"
         assert "private hard-linked note" not in json.dumps(result)
@@ -324,7 +330,7 @@ class TestReadConcept:
             patch("distill.mcp.server._config", return_value=mock_config),
             patch("distill.library.confined.os.open", return_value=outside_descriptor),
         ):
-            result = json.loads(read_concept("topics/tkg/concepts/rotational_embedding.md"))
+            result = unwrap_result(read_concept("topics/tkg/concepts/rotational_embedding.md"))
 
         assert result["status"] == "error"
         assert "private swapped note" not in json.dumps(result)
@@ -337,9 +343,10 @@ class TestReadConcept:
             patch("distill.mcp.server._config", return_value=mock_config),
             patch("distill.mcp.tools.concepts._MAX_CONCEPT_FILE_BYTES", 1),
         ):
-            result = json.loads(read_concept("topics/tkg/concepts/rotational_embedding.md"))
+            result = unwrap_result(read_concept("topics/tkg/concepts/rotational_embedding.md"))
 
-        assert result == {"status": "error", "error": "Cannot read concept or entity note."}
+        assert result["outcome"] == "error"
+        assert result["error"] == "Cannot read concept or entity note."
 
     def test_library_under_concepts_ancestor_does_not_bypass_guard(self, tmp_path: Path) -> None:
         """library_dir under an absolute ancestor named 'concepts' must not
@@ -366,11 +373,11 @@ class TestReadConcept:
                 ("topics/tkg/secret.md", "private corpus data"),
                 (".distill/tasks/task.md", "private prompt payload"),
             ]:
-                result = json.loads(read_concept(path))
+                result = unwrap_result(read_concept(path))
                 assert result["status"] == "error", f"{path} should be rejected"
                 assert sentinel not in result.get("content", "")
             # Sanity: legitimate playbook reads still work under the same config
-            ok = json.loads(read_concept("topics/tkg/concepts/rotational_embedding.md"))
+            ok = unwrap_result(read_concept("topics/tkg/concepts/rotational_embedding.md"))
             assert "Rotational Embeddings" in ok["content"]
 
     def test_library_under_entities_ancestor_does_not_bypass_guard(self, tmp_path: Path) -> None:
@@ -382,7 +389,7 @@ class TestReadConcept:
         topic_dir = config.topic_dir("tkg")
         (topic_dir / "secret.md").write_text("private corpus data", encoding="utf-8")
         with patch("distill.mcp.server._config", return_value=config):
-            result = json.loads(read_concept("topics/tkg/secret.md"))
+            result = unwrap_result(read_concept("topics/tkg/secret.md"))
         assert result["status"] == "error"
         assert "private corpus data" not in result.get("content", "")
 
@@ -397,7 +404,7 @@ class TestReadConcept:
         hist.parent.mkdir(parents=True)
         hist.write_text("snapshot body", encoding="utf-8")
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(
+            result = unwrap_result(
                 read_concept("topics/tkg/.history/rotational_embedding/2026-05-15T00-00-00.md")
             )
         assert result["status"] == "error"
@@ -409,7 +416,7 @@ class TestReadConcept:
         sidecar = topic_dir / "concepts" / "stash.txt"
         sidecar.write_text("not a note", encoding="utf-8")
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(read_concept("topics/tkg/concepts/stash.txt"))
+            result = unwrap_result(read_concept("topics/tkg/concepts/stash.txt"))
         assert result["status"] == "error"
         assert "not a note" not in result.get("content", "")
 
@@ -418,7 +425,7 @@ class TestReadConcept:
         rogue = mock_config.library_dir / "README.md"
         rogue.write_text("library root readme", encoding="utf-8")
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(read_concept("README.md"))
+            result = unwrap_result(read_concept("README.md"))
         assert result["status"] == "error"
         assert "library root readme" not in result.get("content", "")
 
@@ -431,7 +438,7 @@ class TestContestedRetrieval:
     def test_contested_only_filter(self, mock_config: DistillConfig) -> None:
         _seed_topic(mock_config)
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(find_concepts("tkg", contested_only=True))
+            result = unwrap_result(find_concepts("tkg", contested_only=True))
         assert result["count"] == 1
         assert result["results"][0]["name"] == "Disputed Method"
         assert result["results"][0]["contested"] is True
@@ -500,13 +507,13 @@ def _build_history(topic_dir: Path, *, include_third: bool = False) -> None:
 class TestConceptHistory:
     def test_missing_topic_errors(self, mock_config: DistillConfig) -> None:
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(concept_history("ghost", "x"))
+            result = unwrap_result(concept_history("ghost", "x"))
         assert result["status"] == "error"
 
     def test_lists_history_steps(self, mock_config: DistillConfig) -> None:
         _build_history(mock_config.topic_dir("tkg"))
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(concept_history("tkg", "rotational_embedding"))
+            result = unwrap_result(concept_history("tkg", "rotational_embedding"))
         assert result["snapshot_count"] == 1
         assert result["has_live_note"] is True
         assert result["history"][0]["timestamp"] == "2026-05-29T08:10:31Z"
@@ -515,11 +522,9 @@ class TestConceptHistory:
     def test_existing_topic_without_matching_note_errors(self, mock_config: DistillConfig) -> None:
         _seed_topic(mock_config)
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(concept_history("tkg", "missing"))
-        assert result == {
-            "status": "error",
-            "error": "No note for slug 'missing' in topic 'tkg'.",
-        }
+            result = unwrap_result(concept_history("tkg", "missing"))
+        assert result["outcome"] == "error"
+        assert result["error"] == "No note for slug 'missing' in topic 'tkg'."
 
     def test_snapshot_only_history_has_no_forward_transition(
         self, mock_config: DistillConfig
@@ -528,14 +533,12 @@ class TestConceptHistory:
         _build_history(topic_dir, include_third=True)
         (topic_dir / "concepts" / "rotational_embedding.md").unlink()
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(concept_history("tkg", "rotational_embedding"))
+            result = unwrap_result(concept_history("tkg", "rotational_embedding"))
         assert result["has_live_note"] is False
         assert result["snapshot_count"] == 2
-        assert result["history"][0] == {
-            "timestamp": "2026-05-30T09:20:42Z",
-            "replaced_by": None,
-            "change": None,
-        }
+        assert result["history"][0]["timestamp"] == "2026-05-30T09:20:42Z"
+        assert result["history"][0].get("replaced_by") is None
+        assert result["history"][0].get("change") is None
         assert result["history"][1]["timestamp"] == "2026-05-29T08:10:31Z"
         assert result["history"][1]["replaced_by"] == "2026-05-30T09:20:42Z"
         assert "+1 source" in result["history"][1]["change"]
@@ -545,7 +548,7 @@ class TestConceptDiff:
     def test_snapshot_vs_current(self, mock_config: DistillConfig) -> None:
         _build_history(mock_config.topic_dir("tkg"))
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(concept_diff("tkg", "rotational_embedding"))
+            result = unwrap_result(concept_diff("tkg", "rotational_embedding"))
         assert result["sources_added"] == ["C"]
         assert result["old"] == "2026-05-29T08:10:31Z"
         assert result["new"] == "current"
@@ -564,10 +567,10 @@ class TestConceptDiff:
 
         with patch("distill.mcp.server._config", return_value=mock_config):
             responses = [
-                json.loads(concept_diff("linked", "rotational_embedding")),
-                json.loads(concept_history("linked", "rotational_embedding")),
-                json.loads(find_concepts("linked")),
-                json.loads(read_concept("topics/linked/concepts/rotational_embedding.md")),
+                unwrap_result(concept_diff("linked", "rotational_embedding")),
+                unwrap_result(concept_history("linked", "rotational_embedding")),
+                unwrap_result(find_concepts("linked")),
+                unwrap_result(read_concept("topics/linked/concepts/rotational_embedding.md")),
             ]
 
         assert not linked_topic.resolve().is_relative_to(mock_config.library_dir.resolve())
@@ -587,8 +590,8 @@ class TestConceptDiff:
             pytest.skip(f"symlink creation unavailable: {exc}")
 
         with patch("distill.mcp.server._config", return_value=mock_config):
-            history_result = json.loads(concept_history("tkg", "requested_slug"))
-            diff_result = json.loads(concept_diff("tkg", "requested_slug"))
+            history_result = unwrap_result(concept_history("tkg", "requested_slug"))
+            diff_result = unwrap_result(concept_diff("tkg", "requested_slug"))
 
         assert history_result["status"] == "error"
         assert diff_result["status"] == "error"
@@ -611,8 +614,8 @@ class TestConceptDiff:
             pytest.skip(f"directory symlink creation unavailable: {exc}")
 
         with patch("distill.mcp.server._config", return_value=mock_config):
-            history_result = json.loads(concept_history("tkg", "rotational_embedding"))
-            diff_result = json.loads(concept_diff("tkg", "rotational_embedding"))
+            history_result = unwrap_result(concept_history("tkg", "rotational_embedding"))
+            diff_result = unwrap_result(concept_diff("tkg", "rotational_embedding"))
 
         assert history_result["status"] == "error"
         assert diff_result["status"] == "error"
@@ -638,7 +641,7 @@ class TestConceptDiff:
             pytest.skip(f"symlink creation unavailable: {exc}")
 
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(concept_diff("tkg", "rotational_embedding", *args))
+            result = unwrap_result(concept_diff("tkg", "rotational_embedding", *args))
 
         assert result["status"] == "error"
         assert "private outside note" not in json.dumps(result)
@@ -646,31 +649,30 @@ class TestConceptDiff:
     def test_unknown_timestamp_errors(self, mock_config: DistillConfig) -> None:
         _build_history(mock_config.topic_dir("tkg"))
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(
+            result = unwrap_result(
                 concept_diff("tkg", "rotational_embedding", "1999-01-01", "2000-01-01")
             )
         assert result["status"] == "error"
 
     def test_missing_topic_and_missing_note_errors(self, mock_config: DistillConfig) -> None:
         with patch("distill.mcp.server._config", return_value=mock_config):
-            missing_topic = json.loads(concept_diff("ghost", "missing"))
-        assert missing_topic == {"status": "error", "error": "Topic 'ghost' not found."}
+            missing_topic = unwrap_result(concept_diff("ghost", "missing"))
+        assert missing_topic["outcome"] == "error"
+        assert missing_topic["error"] == "Topic 'ghost' not found."
 
         _seed_topic(mock_config)
         with patch("distill.mcp.server._config", return_value=mock_config):
-            missing_note = json.loads(concept_diff("tkg", "missing"))
-        assert missing_note == {
-            "status": "error",
-            "error": "No note for slug 'missing' in topic 'tkg'.",
-        }
+            missing_note = unwrap_result(concept_diff("tkg", "missing"))
+        assert missing_note["outcome"] == "error"
+        assert missing_note["error"] == "No note for slug 'missing' in topic 'tkg'."
 
     def test_snapshot_only_diff_requires_two_timestamps(self, mock_config: DistillConfig) -> None:
         topic_dir = mock_config.topic_dir("tkg")
         _build_history(topic_dir, include_third=True)
         (topic_dir / "concepts" / "rotational_embedding.md").unlink()
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(concept_diff("tkg", "rotational_embedding"))
-            between = json.loads(
+            result = unwrap_result(concept_diff("tkg", "rotational_embedding"))
+            between = unwrap_result(
                 concept_diff(
                     "tkg",
                     "rotational_embedding",
@@ -678,7 +680,8 @@ class TestConceptDiff:
                     "2026-05-30T09:20:42Z",
                 )
             )
-        assert result == {"status": "error", "error": "No live note; pass two timestamps."}
+        assert result["outcome"] == "error"
+        assert result["error"] == "No live note; pass two timestamps."
         assert between["old"] == "2026-05-29T08:10:31Z"
         assert between["new"] == "2026-05-30T09:20:42Z"
         assert between["sources_added"] == ["C"]
@@ -688,25 +691,25 @@ class TestConceptDiff:
     ) -> None:
         _seed_topic(mock_config)
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(concept_diff("tkg", "rotational_embedding"))
-        assert result == {
-            "topic": "tkg",
-            "slug": "rotational_embedding",
-            "message": "No history snapshots yet; nothing to diff.",
-        }
+            result = unwrap_result(concept_diff("tkg", "rotational_embedding"))
+        assert result["outcome"] == "empty"
+        assert result["topic"] == "tkg"
+        assert result["slug"] == "rotational_embedding"
+        assert result["message"] == "No history snapshots yet; nothing to diff."
 
     def test_one_unknown_timestamp_errors(self, mock_config: DistillConfig) -> None:
         _build_history(mock_config.topic_dir("tkg"))
         with patch("distill.mcp.server._config", return_value=mock_config):
-            result = json.loads(concept_diff("tkg", "rotational_embedding", "unknown"))
-        assert result == {"status": "error", "error": "No snapshot matching 'unknown'."}
+            result = unwrap_result(concept_diff("tkg", "rotational_embedding", "unknown"))
+        assert result["outcome"] == "error"
+        assert result["error"] == "No snapshot matching 'unknown'."
 
     def test_two_snapshots_and_explicit_single_snapshot_diff(
         self, mock_config: DistillConfig
     ) -> None:
         _build_history(mock_config.topic_dir("tkg"), include_third=True)
         with patch("distill.mcp.server._config", return_value=mock_config):
-            between = json.loads(
+            between = unwrap_result(
                 concept_diff(
                     "tkg",
                     "rotational_embedding",
@@ -714,7 +717,7 @@ class TestConceptDiff:
                     "2026-05-30T09:20:42Z",
                 )
             )
-            to_current = json.loads(
+            to_current = unwrap_result(
                 concept_diff("tkg", "rotational_embedding", "2026-05-29T08:10:31Z")
             )
         assert between["old"] == "2026-05-29T08:10:31Z"

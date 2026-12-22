@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-import json
 
 import pytest
+
+from tests.unit.mcp._result_view import unwrap_result
 
 
 def _invoke(fn, *args, **kwargs):
@@ -48,7 +49,7 @@ def test_write_tools_refuse_in_read_only(monkeypatch, module_name, tool_name, ar
     module = importlib.import_module(module_name)
     tool = getattr(module, tool_name)
 
-    result = json.loads(_invoke(tool, *args))
+    result = unwrap_result(_invoke(tool, *args))
 
     assert result["status"] == "read_only"
     assert tool_name in result["error"]
@@ -74,7 +75,7 @@ def test_read_surface_stays_available_in_read_only(monkeypatch, tmp_path):
     d.mkdir(parents=True)
     (d / "p1_Insights.md").write_text("---\n---\n\nfindable text body", encoding="utf-8")
 
-    result = json.loads(find_insights("t", "findable"))
+    result = unwrap_result(find_insights("t", "findable"))
 
     assert "results" in result
     assert result["count"] >= 1
@@ -89,7 +90,7 @@ def test_site_batch_preview_allowed_in_read_only(monkeypatch, tmp_path):
     config = DistillConfig(xai_api_key="", distill_output_dir=tmp_path / "library")
     monkeypatch.setattr(_server, "_config", lambda: config)
 
-    result = json.loads(
+    result = unwrap_result(
         asyncio.run(site_batch("t", urls=["https://example.com/guide"], preview=True))
     )
 
@@ -111,5 +112,5 @@ def test_write_tools_proceed_when_not_read_only(monkeypatch):
     config = DistillConfig(xai_api_key="", distill_output_dir=Path("nonexistent-lib"))
     monkeypatch.setattr(_server, "_config", lambda: config)
 
-    result = json.loads(ask("t", "q"))
+    result = unwrap_result(ask("t", "q"))
     assert result.get("status") != "read_only"  # reached the body's own checks

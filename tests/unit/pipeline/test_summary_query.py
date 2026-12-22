@@ -16,6 +16,7 @@ from distill.llm.router import LLM_Response
 from distill.pipeline import summary_query as sq_mod
 from distill.pipeline.costs import CostTracker
 from distill.pipeline.summary_query import QuerySummary
+from tests.unit.mcp._result_view import unwrap_result
 
 
 @pytest.fixture
@@ -443,7 +444,7 @@ class TestMcpTools:
 
         monkeypatch.setattr(_server, "_config", lambda: config)
 
-        result = json.loads(list_topics())
+        result = unwrap_result(list_topics())
 
         assert result["topics"] == []
         assert result["count"] == 0
@@ -463,7 +464,7 @@ class TestMcpTools:
         )
         config.topic_dir("empty").mkdir(parents=True)
 
-        result = json.loads(list_topics())
+        result = unwrap_result(list_topics())
 
         assert result["count"] == 1
         assert result["topics"] == [
@@ -486,7 +487,7 @@ class TestMcpTools:
         from distill.mcp.tools.summaries import find_insights_summary
 
         monkeypatch.setenv("DISTILL_MCP_READ_ONLY", "1")
-        result = json.loads(find_insights_summary("t", "q"))
+        result = unwrap_result(find_insights_summary("t", "q"))
         assert result["status"] == "read_only"
 
     def test_find_insights_summary_no_model(self, tmp_path, monkeypatch):
@@ -497,7 +498,7 @@ class TestMcpTools:
         config = DistillConfig(xai_api_key=SecretStr(""), distill_output_dir=tmp_path / "library")
         monkeypatch.setattr(_server, "_config", lambda: config)
 
-        result = json.loads(find_insights_summary("t", "q"))
+        result = unwrap_result(find_insights_summary("t", "q"))
 
         assert result["status"] == "error"
         assert "model" in result["error"].lower()
@@ -509,7 +510,7 @@ class TestMcpTools:
         self._enable_model(monkeypatch)
         monkeypatch.setattr(_server, "_config", lambda: config)
 
-        result = json.loads(find_insights_summary("missing", "q"))
+        result = unwrap_result(find_insights_summary("missing", "q"))
 
         assert result["status"] == "error"
         assert "not found" in result["error"]
@@ -523,7 +524,7 @@ class TestMcpTools:
         config.topic_dir("t").mkdir(parents=True)
 
         with patch("distill.pipeline.summary_query.summarize_query", return_value=None):
-            result = json.loads(find_insights_summary("t", "q"))
+            result = unwrap_result(find_insights_summary("t", "q"))
 
         assert result["status"] == "no_matches"
 
@@ -545,7 +546,7 @@ class TestMcpTools:
             patch("distill.pipeline.summary_query.summarize_query", return_value=summary),
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
         ):
-            result = json.loads(find_insights_summary("t", "grounding", max_tokens=4000))
+            result = unwrap_result(find_insights_summary("t", "grounding", max_tokens=4000))
 
         assert result["summary"] == summary.summary
         assert result["sources"] == summary.sources
@@ -572,7 +573,7 @@ class TestMcpTools:
             patch("distill.pipeline.summary_query.summarize_query", return_value=summary),
             patch("distill.mcp.server._cost_summary", return_value=_FAKE_COST),
         ):
-            result = json.loads(find_insights_summary("t", "grounding", max_tokens=4000))
+            result = unwrap_result(find_insights_summary("t", "grounding", max_tokens=4000))
 
         assert result["status"] == "refused"
         assert "no valid source citations" in result["error"]
@@ -594,8 +595,8 @@ class TestMcpTools:
             return
 
         with patch("distill.pipeline.summary_query.summarize_query", side_effect=capture):
-            json.loads(find_insights_summary("t", "q", max_tokens=100))
-            json.loads(find_insights_summary("t", "q", max_tokens=99_999))
+            unwrap_result(find_insights_summary("t", "q", max_tokens=100))
+            unwrap_result(find_insights_summary("t", "q", max_tokens=99_999))
 
         assert seen == [500, 16_000]
 
@@ -605,7 +606,7 @@ class TestMcpTools:
 
         monkeypatch.setattr(_server, "_config", lambda: config)
 
-        result = json.loads(list_topic_summary("missing"))
+        result = unwrap_result(list_topic_summary("missing"))
 
         assert result["status"] == "error"
         assert "not found" in result["error"]
@@ -631,7 +632,7 @@ class TestMcpTools:
         os.utime(older, (1_000_000, 1_000_000))
         os.utime(newer, (2_000_000, 2_000_000))
 
-        result = json.loads(list_topic_summary("t"))
+        result = unwrap_result(list_topic_summary("t"))
 
         assert "Newest corpus synthesis paragraph wins." in result["summary"]
         assert result["from"] == "t_Corpus_Synthesis.md"
@@ -658,7 +659,7 @@ class TestMcpTools:
         except OSError as exc:
             pytest.skip(f"symlinks unavailable: {exc}")
 
-        result = json.loads(list_topic_summary("t"))
+        result = unwrap_result(list_topic_summary("t"))
 
         assert result["status"] == "degraded"
         assert result["from"] == older.name
@@ -691,7 +692,7 @@ class TestMcpTools:
             pytest.skip(f"hardlinks unavailable: {exc}")
         os.utime(outside, (2_000_000, 2_000_000))
 
-        result = json.loads(list_topic_summary("t"))
+        result = unwrap_result(list_topic_summary("t"))
 
         assert result["status"] == "degraded"
         assert result["from"] == older.name
@@ -712,7 +713,7 @@ class TestMcpTools:
         monkeypatch.setattr(summaries_mod, "_MAX_SYNTHESIS_FILE_BYTES", len(text.encode("utf-8")))
         monkeypatch.setattr(summaries_mod, "_MAX_SYNTHESIS_PREFIX_CHARS", len(text))
 
-        result = json.loads(summaries_mod.list_topic_summary("t"))
+        result = unwrap_result(summaries_mod.list_topic_summary("t"))
 
         assert result["status"] == "ok"
         assert result["summary"] == "Résumé 量子 synthesis."
@@ -731,7 +732,7 @@ class TestMcpTools:
         synth.write_text("---\n---\n\nOversized synthesis.\n", encoding="utf-8")
         monkeypatch.setattr(summaries_mod, "_MAX_SYNTHESIS_FILE_BYTES", 8)
 
-        oversized = json.loads(summaries_mod.list_topic_summary("t"))
+        oversized = unwrap_result(summaries_mod.list_topic_summary("t"))
 
         assert oversized["status"] == "unavailable"
         assert oversized["evidence"]["reason"] == "oversized"
@@ -739,7 +740,7 @@ class TestMcpTools:
 
         synth.write_bytes(b"---\n---\n\n\xff")
         monkeypatch.setattr(summaries_mod, "_MAX_SYNTHESIS_FILE_BYTES", 64)
-        corrupt = json.loads(summaries_mod.list_topic_summary("t"))
+        corrupt = unwrap_result(summaries_mod.list_topic_summary("t"))
 
         assert corrupt["status"] == "unavailable"
         assert corrupt["evidence"]["reason"] == "unreadable"
@@ -779,7 +780,7 @@ class TestMcpTools:
 
         monkeypatch.setattr(summaries_mod, "read_confined_text_prefix", flaky_reader)
 
-        result = json.loads(list_topic_summary("t"))
+        result = unwrap_result(list_topic_summary("t"))
 
         assert "Readable paper synthesis paragraph after read failure." in result["summary"]
         assert result["from"] == "t_Paper_Synthesis.md"
@@ -798,7 +799,7 @@ class TestMcpTools:
             encoding="utf-8",
         )
 
-        result = json.loads(list_topic_summary("t"))
+        result = unwrap_result(list_topic_summary("t"))
 
         assert result["status"] == "unavailable"
         assert result["evidence"]["reason"] == "no_summary_text"
@@ -820,7 +821,7 @@ class TestMcpTools:
             encoding="utf-8",
         )
 
-        result = json.loads(list_topic_summary("t"))
+        result = unwrap_result(list_topic_summary("t"))
 
         assert "grounding checkers" in result["summary"]
         assert result["insights"] == 1
@@ -834,7 +835,7 @@ class TestMcpTools:
         monkeypatch.setattr(_server, "_config", lambda: config)
         _seed(config)
 
-        result = json.loads(list_topic_summary("t"))
+        result = unwrap_result(list_topic_summary("t"))
 
         assert "No synthesis artifact yet" in result["summary"]
         assert result["insights"] == 1

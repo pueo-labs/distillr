@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import Annotated
 
 from pydantic import Field
@@ -11,6 +10,14 @@ from pydantic import Field
 from distill.library.confined import read_confined_text
 from distill.library.insights import insight_content_sha256
 from distill.library.paths import strip_frontmatter
+from distill.mcp.results import (
+    DeliveredRange,
+    FindInsightsData,
+    FindInsightsResult,
+    InsightSearchHit,
+    ReadInsightData,
+    ReadInsightResult,
+)
 from distill.mcp.server import (
     READ_TOOL_ANNOTATIONS,
     agent_safe_error,
@@ -51,7 +58,7 @@ def find_insights(
     topic: str,
     query: Annotated[str, Field(min_length=1, max_length=MAX_SEARCH_QUERY_CHARS)],
     limit: Annotated[int, Field(ge=1, le=MAX_SEARCH_RESULTS)] = 10,
-) -> str:
+) -> FindInsightsResult:
     """Search topic corpus; return ranked path/preview/score tuples.
 
     Args:
@@ -69,12 +76,10 @@ def find_insights(
             topics_dir = config.topics_dir()
             if topics_dir.exists():
                 available = [d.name for d in topics_dir.iterdir() if d.is_dir()]
-            return json.dumps(
-                {
-                    "status": "error",
-                    "error": f"Topic '{topic}' not found. Available: {', '.join(available) or 'none'}",
-                },
-                indent=2,
+            return FindInsightsResult(
+                outcome="error",
+                reason="error",
+                error=f"Topic '{topic}' not found. Available: {', '.join(available) or 'none'}",
             )
 
     try:
@@ -84,41 +89,40 @@ def find_insights(
             else search_corpus(config, topic, query, limit=limit)
         )
     except ValueError as exc:
-        return json.dumps(
-            {"status": "error", "error": agent_safe_error(exc)},
-            indent=2,
-        )
+        return FindInsightsResult(outcome="error", reason="error", error=agent_safe_error(exc))
 
     if not results:
-        return json.dumps(
-            {
-                "results": [],
-                "count": 0,
-                "topic": topic,
-                "message": f"No results found for '{query}' in topic '{topic}'.",
-                "content_sha256_meaning": LOGICAL_DIGEST_MEANING,
-            },
-            indent=2,
+        return FindInsightsResult(
+            outcome="empty",
+            reason="no_matches",
+            message=f"No results found for '{query}' in topic '{topic}'.",
+            data=FindInsightsData(
+                results=[],
+                count=0,
+                topic=topic,
+                content_sha256_meaning=LOGICAL_DIGEST_MEANING,
+            ),
         )
 
-    return json.dumps(
-        {
-            "results": [
-                {
-                    "path": r.path,
-                    "preview": r.preview,
-                    "score": round(r.score, 3),
-                    "artifact_type": r.artifact_type,
-                    "origin": r.origin,
-                    "content_sha256": r.content_sha256,
-                }
+    return FindInsightsResult(
+        outcome="ok",
+        reason="ok",
+        data=FindInsightsData(
+            results=[
+                InsightSearchHit(
+                    path=r.path,
+                    preview=r.preview,
+                    score=round(r.score, 3),
+                    artifact_type=r.artifact_type,
+                    origin=r.origin,
+                    content_sha256=r.content_sha256,
+                )
                 for r in results
             ],
-            "count": len(results),
-            "topic": topic,
-            "content_sha256_meaning": LOGICAL_DIGEST_MEANING,
-        },
-        indent=2,
+            count=len(results),
+            topic=topic,
+            content_sha256_meaning=LOGICAL_DIGEST_MEANING,
+        ),
     )
 
 
@@ -133,7 +137,7 @@ def read_insight(
         str | None,
         Field(pattern=r"^[0-9a-f]{64}$", min_length=64, max_length=64),
     ] = None,
-) -> str:
+) -> ReadInsightResult:
     """Read artifact content by path, optionally filtered to a section.
 
     Args:
@@ -143,36 +147,30 @@ def read_insight(
     """
     config = load_config()
     if not path or len(path) > _MAX_READ_INSIGHT_PATH_CHARS:
-        return json.dumps(
-            {"status": "error", "error": "Artifact path is empty or too long."},
-            indent=2,
+        return ReadInsightResult(
+            outcome="error", reason="error", error="Artifact path is empty or too long."
         )
     if section is not None and (
         not section.strip() or len(section) > _MAX_READ_INSIGHT_SECTION_CHARS
     ):
-        return json.dumps(
-            {"status": "error", "error": "Section name is empty or too long."},
-            indent=2,
+        return ReadInsightResult(
+            outcome="error", reason="error", error="Section name is empty or too long."
         )
     if expected_content_sha256 is not None and not expected_digest_is_valid(
         expected_content_sha256
     ):
-        return json.dumps(
-            {
-                "status": "error",
-                "error": "Expected digest must be 64 lowercase hexadecimal characters.",
-            },
-            indent=2,
+        return ReadInsightResult(
+            outcome="error",
+            reason="error",
+            error="Expected digest must be 64 lowercase hexadecimal characters.",
         )
     full_path = resolve_within_library(config.library_dir, path)
 
     if full_path is None or not is_corpus_artifact_path(config, full_path):
-        return json.dumps(
-            {
-                "status": "error",
-                "error": "Path must identify a Markdown artifact inside library/topics.",
-            },
-            indent=2,
+        return ReadInsightResult(
+            outcome="error",
+            reason="error",
+            error="Path must identify a Markdown artifact inside library/topics.",
         )
 
     raw = read_confined_text(
@@ -181,30 +179,29 @@ def read_insight(
         max_bytes=_MAX_READ_INSIGHT_BYTES,
     )
     if raw is None:
-        return json.dumps(
-            {
-                "status": "error",
-                "error": "Artifact is missing, unsafe, unreadable, or exceeds the read limit.",
-            },
-            indent=2,
+        return ReadInsightResult(
+            outcome="error",
+            reason="error",
+            error="Artifact is missing, unsafe, unreadable, or exceeds the read limit.",
         )
 
     evidence = evidence_for_snapshot(config, path, full_path, raw)
     digest = insight_content_sha256(raw)
     if expected_content_sha256 is not None and expected_content_sha256 != digest:
-        return json.dumps(
-            {
-                "status": "conflict",
-                "error": (
-                    "The artifact no longer matches the expected logical digest. "
-                    "The earlier snapshot was not delivered."
-                ),
-                "path": path,
-                "expected_content_sha256": expected_content_sha256,
-                "content_sha256": digest,
-                "evidence": evidence,
-            },
-            indent=2,
+        return ReadInsightResult(
+            outcome="refused",
+            reason="conflict",
+            retryable=True,
+            error=(
+                "The artifact no longer matches the expected logical digest. "
+                "The earlier snapshot was not delivered."
+            ),
+            data=ReadInsightData(
+                path=path,
+                expected_content_sha256=expected_content_sha256,
+                content_sha256=digest,
+                evidence=evidence,
+            ),
         )
 
     body = strip_frontmatter(raw)
@@ -212,41 +209,44 @@ def read_insight(
     if section:
         content, found, appended_xrefs = extract_section_with_xrefs(body, section)
         if not found:
-            return json.dumps(
-                {
-                    "status": "error",
-                    "error": f"Section '{section}' was not found.",
-                    "path": path,
-                    "section": section,
-                    "section_found": False,
-                    "evidence": evidence,
-                },
-                indent=2,
+            return ReadInsightResult(
+                outcome="error",
+                reason="error",
+                error=f"Section '{section}' was not found.",
+                data=ReadInsightData(
+                    path=path,
+                    section=section,
+                    section_found=False,
+                    evidence=evidence,
+                ),
             )
         content, truncated = _bounded_content(content)
-        result: dict[str, object] = {
-            "path": path,
-            "content": content,
-            "section": section,
-            "section_found": True,
-            "truncated": truncated,
-            "evidence": evidence,
-            "delivered": _delivered("section", section, truncated, digest),
-        }
-        if appended_xrefs:
-            result["appended_xref_sections"] = list(appended_xrefs)
-        return json.dumps(result, indent=2)
+        return ReadInsightResult(
+            outcome="ok",
+            reason="ok",
+            data=ReadInsightData(
+                path=path,
+                content=content,
+                section=section,
+                section_found=True,
+                truncated=truncated,
+                evidence=evidence,
+                delivered=_delivered("section", section, truncated, digest),
+                appended_xref_sections=list(appended_xrefs),
+            ),
+        )
 
     content, truncated = _bounded_content(body)
-    return json.dumps(
-        {
-            "path": path,
-            "content": content,
-            "truncated": truncated,
-            "evidence": evidence,
-            "delivered": _delivered("body", None, truncated, digest),
-        },
-        indent=2,
+    return ReadInsightResult(
+        outcome="ok",
+        reason="ok",
+        data=ReadInsightData(
+            path=path,
+            content=content,
+            truncated=truncated,
+            evidence=evidence,
+            delivered=_delivered("body", None, truncated, digest),
+        ),
     )
 
 
@@ -255,14 +255,14 @@ def _delivered(
     section: str | None,
     truncated: bool,
     digest: str,
-) -> dict[str, object]:
-    return {
-        "range": delivered_range,
-        "section": section,
-        "truncated": truncated,
-        "whole_artifact_sha256": digest,
-        "meaning": (
+) -> DeliveredRange:
+    return DeliveredRange(
+        range=delivered_range,
+        section=section,
+        truncated=truncated,
+        whole_artifact_sha256=digest,
+        meaning=(
             "Evidence describes the whole artifact snapshot. "
             "This object describes only the returned range."
         ),
-    }
+    )

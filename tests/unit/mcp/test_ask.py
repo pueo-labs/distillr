@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from distill.config import DistillConfig
 from distill.pipeline.ask import AskResult
+from tests.unit.mcp._result_view import unwrap_result
 
 _FAKE_COST = {"total_cost": 0, "total_input_tokens": 0, "total_output_tokens": 0, "calls": 0}
 
@@ -25,7 +25,7 @@ def test_ask_no_model_returns_error(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(_server, "_config", lambda: config)
     monkeypatch.setattr("distill.mcp.tools.ask.model_available", lambda workload: False)
 
-    result = json.loads(ask("t", "q"))
+    result = unwrap_result(ask("t", "q"))
 
     assert result["status"] == "error"
     assert "model" in result["error"].lower()
@@ -39,7 +39,7 @@ def test_ask_missing_topic_returns_error(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(_server, "_config", lambda: config)
     monkeypatch.setattr("distill.mcp.tools.ask.model_available", lambda workload: True)
 
-    result = json.loads(ask("missing", "q"))
+    result = unwrap_result(ask("missing", "q"))
 
     assert result["status"] == "error"
     assert "not found" in result["error"]
@@ -57,7 +57,7 @@ def test_ask_rejects_oversized_question_before_model_check(tmp_path, monkeypatch
 
     monkeypatch.setattr("distill.mcp.tools.ask.model_available", unexpected_model_check)
 
-    result = json.loads(ask("t", "q" * 4_097))
+    result = unwrap_result(ask("t", "q" * 4_097))
 
     assert result["status"] == "error"
     assert "4096" in result["error"]
@@ -81,7 +81,7 @@ def test_ask_no_coverage_returns_status(tmp_path, monkeypatch) -> None:
         ),
     )
 
-    result = json.loads(ask("t", "q"))
+    result = unwrap_result(ask("t", "q"))
 
     assert result["status"] == "no_coverage"
     assert "no matching artifacts" in result["message"]
@@ -107,7 +107,7 @@ def test_ask_refused_answer_returns_status(tmp_path, monkeypatch) -> None:
         ),
     )
 
-    result = json.loads(ask("t", "q"))
+    result = unwrap_result(ask("t", "q"))
 
     assert result["status"] == "refused"
     assert "unknown source" in result["error"]
@@ -137,7 +137,7 @@ def test_ask_happy_path_returns_answer_payload(tmp_path, monkeypatch) -> None:
         ),
     )
 
-    result = json.loads(ask("t", "q"))
+    result = unwrap_result(ask("t", "q"))
 
     assert result["answer"] == "Grounded answer [source]."
     assert result["sources"] == ["source"]
@@ -164,6 +164,6 @@ def test_ask_all_topics_works_without_topics_all_dir(tmp_path, monkeypatch) -> N
         ),
     )
 
-    result = json.loads(ask("all", "q"))
+    result = unwrap_result(ask("all", "q"))
     assert result["answer"] == "Cross-topic answer (all) [source]."
     assert result["sources"] == ["source"]

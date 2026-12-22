@@ -3,13 +3,22 @@
 
 from __future__ import annotations
 
-import json
 import logging
 
 from distill.config import DistillConfig
 from distill.library.state import ChannelState
 from distill.llm.availability import model_available
 from distill.llm.cost_policy import CostPolicyError
+from distill.mcp._tool_schemas import (
+    CatchUpChannelItem,
+    CatchUpData,
+    CatchUpResult,
+    CatchUpVideoItem,
+    WatchAddData,
+    WatchAddResult,
+    WatchRemoveData,
+    WatchRemoveResult,
+)
 from distill.mcp.server import (
     agent_safe_error,
     capped_tracker,
@@ -27,9 +36,6 @@ from distill.pipeline.costs import BudgetExceededError
 logger = logging.getLogger(__name__)
 
 __all__: list[str] = []
-
-type CatchUpRow = dict[str, object]
-type ProcessedVideoRow = dict[str, str | bool]
 
 
 def _suggest_watch_instructions(
@@ -65,12 +71,12 @@ def _suggest_watch_instructions(
     title="Catch up on watched sources",
     annotations=write_tool_annotations(destructive=False, idempotent=False, open_world=True),
 )
-@write_tool("catch_up", ledger_command="catch-up")
+@write_tool("catch_up", result_model=CatchUpResult, ledger_command="catch-up")
 def catch_up(  # noqa: C901 - legacy, will refactor
     channel: str | None = None,
     topic: str | None = None,
     days: int | None = None,
-) -> str:
+) -> CatchUpResult:
     """Refresh watched channels; scan, transcribe, and analyze new videos.
 
     Stored watch URLs pass through DISTILL_MCP_INGEST_ALLOWLIST when that
@@ -89,25 +95,45 @@ def catch_up(  # noqa: C901 - legacy, will refactor
 
     config = load_config()
     if not model_available():
-        return "Error: No model configured (set a cloud key or DISTILL_PROVIDER=ollama)."
+        return CatchUpResult(
+            outcome="error",
+            reason="error",
+            retryable=True,
+            error="No model configured (set a cloud key or DISTILL_PROVIDER=ollama).",
+        )
 
     lib = library(config)
     watchlist = lib.get_watchlist()
     if not watchlist:
-        return "Watch list is empty. Use watch_add to start tracking channels."
+        return CatchUpResult(
+            outcome="empty",
+            reason="empty",
+            message="Watch list is empty. Use watch_add to start tracking channels.",
+            data=CatchUpData(results=[]),
+        )
 
     if channel:
         watchlist = [e for e in watchlist if e.name.lower() == channel.lower()]
         if not watchlist:
-            return f"'{channel}' not on watch list."
+            return CatchUpResult(
+                outcome="empty",
+                reason="not_found",
+                message=f"'{channel}' not on watch list.",
+                data=CatchUpData(results=[]),
+            )
     if topic:
         watchlist = [e for e in watchlist if e.topic.lower() == topic.lower()]
         if not watchlist:
-            return f"No watched channels in topic '{topic}'."
+            return CatchUpResult(
+                outcome="empty",
+                reason="no_matches",
+                message=f"No watched channels in topic '{topic}'.",
+                data=CatchUpData(results=[]),
+            )
 
     tracker = capped_tracker()
     summary = RunSummary(command="catch-up")
-    results: list[CatchUpRow] = []
+    results: list[CatchUpChannelItem] = []
     topics_touched: set[str] = set()
 
     for entry in watchlist:
@@ -115,11 +141,11 @@ def catch_up(  # noqa: C901 - legacy, will refactor
         allowlist_error = host_not_on_ingest_allowlist(entry.url)
         if allowlist_error is not None:
             results.append(
-                {
-                    "channel": entry.name,
-                    "status": "domain_not_allowed",
-                    "error": allowlist_error,
-                }
+                CatchUpChannelItem(
+                    channel=entry.name,
+                    status="domain_not_allowed",
+                    error=allowlist_error,
+                )
             )
             continue
         ch_days = days if days is not None else entry.days
@@ -133,7 +159,7 @@ def catch_up(  # noqa: C901 - legacy, will refactor
             )
         except Exception as exc:
             results.append(
-                {"channel": entry.name, "status": "error", "error": agent_safe_error(exc)}
+                CatchUpChannelItem(channel=entry.name, status="error", error=agent_safe_error(exc))
             )
             continue
 
@@ -142,19 +168,19 @@ def catch_up(  # noqa: C901 - legacy, will refactor
 
         if not new_vids:
             results.append(
-                {
-                    "channel": entry.name,
-                    "status": "up_to_date",
-                    "checked": len(videos),
-                    "days": ch_days,
-                }
+                CatchUpChannelItem(
+                    channel=entry.name,
+                    status="up_to_date",
+                    checked=len(videos),
+                    days=ch_days,
+                )
             )
             continue
 
         # Process new videos
         ensure_channel_context(entry.topic, entry.name, new_vids, config, tracker)
         eta = ETATracker(total=len(new_vids))
-        processed: list[ProcessedVideoRow] = []
+        processed: list[CatchUpVideoItem] = []
         for vid in new_vids:
             success = process_video(
                 entry.topic,
@@ -168,7 +194,7 @@ def catch_up(  # noqa: C901 - legacy, will refactor
                 custom_instructions=entry.active_instructions,
                 eta=eta,
             )
-            processed.append({"title": vid.title, "success": success})
+            processed.append(CatchUpVideoItem(title=vid.title, success=success))
 
         try:
             synthesize_channel(entry.topic, entry.name, config, tracker=tracker)
@@ -181,12 +207,12 @@ def catch_up(  # noqa: C901 - legacy, will refactor
         topics_touched.add(entry.topic)
 
         results.append(
-            {
-                "channel": entry.name,
-                "status": "processed",
-                "new_videos": len(new_vids),
-                "videos": processed,
-            }
+            CatchUpChannelItem(
+                channel=entry.name,
+                status="processed",
+                new_videos=len(new_vids),
+                videos=processed,
+            )
         )
 
     for t in topics_touched:
@@ -197,20 +223,26 @@ def catch_up(  # noqa: C901 - legacy, will refactor
         except Exception as exc:
             logger.warning("catch_up topic synthesis failed for %s: %s", t, exc)
 
-    return json.dumps({"results": results, "cost": cost_summary(tracker)}, indent=2)
+    has_row_issue = any(item.status in {"error", "domain_not_allowed"} for item in results)
+    has_processed = any(item.status == "processed" for item in results)
+    return CatchUpResult(
+        outcome="degraded" if has_row_issue else "ok",
+        reason=("degraded" if has_row_issue else ("processed" if has_processed else "up_to_date")),
+        data=CatchUpData(results=results, cost=cost_summary(tracker)),
+    )
 
 
 @mcp.tool(
     title="Watch add",
     annotations=write_tool_annotations(destructive=False, idempotent=True, open_world=True),
 )
-@write_tool("watch_add", ledger_command="watch-add")
+@write_tool("watch_add", result_model=WatchAddResult, ledger_command="watch-add")
 def watch_add(
     url: str,
     topic: str = "watch",
     days: int = 14,
     instructions: str = "",
-) -> str:
+) -> WatchAddResult:
     """Add a YouTube channel to the watch list.
 
     Args:
@@ -224,22 +256,27 @@ def watch_add(
 
     normalized_url = normalize_youtube_channel_url(url)
     if not normalized_url:
-        return json.dumps(
-            {
-                "status": "invalid_url",
-                "error": "Expected a public HTTPS YouTube channel URL without credentials, query, or fragment.",
-            },
-            indent=2,
+        return WatchAddResult(
+            outcome="refused",
+            reason="invalid_url",
+            error=(
+                "Expected a public HTTPS YouTube channel URL without credentials, "
+                "query, or fragment."
+            ),
         )
     url = normalized_url
-    refusal = refuse_if_host_not_allowed(url, action="watch_add")
+    refusal = refuse_if_host_not_allowed(url, action="watch_add", result_model=WatchAddResult)
     if refusal is not None:
         return refusal
     config = load_config()
     lib = library(config)
     existing = next((entry for entry in lib.get_watchlist() if entry.url == url), None)
     if existing is not None:
-        return json.dumps({"status": "already_watching", "name": existing.name})
+        return WatchAddResult(
+            outcome="ok",
+            reason="already_watching",
+            data=WatchAddData(name=existing.name),
+        )
     name = resolve_channel_name(url)
     # Public-title-derived text is returned only as a suggestion. A later
     # operator-authored watch update is required before it can steer analysis.
@@ -250,27 +287,31 @@ def watch_add(
     )
 
     if lib.add_to_watchlist(url, name, topic=topic, instructions=instructions, days=days):
-        response: dict[str, str | int] = {
-            "status": "added",
-            "name": name,
-            "topic": topic,
-            "days": days,
-            "instructions": instructions if instructions else "(none)",
-        }
-        if suggested_instructions:
-            response["suggested_instructions"] = suggested_instructions
-        if instruction_warning:
-            response["warning"] = instruction_warning
-        return json.dumps(response, indent=2)
-    return json.dumps({"status": "already_watching", "name": name})
+        return WatchAddResult(
+            outcome="ok",
+            reason="added",
+            data=WatchAddData(
+                name=name,
+                topic=topic,
+                days=days,
+                instructions=instructions if instructions else "(none)",
+                suggested_instructions=suggested_instructions or None,
+                warning=instruction_warning or None,
+            ),
+        )
+    return WatchAddResult(
+        outcome="ok",
+        reason="already_watching",
+        data=WatchAddData(name=name),
+    )
 
 
 @mcp.tool(
     title="Watch remove",
     annotations=write_tool_annotations(destructive=True, idempotent=True, open_world=False),
 )
-@write_tool("watch_remove")
-def watch_remove(name: str) -> str:
+@write_tool("watch_remove", result_model=WatchRemoveResult)
+def watch_remove(name: str) -> WatchRemoveResult:
     """Remove a channel from the watch list.
 
     Args:
@@ -278,5 +319,14 @@ def watch_remove(name: str) -> str:
     """
     lib = library()
     if lib.remove_from_watchlist(name):
-        return json.dumps({"status": "removed", "name": name})
-    return json.dumps({"status": "not_found", "name": name})
+        return WatchRemoveResult(
+            outcome="ok",
+            reason="removed",
+            data=WatchRemoveData(name=name),
+        )
+    return WatchRemoveResult(
+        outcome="error",
+        reason="not_found",
+        error=f"Channel '{name}' not found on watch list.",
+        data=WatchRemoveData(name=name),
+    )

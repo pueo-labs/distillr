@@ -65,6 +65,66 @@ Then ask Claude things like:
 surface. Every spend, ingest, or mutation tool then refuses with a clear
 message. This is the recommended agent-facing deployment posture.
 
+Every tool returns a typed subclass of `MCPToolEnvelope` (with `MCPWriteToolEnvelope`
+adding `refusal` on write-side tools) so MCP publishes a per-tool Draft 2020-12
+`outputSchema`, emits matching `structuredContent`, and mirrors the serialized
+JSON in `content[0].text` for legacy `2025-11-25` clients. No tool returns raw
+plain text.
+
+Top-level envelope fields:
+
+- `outcome`: closed 5-value enum (`ok`, `empty`, `refused`, `degraded`, `error`).
+- `reason`: specific machine-readable literal (preserving legacy status names).
+- `retryable`: whether retrying the call may succeed (`true` for transient errors and digest conflicts).
+- `requires_approval`: whether operator action or explicit authorization is required (`read_only`, `budget_exceeded`, `domain_not_allowed`, `authorization_required`, cost-policy refusals).
+- `error` / `message`: human-readable detail when applicable.
+- `refusal` (write tools only): structured `action`, `phase`, `run_id`, `telemetry_path`, `cost_policy_refused`, `limit`, and `details`.
+- `data`: tool-specific typed payload (per-item row states stay inside `data` and separate from top-level `outcome`).
+
+`DistillMCPServer.call_tool` sets `isError: true` on `CallToolResult` whenever
+`outcome` is `refused` or `error` (`isError: false` for `ok`, `empty`, and
+`degraded`).
+
+`tools/list` serialized size (after moving from `{result: string}` to per-tool
+schemas): `57,881` bytes for the full 27-tool surface (was `19,754` bytes) and
+`16,137` bytes for the 8-tool `DISTILL_MCP_PROFILE=lean` profile (was `5,571`
+bytes).
+
+| Legacy literal | Scope | Mapped `outcome` | `isError` | Notes |
+|---|---|---|---|---|
+| `ok` | Top-level / row | `ok` | `false` | Success |
+| `complete` | Top-level | `ok` | `false` | Workflow completed (`discover`, `papers`, `generate_report`, `site_batch`, `synthesize`) |
+| `added` | Top-level | `ok` | `false` | `watch_add` created entry |
+| `removed` | Top-level | `ok` | `false` | `watch_remove` deleted entry |
+| `already_watching` | Top-level | `ok` | `false` | `watch_add` idempotent hit |
+| `preview` | Top-level | `ok` | `false` | `site_batch(preview=true)` plan |
+| `processed` | Top-level / row | `ok` | `false` | `catch_up` ingested new videos |
+| `up_to_date` | Top-level / row | `ok` | `false` | `catch_up` found no new videos |
+| `already_done` | Row only | n/a | n/a | Per-video state inside `learn_topic` `data.videos` |
+| `skipped` | Row only | n/a | n/a | Per-item state inside `resynthesize_topic`, `synthesize`, `site_batch` `data` |
+| `no_coverage` | Top-level | `empty` | `false` | `ask` had no matching artifacts |
+| `no_matches` | Top-level | `empty` | `false` | Zero matching results (`find_insights`, `find_insights_summary`, `find_concepts`, `learn_topic`, `search_videos`, `papers`, `catch_up`) |
+| `degraded` | Top-level / nested | `degraded` | `false` | Usable result with fallback or partial item error (`list_topic_summary`, `search_videos`, `discover`, `catch_up`) |
+| `warning` | Top-level / row | `degraded` | `false` | Diagnostics or cost-history caveats (`doctor`, `costs`) |
+| `read_only` | Top-level | `refused` | `true` | `requires_approval=true`; `DISTILL_MCP_READ_ONLY=1` |
+| `budget_exceeded` | Top-level | `refused` | `true` | `requires_approval=true`; `DISTILL_MCP_MAX_SPEND_PER_CALL` or unbounded provider |
+| `domain_not_allowed` | Top-level / row | `refused` | `true` | `requires_approval=true`; `DISTILL_MCP_INGEST_ALLOWLIST` (row-level skip inside `catch_up` flips top-level `outcome` to `degraded`) |
+| `refused` | Top-level | `refused` | `true` | Grounding/citation refusal or `CostPolicyError` |
+| `authorization_required` | Top-level | `refused` | `true` | `requires_approval=true`; `synthesize` without `force=true` |
+| `conflict` | Top-level | `refused` | `true` | `retryable=true`; `read_insight` digest mismatch |
+| `invalid_url` | Top-level | `refused` | `true` | `watch_add` rejected URL |
+| `usage_error` | Top-level | `refused` | `true` | `process_video_url` rejected URL |
+| `error` | Top-level / row | `error` | `true` | Validation, missing resource, or runtime failure |
+| `failed` | Top-level / row | `error` | `true` | Empty report output or failed video processing |
+| `not_found` | Top-level | `error` / `empty` | `true` / `false` | `error` in `watch_remove`; `empty` in `catch_up` when channel filter matches nothing |
+| `unavailable` | Top-level / nested | `error` | `true` | `list_topic_summary` found no usable synthesis artifact |
+| `absent` | Nested evidence | n/a | n/a | Inside `evidence` metadata |
+| `not_applicable` | Nested evidence | n/a | n/a | Inside `evidence.freshness` |
+| `not_recorded` | Nested evidence | n/a | n/a | Inside `evidence.receipt` / `evidence.paper_revision` |
+| `not_stale` | Nested evidence | n/a | n/a | Inside `evidence.freshness` |
+| `stale` | Nested evidence | n/a | n/a | Inside `evidence.freshness` |
+| `unknown` | Nested evidence | n/a | n/a | Inside `evidence` metadata when unrecorded |
+
 For deployments that expose write tools, two narrower guardrails apply.
 `DISTILL_MCP_MAX_SPEND_PER_CALL=<dollars>` gives each tool call a dollar
 allowance. Budgeted xAI, Gemini chat, and Anthropic attempts reserve a
@@ -76,9 +136,11 @@ provider-side request cap for its autonomous loop. The refusal occurs before
 client construction, File Search store creation, upload, or provider contact.
 Unbudgeted provider usage remains recorded exactly once, and durable artifacts
 let re-runs converge. The
-structured refusal sets `status: budget_exceeded`,
-`unbounded_external_cost: true`, and `limit.kind: provider_unbounded_cost` so
-an agent does not retry with a larger cap.
+`DISTILL_MCP_MAX_SPEND_PER_CALL`, the refusal sets `outcome: "refused"`,
+`reason: "budget_exceeded"`, `requires_approval: true`, `isError: true`,
+`refusal.details.unbounded_external_cost: true`, and
+`refusal.limit.kind: "provider_unbounded_cost"` so an agent does not retry with
+a larger cap.
 
 `DISTILL_MCP_INGEST_ALLOWLIST=<host,host>` confines **URL entry points and
 stored-URL refresh** (`process_video_url`, `watch_add`, `site_batch`, and
@@ -91,13 +153,13 @@ all.
 
 Remediated path-bearing results (`okf_export`, `doctor`, cost-history integrity
 messages, `ask` answer paths) use library- or workspace-relative paths and
-never host absolute paths. Bounded write-side refusals (`read_only`,
-`budget_exceeded`, `domain_not_allowed`) include `action`, `phase`, `run_id`
-(when inside a correlated MCP call), `limit` metadata, and a library-relative
-`telemetry_path` (`.distill/phase_telemetry.jsonl`) so external loops can
-diagnose without scraping prose. Unexpected tool exceptions are sanitized with
-`agent_safe_error` (no OSError filenames or host absolute paths in
-agent-visible error strings).
+never host absolute paths. Bounded write-side refusals (`read_only`, `budget_exceeded`,
+`domain_not_allowed`) include `refusal.action`, `refusal.phase`,
+`refusal.run_id` (when inside a correlated MCP call), `refusal.limit` metadata,
+and a library-relative `refusal.telemetry_path` (`.distill/phase_telemetry.jsonl`)
+so external loops can diagnose without scraping prose. Unexpected tool
+exceptions are sanitized with `agent_safe_error` (no OSError filenames or host
+absolute paths in agent-visible error strings).
 
 The surface is deliberately small and shrinking toward workflow-shaped tools:
 every always-loaded tool schema costs the consuming agent context, so
@@ -178,7 +240,7 @@ the tool response bounded; see
 | `list_topics` | Free list of the corpus topics, so tool-only clients can discover what exists before calling a topic-scoped tool |
 | `find_insights_summary` | Token-bounded, query-focused brief over a topic's matching insights (cached by corpus revision -- repeats are free; spend-gated in read-only mode) |
 | `list_topic_summary` | Free bounded topic orientation with explicit synthesis evidence status for sub-agents choosing where to query |
-| `ask` | Answer a question grounded only in a topic's corpus, with cited sources (promotion via --save is CLI-only; citation failures return `status: refused`) |
+| `ask` | Answer a question grounded only in a topic's corpus, with cited sources (promotion via --save is CLI-only; citation failures return `outcome: "refused"`, `reason: "refused"`, `isError: true`) |
 | `find_insights` | Ranked matches for a topic + query. Each row has path, preview, score, artifact type, origin, and the logical Markdown digest |
 | `read_insight` | Read one Markdown artifact. An optional expected digest returns a conflict instead of a changed body |
 | `find_concepts` | Find concept/entity notes in a topic's playbook layer |
@@ -200,11 +262,12 @@ mark text verified or current. `ask` limits question and
 answer size before an oversized prompt or response can cross the MCP boundary.
 
 `list_topic_summary` reads only bounded prefixes from confined synthesis
-candidates. Its top-level `status` is `ok`, `degraded`, `unavailable`, or
-`error`; nested `synthesis.status` distinguishes `available`, `degraded`,
-`absent`, and `unavailable`. A rejected newest candidate can degrade to an older
-safe synthesis with the reason preserved. No synthesis is reported separately
-from unsafe, unreadable, invalid, or oversized synthesis evidence.
+candidates. Its top-level `outcome` is `ok`, `degraded`, or `error` (with
+`reason` preserving `ok`, `degraded`, `unavailable`, or `error`); nested
+`data.evidence.status` distinguishes `available`, `degraded`, `absent`, and
+`unavailable`. A rejected newest candidate can degrade to an older safe
+synthesis with the reason preserved. No synthesis is reported separately from
+unsafe, unreadable, invalid, or oversized synthesis evidence.
 
 **Watch & ops**
 
@@ -214,9 +277,10 @@ from unsafe, unreadable, invalid, or oversized synthesis evidence.
 | `costs` | Bounded cost history for `days` 1..3650 and `limit` 0..100, with explicit ledger coverage and returned-row total scope |
 | `doctor` | Environment + corpus health diagnostics |
 
-`watch_add` returns `status: invalid_url` before allowlist, configuration,
-discovery, or state access when the URL contains credentials, query text, a
-fragment, a custom port, an unsupported host, or a non-channel path.
+`watch_add` returns `outcome: "refused"`, `reason: "invalid_url"`,
+`isError: true` before allowlist, configuration, discovery, or state access
+when the URL contains credentials, query text, a fragment, a custom port, an
+unsupported host, or a non-channel path.
 
 **OKF interop**
 

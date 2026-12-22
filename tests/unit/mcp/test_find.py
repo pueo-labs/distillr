@@ -10,6 +10,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from distill.config import DistillConfig
+from tests.unit.mcp._result_view import unwrap_result
 
 
 @pytest.fixture
@@ -72,7 +73,7 @@ def test_read_insight_round_trip_preserves_body(tmp_path, body):
     with patch("distill.mcp.server._config", return_value=config):
         from distill.mcp.tools.find import read_insight
 
-        result = json.loads(read_insight(rel_path))
+        result = unwrap_result(read_insight(rel_path))
 
     assert "content" in result
     # Body should be preserved (stripped of frontmatter)
@@ -137,15 +138,16 @@ class TestFindInsights:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.find import find_insights
 
-            result = json.loads(find_insights("ai", query, limit=limit))
+            result = unwrap_result(find_insights("ai", query, limit=limit))
 
-        assert result == {"status": "error", "error": message}
+        assert result["status"] == "error"
+        assert result["error"] == message
 
     def test_topic_not_found(self, mock_config):
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.find import find_insights
 
-            result = json.loads(find_insights("nonexistent", "test"))
+            result = unwrap_result(find_insights("nonexistent", "test"))
         assert result["status"] == "error"
         assert "not found" in result["error"]
         assert "ai" in result["error"]  # lists available topics
@@ -154,7 +156,7 @@ class TestFindInsights:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.find import find_insights
 
-            result = json.loads(find_insights("ai", "xyzzyplugh"))
+            result = unwrap_result(find_insights("ai", "xyzzyplugh"))
         assert result["count"] == 0
         assert "No results" in result.get("message", "")
 
@@ -162,7 +164,7 @@ class TestFindInsights:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.find import find_insights
 
-            result = json.loads(find_insights("ai", "machine learning"))
+            result = unwrap_result(find_insights("ai", "machine learning"))
         assert result["count"] > 0
         assert result["topic"] == "ai"
         assert all("path" in r and "preview" in r and "score" in r for r in result["results"])
@@ -173,7 +175,7 @@ class TestReadInsight:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.find import read_insight
 
-            result = json.loads(read_insight("topics/ai/nonexistent.md"))
+            result = unwrap_result(read_insight("topics/ai/nonexistent.md"))
         assert result["status"] == "error"
         assert "missing" in result["error"].lower()
 
@@ -184,7 +186,7 @@ class TestReadInsight:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.find import read_insight
 
-        result = json.loads(read_insight(str(outside)))
+        result = unwrap_result(read_insight(str(outside)))
 
         assert result["status"] == "error"
         assert "library/topics" in result["error"]
@@ -197,7 +199,7 @@ class TestReadInsight:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.find import read_insight
 
-        result = json.loads(read_insight("../.env"))
+        result = unwrap_result(read_insight("../.env"))
 
         assert result["status"] == "error"
         assert "library/topics" in result["error"]
@@ -207,7 +209,7 @@ class TestReadInsight:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.find import read_insight
 
-        result = json.loads(read_insight(r"\Users\nicks\.env"))
+        result = unwrap_result(read_insight(r"\Users\nicks\.env"))
 
         assert result["status"] == "error"
         assert "library/topics" in result["error"]
@@ -221,7 +223,7 @@ class TestReadInsight:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.find import read_insight
 
-            result = json.loads(read_insight(rel_path))
+            result = unwrap_result(read_insight(rel_path))
         assert "content" in result
         assert "Machine learning" in result["content"]
         # Frontmatter should be stripped
@@ -235,7 +237,7 @@ class TestReadInsight:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.find import read_insight
 
-            result = json.loads(read_insight(rel_path, section="Key Findings"))
+            result = unwrap_result(read_insight(rel_path, section="Key Findings"))
         assert result["section_found"] is True
         assert "Machine learning" in result["content"]
 
@@ -247,7 +249,7 @@ class TestReadInsight:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.find import read_insight
 
-            result = json.loads(read_insight(rel_path, section="Nonexistent"))
+            result = unwrap_result(read_insight(rel_path, section="Nonexistent"))
         assert result["section_found"] is False
         assert result["status"] == "error"
         assert "content" not in result
@@ -261,7 +263,9 @@ class TestReadInsight:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.find import read_insight
 
-            result = json.loads(read_insight(str(operational.relative_to(mock_config.library_dir))))
+            result = unwrap_result(
+                read_insight(str(operational.relative_to(mock_config.library_dir)))
+            )
 
         assert result["status"] == "error"
         assert "private worker prompt sentinel" not in json.dumps(result)
@@ -273,7 +277,7 @@ class TestReadInsight:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.find import read_insight
 
-            result = json.loads(read_insight(str(artifact.relative_to(mock_config.library_dir))))
+            result = unwrap_result(read_insight(str(artifact.relative_to(mock_config.library_dir))))
 
         assert result["status"] == "error"
         assert "read limit" in result["error"]
@@ -286,7 +290,7 @@ class TestReadInsight:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.find import read_insight
 
-            result = json.loads(read_insight(str(artifact.relative_to(mock_config.library_dir))))
+            result = unwrap_result(read_insight(str(artifact.relative_to(mock_config.library_dir))))
 
         assert result["truncated"] is True
         assert len(result["content"]) == 200_000
@@ -299,7 +303,7 @@ class TestReadInsight:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.find import find_insights
 
-            result = json.loads(find_insights("all", "machine learning"))
+            result = unwrap_result(find_insights("all", "machine learning"))
         assert result["topic"] == "all"
         assert result["count"] >= 2
 
@@ -316,7 +320,7 @@ class TestReadInsight:
         with patch("distill.mcp.server._config", return_value=mock_config):
             from distill.mcp.tools.find import read_insight
 
-            result = json.loads(read_insight(rel_path, section="Limits"))
+            result = unwrap_result(read_insight(rel_path, section="Limits"))
         assert result["section_found"] is True
         assert "30 days" in result["content"]
         assert "90 days" in result["content"]

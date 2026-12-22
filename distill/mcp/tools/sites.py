@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import ipaddress
-import json
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 from urllib.parse import urlparse
@@ -17,6 +16,7 @@ from distill.ingestors.net import is_public_ip
 from distill.library.confined import read_confined_text, validate_confined_path
 from distill.llm.availability import model_available
 from distill.llm.cost_policy import CostPolicyError
+from distill.mcp._tool_schemas import SiteBatchData, SiteBatchPageItem, SiteBatchResult
 from distill.mcp.server import (
     agent_safe_error,
     capped_tracker,
@@ -35,8 +35,6 @@ _MAX_SEED_FILE_BYTES = 1_000_000
 _MAX_SITE_BATCH_URLS = 50
 _MAX_SITE_URL_CHARS = 2_048
 _SITE_SEED_NAMESPACE = "site-seeds"
-
-type SiteBatchPageRow = dict[str, str | int]
 
 
 def _resolve_seed_file(library_dir: Path, seed_file: str) -> Path | None:
@@ -117,7 +115,12 @@ def _site_result_parts(
     title="Process a batch of sites",
     annotations=write_tool_annotations(destructive=False, idempotent=False, open_world=True),
 )
-@write_tool("site_batch", allow_preview=True, ledger_command="site-batch")
+@write_tool(
+    "site_batch",
+    result_model=SiteBatchResult,
+    allow_preview=True,
+    ledger_command="site-batch",
+)
 async def site_batch(  # noqa: C901 - legacy site workflow
     topic: str,
     urls: list[str] | None = None,
@@ -126,7 +129,7 @@ async def site_batch(  # noqa: C901 - legacy site workflow
     same_section_only: bool = False,
     preview: bool = False,
     ctx: Context[Any, Any] | None = None,
-) -> str:
+) -> SiteBatchResult:
     """Scrape and analyze pages from a site seed file or URL list.
 
     Args:
@@ -148,55 +151,56 @@ async def site_batch(  # noqa: C901 - legacy site workflow
         from distill.ingestors.sites.scraper import SiteSeed, parse_site_batch_json
         from distill.pipeline.summary import RunSummary
     except ImportError as e:
-        return json.dumps(
-            {"status": "error", "error": f"Site dependencies missing: {agent_safe_error(e)}"}
+        return SiteBatchResult(
+            outcome="error",
+            reason="error",
+            error=f"Site dependencies missing: {agent_safe_error(e)}",
         )
 
     seeds: list[SiteSeed] = []
     if urls:
         if len(urls) > _MAX_SITE_BATCH_URLS:
-            return json.dumps(
-                {
-                    "status": "error",
-                    "error": f"urls must contain at most {_MAX_SITE_BATCH_URLS} entries.",
-                }
+            return SiteBatchResult(
+                outcome="error",
+                reason="error",
+                error=f"urls must contain at most {_MAX_SITE_BATCH_URLS} entries.",
             )
         if any(not _is_public_https_seed_url(url) for url in urls):
-            return json.dumps(
-                {"status": "error", "error": "Every URL must be a bounded public HTTPS URL."}
+            return SiteBatchResult(
+                outcome="error",
+                reason="error",
+                error="Every URL must be a bounded public HTTPS URL.",
             )
         seeds = [SiteSeed(url=url, topic=topic, max_depth=0, max_pages=1) for url in urls]
     elif seed_file:
         seed_path = _resolve_seed_file(config.library_dir, seed_file)
         if seed_path is None:
-            return json.dumps(
-                {
-                    "status": "error",
-                    "error": (
-                        "seed_file must be a bounded JSON file inside the "
-                        "library/site-seeds namespace."
-                    ),
-                }
+            return SiteBatchResult(
+                outcome="error",
+                reason="error",
+                error=(
+                    "seed_file must be a bounded JSON file inside the library/site-seeds namespace."
+                ),
             )
         manifest_root = config.library_dir / _SITE_SEED_NAMESPACE
         manifest = read_confined_text(seed_path, manifest_root, max_bytes=_MAX_SEED_FILE_BYTES)
         if manifest is None:
-            return json.dumps({"status": "error", "error": "Seed manifest is unavailable."})
+            return SiteBatchResult(
+                outcome="error", reason="error", error="Seed manifest is unavailable."
+            )
         try:
             parsed_seeds = parse_site_batch_json(manifest, topic_override=topic).seeds
             if len(parsed_seeds) > _MAX_SITE_BATCH_URLS:
-                return json.dumps(
-                    {
-                        "status": "error",
-                        "error": f"Seed manifest must contain at most {_MAX_SITE_BATCH_URLS} entries.",
-                    }
+                return SiteBatchResult(
+                    outcome="error",
+                    reason="error",
+                    error=f"Seed manifest must contain at most {_MAX_SITE_BATCH_URLS} entries.",
                 )
             if any(not _is_public_https_seed_url(seed.url) for seed in parsed_seeds):
-                return json.dumps(
-                    {
-                        "status": "error",
-                        "error": "Seed manifest contains an invalid or non-public HTTPS URL.",
-                    }
+                return SiteBatchResult(
+                    outcome="error",
+                    reason="error",
+                    error="Seed manifest contains an invalid or non-public HTTPS URL.",
                 )
             seeds = [
                 SiteSeed(
@@ -216,9 +220,11 @@ async def site_batch(  # noqa: C901 - legacy site workflow
                 for seed in parsed_seeds
             ]
         except (TypeError, ValueError) as e:
-            return json.dumps({"status": "error", "error": agent_safe_error(e)})
+            return SiteBatchResult(outcome="error", reason="error", error=agent_safe_error(e))
     else:
-        return json.dumps({"status": "error", "error": "Provide either 'urls' or 'seed_file'."})
+        return SiteBatchResult(
+            outcome="error", reason="error", error="Provide either 'urls' or 'seed_file'."
+        )
 
     try:
         seeds = resolve_site_batch_seeds(
@@ -227,36 +233,38 @@ async def site_batch(  # noqa: C901 - legacy site workflow
             same_section_only=same_section_only,
         )
     except ValueError as e:
-        return json.dumps({"status": "error", "error": agent_safe_error(e)})
+        return SiteBatchResult(outcome="error", reason="error", error=agent_safe_error(e))
 
     if not seeds:
-        return json.dumps({"status": "error", "error": "No URLs to process."})
+        return SiteBatchResult(outcome="error", reason="error", error="No URLs to process.")
 
     for seed in seeds:
-        refusal = refuse_if_host_not_allowed(seed.url, action="site_batch")
+        refusal = refuse_if_host_not_allowed(
+            seed.url,
+            action="site_batch",
+            result_model=SiteBatchResult,
+        )
         if refusal is not None:
             return refusal
 
     if preview:
-        return json.dumps(
-            {
-                "status": "preview",
-                "plan": site_batch_plan_payload(topic=topic, seeds=seeds),
-            },
-            indent=2,
+        return SiteBatchResult(
+            outcome="ok",
+            reason="preview",
+            data=SiteBatchData(plan=site_batch_plan_payload(topic=topic, seeds=seeds)),
         )
 
     if not model_available():
-        return json.dumps(
-            {
-                "status": "error",
-                "error": "No model configured (set a cloud key or DISTILL_PROVIDER).",
-            }
+        return SiteBatchResult(
+            outcome="error",
+            reason="error",
+            retryable=True,
+            error="No model configured (set a cloud key or DISTILL_PROVIDER).",
         )
 
     tracker = capped_tracker()
     summary = RunSummary(command="site-batch")
-    results: list[SiteBatchPageRow] = []
+    results: list[SiteBatchPageItem] = []
 
     for i, seed in enumerate(seeds):
         if ctx:
@@ -268,36 +276,39 @@ async def site_batch(  # noqa: C901 - legacy site workflow
             site_name, page_count, analyzed_pages, skipped_pages, failed_pages = _site_result_parts(
                 site_result
             )
-            page_result: SiteBatchPageRow = {
-                "url": seed.url,
-                "site": site_name,
-                "pages": page_count,
-                "status": "ok" if page_count else "skipped",
-            }
-            # An agent reading this over MCP cannot see the console rollup, so a
-            # crawl that could not read some of its URLs has to say so here too.
-            if failed_pages:
-                page_result["failed_pages"] = failed_pages
+            row_status = "ok" if page_count else "skipped"
+            analyzed_val: int | None = None
+            skipped_val: int | None = None
             if isinstance(analyzed_pages, int) and isinstance(skipped_pages, int):
-                page_result["analyzed_pages"] = analyzed_pages
-                page_result["skipped_pages"] = skipped_pages
+                analyzed_val = analyzed_pages
+                skipped_val = skipped_pages
                 if page_count and skipped_pages == page_count and not analyzed_pages:
-                    page_result["status"] = "unchanged"
-            results.append(page_result)
+                    row_status = "unchanged"
+            results.append(
+                SiteBatchPageItem(
+                    url=seed.url,
+                    site=site_name,
+                    pages=page_count,
+                    status=row_status,
+                    # An agent reading this over MCP cannot see the console rollup, so a
+                    # crawl that could not read some of its URLs reports failed_pages here.
+                    failed_pages=failed_pages or None,
+                    analyzed_pages=analyzed_val,
+                    skipped_pages=skipped_val,
+                )
+            )
         except (BudgetExceededError, CostPolicyError):
             raise  # the per-call spend cap is a hard stop; write_tool answers
         except Exception as e:
-            results.append({"url": seed.url, "status": "error", "error": agent_safe_error(e)})
+            results.append(
+                SiteBatchPageItem(url=seed.url, status="error", error=agent_safe_error(e))
+            )
 
     if ctx:
         await ctx.report_progress(progress=len(seeds), total=len(seeds))
 
-    return json.dumps(
-        {
-            "status": "complete",
-            "pages": results,
-            "count": len(results),
-            "cost": cost_summary(tracker),
-        },
-        indent=2,
+    return SiteBatchResult(
+        outcome="ok",
+        reason="complete",
+        data=SiteBatchData(pages=results, count=len(results), cost=cost_summary(tracker)),
     )

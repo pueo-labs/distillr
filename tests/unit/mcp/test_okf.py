@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from unittest.mock import patch
 
 from distill.config import DistillConfig
 from distill.library.okf import export_okf_bundle
+from tests.unit.mcp._result_view import unwrap_result
 
 
 def _write(path: Path, content: str) -> None:
@@ -26,7 +26,7 @@ def test_okf_export_writes_bundle_and_returns_paths(tmp_path: Path) -> None:
     with patch("distill.mcp.server._config", return_value=config):
         from distill.mcp.tools.okf import okf_export
 
-        result = json.loads(okf_export("ai"))
+        result = unwrap_result(okf_export("ai"))
 
     assert result["status"] == "ok"
     assert result["topic"] == "ai"
@@ -47,7 +47,7 @@ def test_okf_export_missing_topic_returns_error(tmp_path: Path) -> None:
         from distill.mcp.tools.okf import okf_export
 
         raw = okf_export("missing")
-        result = json.loads(raw)
+        result = unwrap_result(raw)
 
     assert result["status"] == "error"
     assert "missing" in result["error"]
@@ -66,7 +66,7 @@ def test_okf_validate_accepts_workspace_relative_bundle(tmp_path: Path) -> None:
     with patch("distill.mcp.server._config", return_value=config):
         from distill.mcp.tools.okf import okf_validate
 
-        result = json.loads(okf_validate("output/okf-ai"))
+        result = unwrap_result(okf_validate("output/okf-ai"))
 
     assert result["status"] == "ok"
     assert result["validation"]["ok"] is True
@@ -77,7 +77,7 @@ def test_okf_validate_rejects_escape_paths(tmp_path: Path) -> None:
     with patch("distill.mcp.server._config", return_value=config):
         from distill.mcp.tools.okf import okf_validate
 
-        result = json.loads(okf_validate("../../etc/passwd"))
+        result = unwrap_result(okf_validate("../../etc/passwd"))
 
     assert result["status"] == "error"
 
@@ -88,7 +88,7 @@ def test_okf_validate_rejects_broad_workspace_directory(tmp_path: Path) -> None:
     with patch("distill.mcp.server._config", return_value=config):
         from distill.mcp.tools.okf import okf_validate
 
-        result = json.loads(okf_validate("library"))
+        result = unwrap_result(okf_validate("library"))
 
     assert result["status"] == "error"
     assert "output/okf-*" in result["error"]
@@ -104,7 +104,7 @@ def test_okf_validate_rejects_oversized_markdown_before_read(tmp_path: Path) -> 
     with patch("distill.mcp.server._config", return_value=config):
         from distill.mcp.tools.okf import okf_validate
 
-        result = json.loads(okf_validate("output/okf-large"))
+        result = unwrap_result(okf_validate("output/okf-large"))
 
     assert result["status"] == "invalid"
     assert result["validation"]["files_checked"] == 0
@@ -119,7 +119,7 @@ def test_okf_export_refused_in_read_only_mode(tmp_path: Path, monkeypatch) -> No
     with patch("distill.mcp.server._config", return_value=config):
         from distill.mcp.tools.okf import okf_export
 
-        result = json.loads(okf_export("ai"))
+        result = unwrap_result(okf_export("ai"))
 
     assert result["status"] == "read_only"
 

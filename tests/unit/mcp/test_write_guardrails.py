@@ -21,6 +21,7 @@ from distill.pipeline.costs import (
     TokenUsage,
     UnboundedProviderCostError,
 )
+from tests.unit.mcp._result_view import unwrap_result
 
 
 def _usage(prompt: int = 100_000, completion: int = 50_000) -> TokenUsage:
@@ -76,7 +77,7 @@ class TestWriteToolBudgetCatch:
         def expensive_thing() -> str:
             raise BudgetExceededError(0.61, 0.5)
 
-        result = json.loads(expensive_thing())
+        result = unwrap_result(expensive_thing())
         assert result["status"] == "budget_exceeded"
         assert result["spent"] == 0.61
         assert result["cap"] == 0.5
@@ -97,7 +98,7 @@ class TestWriteToolBudgetCatch:
         async def expensive_async() -> str:
             raise BudgetExceededError(1.2, 1.0)
 
-        result = json.loads(asyncio.run(expensive_async()))
+        result = unwrap_result(asyncio.run(expensive_async()))
         assert result["status"] == "budget_exceeded"
 
     def test_projected_budget_response_is_explicit(self, monkeypatch):
@@ -108,7 +109,7 @@ class TestWriteToolBudgetCatch:
         def projected_thing() -> str:
             raise ProjectedBudgetExceededError(0.61, 0.5)
 
-        result = json.loads(projected_thing())
+        result = unwrap_result(projected_thing())
         assert result["status"] == "budget_exceeded"
         assert result["projected"] is True
         assert result["projected_usd"] == 0.61
@@ -121,7 +122,7 @@ class TestWriteToolBudgetCatch:
         def deep_report() -> str:
             raise UnboundedProviderCostError("Gemini Deep Research", 0.0, 0.5)
 
-        result = json.loads(deep_report())
+        result = unwrap_result(deep_report())
         assert result["status"] == "budget_exceeded"
         assert result["unbounded_external_cost"] is True
         assert result["provider"] == "Gemini Deep Research"
@@ -150,18 +151,18 @@ class TestIngestAllowlist:
         monkeypatch.setattr(_server, "_config", lambda: self._config_with("youtube.com"))
         refusal = _server.refuse_if_host_not_allowed("https://evilyoutube.com/watch")
         assert refusal is not None
-        assert json.loads(refusal)["status"] == "domain_not_allowed"
+        assert unwrap_result(refusal)["status"] == "domain_not_allowed"
 
     def test_refusal_does_not_echo_url_credentials(self, monkeypatch):
         monkeypatch.setattr(_server, "_config", lambda: self._config_with("youtube.com"))
-        result = json.loads(
+        result = unwrap_result(
             _server.refuse_if_host_not_allowed("https://user:APIKEY123@evil.example/secret")
         )
         blob = json.dumps(result)
         assert "APIKEY123" not in blob
         assert result["limit"]["requested_host"] == "evil.example"
 
-        missing_host = json.loads(
+        missing_host = unwrap_result(
             _server.refuse_if_host_not_allowed("https://user:APIKEY123@/still-secret")
         )
         missing_blob = json.dumps(missing_host)
@@ -173,7 +174,7 @@ class TestIngestAllowlist:
         monkeypatch.setattr(
             _server, "_config", lambda: self._config_with("youtube.com, learn.microsoft.com")
         )
-        result = json.loads(
+        result = unwrap_result(
             _server.refuse_if_host_not_allowed("https://pastebin.com/raw/x", action="site_batch")
         )
         assert result["status"] == "domain_not_allowed"
@@ -222,7 +223,7 @@ class TestBudgetPassthroughInToolLoops:
 
         monkeypatch.setattr(paper_mod, "analyze_paper", exploding_analyze)
 
-        result = json.loads(asyncio.run(papers("t", "query", limit=3)))
+        result = unwrap_result(asyncio.run(papers("t", "query", limit=3)))
 
         assert result["status"] == "budget_exceeded"
         assert calls["n"] == 1  # the loop stopped at the cap; no further spend
@@ -235,7 +236,7 @@ class TestToolWiring:
 
         config = DistillConfig(xai_api_key="t", distill_mcp_ingest_allowlist="learn.microsoft.com")
         monkeypatch.setattr(_server, "_config", lambda: config)
-        result = json.loads(process_video_url("https://youtube.com/watch?v=x"))
+        result = unwrap_result(process_video_url("https://youtube.com/watch?v=x"))
         assert result["status"] == "domain_not_allowed"
 
     def test_process_video_url_normalizes_short_links_for_allowlist(self, monkeypatch):
@@ -248,9 +249,9 @@ class TestToolWiring:
             "distill.ingestors.youtube.discovery.get_video_info",
             lambda url: None,
         )
-        result = process_video_url("https://youtu.be/abcdefghijk")
-        assert "domain_not_allowed" not in result
-        assert "Could not get video info" in result
+        result = unwrap_result(process_video_url("https://youtu.be/abcdefghijk"))
+        assert result["status"] != "domain_not_allowed"
+        assert "Could not get video info" in result["error"]
 
     def test_process_video_url_refuses_non_youtube_url(self, monkeypatch):
         monkeypatch.delenv("DISTILL_MCP_READ_ONLY", raising=False)
@@ -258,7 +259,7 @@ class TestToolWiring:
 
         config = DistillConfig(xai_api_key="t", distill_mcp_ingest_allowlist="learn.microsoft.com")
         monkeypatch.setattr(_server, "_config", lambda: config)
-        result = json.loads(process_video_url("https://learn.microsoft.com/video"))
+        result = unwrap_result(process_video_url("https://learn.microsoft.com/video"))
         assert result["status"] == "usage_error"
 
     def test_watch_add_refuses_off_list_host(self, monkeypatch):
@@ -267,7 +268,7 @@ class TestToolWiring:
 
         config = DistillConfig(xai_api_key="t", distill_mcp_ingest_allowlist="learn.microsoft.com")
         monkeypatch.setattr(_server, "_config", lambda: config)
-        result = json.loads(watch_add("https://youtube.com/@chan"))
+        result = unwrap_result(watch_add("https://youtube.com/@chan"))
         assert result["status"] == "domain_not_allowed"
 
     def test_catch_up_skips_off_list_stored_watch_urls(self, tmp_path, monkeypatch):
@@ -295,7 +296,7 @@ class TestToolWiring:
             lambda: True,
         )
 
-        result = json.loads(catch_up())
+        result = unwrap_result(catch_up())
         assert result["results"]
         assert result["results"][0]["status"] == "domain_not_allowed"
         assert "learn.microsoft.com" in result["results"][0]["error"]
@@ -308,7 +309,7 @@ class TestToolWiring:
 
         config = DistillConfig(xai_api_key="t", distill_mcp_ingest_allowlist="microsoft.com")
         monkeypatch.setattr(_server, "_config", lambda: config)
-        result = json.loads(
+        result = unwrap_result(
             asyncio.run(
                 site_batch("t", urls=["https://learn.microsoft.com/a", "https://evil.example/b"])
             )
@@ -347,7 +348,7 @@ class TestToolWiring:
 
         monkeypatch.setattr("distill.mcp.tools.discover._rank_candidates", budget_stop)
 
-        result = json.loads(search_videos("budget"))
+        result = unwrap_result(search_videos("budget"))
 
         assert result["status"] == "budget_exceeded"
         assert result["spent"] > 0.5
@@ -378,12 +379,12 @@ class TestToolWiring:
         async def async_probe() -> str:
             raise CostPolicyError("no-metered refused async paid route")
 
-        sync_res = json.loads(sync_probe())
+        sync_res = unwrap_result(sync_probe())
         assert sync_res["status"] == "refused"
         assert sync_res["cost_policy_refused"] is True
         assert "no-metered" in sync_res["error"]
 
-        async_res = json.loads(asyncio.run(async_probe()))
+        async_res = unwrap_result(asyncio.run(async_probe()))
         assert async_res["status"] == "refused"
         assert async_res["cost_policy_refused"] is True
         assert "no-metered" in async_res["error"]

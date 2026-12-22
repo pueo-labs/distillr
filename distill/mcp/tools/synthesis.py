@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from mcp.server.mcpserver import Context
@@ -11,6 +10,7 @@ from pydantic import StrictBool
 
 from distill.llm.availability import model_available
 from distill.llm.cost_policy import CostPolicyError
+from distill.mcp._tool_schemas import SynthesisScopeItem, SynthesizeData, SynthesizeResult
 from distill.mcp.server import (
     agent_safe_error,
     capped_tracker,
@@ -25,21 +25,19 @@ from distill.pipeline.costs import BudgetExceededError
 
 __all__: list[str] = []
 
-type SynthesisRow = dict[str, str | bool]
-
 
 @mcp.tool(
     title="Synthesize",
     annotations=write_tool_annotations(destructive=True, idempotent=False, open_world=False),
 )
-@write_tool("synthesize")
+@write_tool("synthesize", result_model=SynthesizeResult)
 async def synthesize(  # noqa: C901 - preserves ordered progress and scope rows.
     topic: str,
     force: StrictBool = False,
     style: str = "",
     two_pass: bool = False,
     ctx: Context[Any, Any] | None = None,
-) -> str:
+) -> SynthesizeResult:
     """Run or regenerate synthesis for a topic across all sources.
 
     Args:
@@ -52,25 +50,26 @@ async def synthesize(  # noqa: C901 - preserves ordered progress and scope rows.
             contradictions, per-claim citations). Opt-in; default single-pass.
     """
     if force is not True:
-        return json.dumps(
-            {
-                "status": "authorization_required",
-                "action": "regenerate_synthesis",
-                "message": (
-                    "Synthesis regeneration requires explicit authorization. Retry with force=true."
-                ),
-                "required": {"force": True},
-            },
-            indent=2,
+        return SynthesizeResult(
+            outcome="refused",
+            reason="authorization_required",
+            requires_approval=True,
+            error=(
+                "Synthesis regeneration requires explicit authorization. Retry with force=true."
+            ),
+            message=(
+                "Synthesis regeneration requires explicit authorization. Retry with force=true."
+            ),
+            data=SynthesizeData(action="regenerate_synthesis", required={"force": True}),
         )
 
     config = load_config()
     if not model_available():
-        return json.dumps(
-            {
-                "status": "error",
-                "error": "No model configured (set a cloud key or DISTILL_PROVIDER).",
-            }
+        return SynthesizeResult(
+            outcome="error",
+            reason="error",
+            retryable=True,
+            error="No model configured (set a cloud key or DISTILL_PROVIDER).",
         )
 
     from distill.pipeline.synthesis.corpus import synthesize_corpus
@@ -78,17 +77,16 @@ async def synthesize(  # noqa: C901 - preserves ordered progress and scope rows.
     from distill.prompts.synthesis import STYLE_NAMES
 
     if style and style not in STYLE_NAMES:
-        return json.dumps(
-            {
-                "status": "error",
-                "error": f"Unknown style '{style}'. Use one of: {list(STYLE_NAMES)}.",
-            }
+        return SynthesizeResult(
+            outcome="error",
+            reason="error",
+            error=f"Unknown style '{style}'. Use one of: {list(STYLE_NAMES)}.",
         )
 
     lib = library(config)
     tracker = capped_tracker()
     channels = lib.get_channels(topic)
-    results: list[SynthesisRow] = []
+    results: list[SynthesisScopeItem] = []
     total_steps = len(channels) + 2  # channels + topic + corpus
 
     for i, ch in enumerate(channels):
@@ -96,22 +94,24 @@ async def synthesize(  # noqa: C901 - preserves ordered progress and scope rows.
             await ctx.report_progress(progress=i, total=total_steps)
         try:
             synthesize_channel(topic, ch.name, config, tracker=tracker)
-            results.append({"channel": ch.name, "status": "ok"})
+            results.append(SynthesisScopeItem(channel=ch.name, status="ok"))
         except (BudgetExceededError, CostPolicyError):
             raise  # the per-call spend cap is a hard stop; write_tool answers
         except Exception as e:
-            results.append({"channel": ch.name, "status": "error", "error": agent_safe_error(e)})
+            results.append(
+                SynthesisScopeItem(channel=ch.name, status="error", error=agent_safe_error(e))
+            )
 
     # Topic synthesis
     if ctx:
         await ctx.report_progress(progress=len(channels), total=total_steps)
     try:
         synthesize_topic(topic, config, tracker=tracker, style=style)
-        results.append({"scope": "topic", "status": "ok"})
+        results.append(SynthesisScopeItem(scope="topic", status="ok"))
     except (BudgetExceededError, CostPolicyError):
         raise
     except Exception as e:
-        results.append({"scope": "topic", "status": "error", "error": agent_safe_error(e)})
+        results.append(SynthesisScopeItem(scope="topic", status="error", error=agent_safe_error(e)))
 
     # Corpus synthesis
     if ctx:
@@ -119,22 +119,23 @@ async def synthesize(  # noqa: C901 - preserves ordered progress and scope rows.
     try:
         corpus = synthesize_corpus(topic, config, tracker=tracker, style=style, two_pass=two_pass)
         if corpus:
-            results.append({"scope": "corpus", "status": "ok", "two_pass": two_pass})
+            results.append(SynthesisScopeItem(scope="corpus", status="ok", two_pass=two_pass))
         else:
-            results.append({"scope": "corpus", "status": "skipped", "reason": "no mixed sources"})
+            results.append(
+                SynthesisScopeItem(scope="corpus", status="skipped", reason="no mixed sources")
+            )
     except (BudgetExceededError, CostPolicyError):
         raise
     except Exception as e:
-        results.append({"scope": "corpus", "status": "error", "error": agent_safe_error(e)})
+        results.append(
+            SynthesisScopeItem(scope="corpus", status="error", error=agent_safe_error(e))
+        )
 
     if ctx:
         await ctx.report_progress(progress=total_steps, total=total_steps)
 
-    return json.dumps(
-        {
-            "status": "complete",
-            "results": results,
-            "cost": cost_summary(tracker),
-        },
-        indent=2,
+    return SynthesizeResult(
+        outcome="ok",
+        reason="complete",
+        data=SynthesizeData(results=results, cost=cost_summary(tracker)),
     )

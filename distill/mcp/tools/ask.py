@@ -10,12 +10,12 @@ mutation, and connected agents do not get it silently.
 
 from __future__ import annotations
 
-import json
 from typing import Annotated
 
 from pydantic import Field
 
 from distill.llm.availability import model_available
+from distill.mcp.results import AskData, AskResult
 from distill.mcp.server import (
     agent_visible_path,
     capped_tracker,
@@ -34,11 +34,11 @@ __all__: list[str] = []
     title="Ask the corpus",
     annotations=write_tool_annotations(destructive=False, idempotent=False, open_world=False),
 )
-@write_tool("ask")
+@write_tool("ask", result_model=AskResult)
 def ask(
     topic: Annotated[str, Field(min_length=1, max_length=128)],
     question: Annotated[str, Field(min_length=1, max_length=MAX_ASK_QUESTION_CHARS)],
-) -> str:
+) -> AskResult:
     """Answer a question from a topic's corpus, grounded-only with citations.
 
     Args:
@@ -48,67 +48,61 @@ def ask(
     from distill.pipeline.ask import ask_corpus
 
     if not topic.strip() or len(topic) > 128:
-        return json.dumps({"status": "error", "error": "Topic is empty or too long."}, indent=2)
+        return AskResult(outcome="error", reason="error", error="Topic is empty or too long.")
     if not question.strip() or len(question) > MAX_ASK_QUESTION_CHARS:
-        return json.dumps(
-            {
-                "status": "error",
-                "error": f"Question must contain 1 to {MAX_ASK_QUESTION_CHARS} characters.",
-            },
-            indent=2,
+        return AskResult(
+            outcome="error",
+            reason="error",
+            error=f"Question must contain 1 to {MAX_ASK_QUESTION_CHARS} characters.",
         )
     config = load_config()
     if not model_available("qa"):
-        return json.dumps(
-            {
-                "status": "error",
-                "error": "No model configured (set a cloud key or DISTILL_PROVIDER).",
-            },
-            indent=2,
+        return AskResult(
+            outcome="error",
+            reason="error",
+            retryable=True,
+            error="No model configured (set a cloud key or DISTILL_PROVIDER).",
         )
     if topic != "all" and not config.topic_dir(topic).exists():
-        return json.dumps({"status": "error", "error": f"Topic '{topic}' not found."}, indent=2)
+        return AskResult(outcome="error", reason="error", error=f"Topic '{topic}' not found.")
 
     tracker = capped_tracker()
     result = ask_corpus(question, topic=topic, config=config, save=False, tracker=tracker)
     if len(result.answer_text) > MAX_ASK_ANSWER_CHARS:
-        return json.dumps(
-            {
-                "status": "error",
-                "error": "Answer exceeded the MCP response limit.",
-            },
-            indent=2,
+        return AskResult(
+            outcome="error",
+            reason="error",
+            error="Answer exceeded the MCP response limit.",
         )
     if result.no_coverage:
-        return json.dumps(
-            {
-                "status": "no_coverage",
-                "message": f"Topic '{topic}' has no matching artifacts for this question.",
-            },
-            indent=2,
+        return AskResult(
+            outcome="empty",
+            reason="no_coverage",
+            message=f"Topic '{topic}' has no matching artifacts for this question.",
         )
     if result.answer_refused_reason:
-        return json.dumps(
-            {
-                "status": "refused",
-                "error": result.answer_refused_reason,
-                "answer": result.answer_text,
-                "sources": result.sources,
-                "answer_path": "",
-                "cost": cost_summary(tracker),
-            },
-            indent=2,
+        return AskResult(
+            outcome="refused",
+            reason="refused",
+            error=result.answer_refused_reason,
+            data=AskData(
+                answer=result.answer_text,
+                sources=list(result.sources),
+                answer_path="",
+                cost=cost_summary(tracker),
+            ),
         )
-    return json.dumps(
-        {
-            "answer": result.answer_text,
-            "sources": result.sources,
-            "answer_path": (
+    return AskResult(
+        outcome="ok",
+        reason="ok",
+        data=AskData(
+            answer=result.answer_text,
+            sources=list(result.sources),
+            answer_path=(
                 agent_visible_path(config.library_dir, result.answer_path)
                 if result.answer_path
                 else ""
             ),
-            "cost": cost_summary(tracker),
-        },
-        indent=2,
+            cost=cost_summary(tracker),
+        ),
     )
