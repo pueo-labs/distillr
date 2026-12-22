@@ -14,7 +14,7 @@
 <form method="get" action="/search" class="card search-bar-card" role="search" aria-label="Search local corpus">
   <div class="search-form-row">
     <label for="search-q" class="sr-only">Search query</label>
-    <input type="search" id="search-q" name="q" value="{{ query }}" class="search-main-input" placeholder="Search claims, papers, videos, syntheses..." autofocus>
+    <input type="search" id="search-q" name="q" value="{{ query }}" class="search-main-input" placeholder='Search claims, papers, videos... (use "exact phrase" or -exclude)' autofocus>
     <label for="search-topic" class="sr-only">Topic filter</label>
     <select id="search-topic" name="topic" class="search-select">
       <option value="">All topics</option>
@@ -90,7 +90,7 @@
 <section class="card empty-state">
   <p class="eyebrow">Instant local lookup</p>
   <h2>Search your plain-Markdown library</h2>
-  <p>Enter one or more terms above, or press <kbd class="kbd">Ctrl K</kbd> anywhere in the desk. Results preserve explicit <strong>source</strong> vs. <strong>derived</strong> origin labels.</p>
+  <p>Enter one or more terms above (supports <code>"exact phrase"</code> boosts and <code>-exclude</code> filters), or press <kbd class="kbd">Ctrl K</kbd> anywhere in the desk. Results preserve explicit <strong>source</strong> vs. <strong>derived</strong> origin labels.</p>
 </section>
 {% endif %}
 {% endblock %}
