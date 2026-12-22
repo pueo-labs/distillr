@@ -11,6 +11,7 @@ from typing import Any
 
 import deal
 
+from distill.library.confined import read_confined_text
 from distill.library.confined_state import (
     ConfinedStateError,
     atomic_write_confined_text,
@@ -24,15 +25,89 @@ from distill.library.paths import text_write_lock
 from distill.library.wikilinks import WIKI_LINK_PATTERN
 
 __all__ = [
+    "BacklinkRef",
     "BrokenLink",
     "LinkCheckResult",
     "check_links",
+    "collect_backlink_index",
+    "collect_backlinks",
     "fix_broken_links",
 ]
 
 logger = logging.getLogger(__name__)
 _MAX_LINK_REPAIR_FILE_BYTES = 64 * 1024 * 1024
 _LINK_REPAIR_LOCK_TIMEOUT_SECONDS = 30.0
+
+
+@dataclass(frozen=True, slots=True)
+class BacklinkRef:
+    """One inbound wiki-link citation pointing to an artifact stem."""
+
+    source_path: str
+    line_number: int
+    link_text: str
+    excerpt: str
+
+
+def _normalize_target_stem(target: str) -> str:
+    cleaned = target.strip().replace("\\", "/")
+    if not cleaned:
+        return ""
+    if cleaned.lower().endswith(".md"):
+        cleaned = cleaned[:-3]
+    return Path(cleaned).name
+
+
+def collect_backlink_index(
+    library_dir: Path,
+    *,
+    max_file_bytes: int = 4 * 1024 * 1024,
+) -> dict[str, list[BacklinkRef]]:
+    """Build a deterministic map of target artifact stem -> inbound citations ($0 spend)."""
+    index: dict[str, list[BacklinkRef]] = {}
+    if not library_dir.is_dir():
+        return index
+
+    for md_file in sorted(library_dir.rglob("*.md")):
+        if not md_file.is_file():
+            continue
+        try:
+            rel_path = md_file.relative_to(library_dir)
+        except ValueError:
+            continue
+        if any(part.startswith(".") for part in rel_path.parts):
+            continue
+        content = read_confined_text(md_file, library_dir, max_bytes=max_file_bytes)
+        if content is None:
+            continue
+        rel_posix = rel_path.as_posix()
+        for line_num, line in enumerate(content.splitlines(), start=1):
+            for match in WIKI_LINK_PATTERN.finditer(line):
+                stem = _normalize_target_stem(match.group(1))
+                if not stem or stem == md_file.stem:
+                    continue
+                index.setdefault(stem, []).append(
+                    BacklinkRef(
+                        source_path=rel_posix,
+                        line_number=line_num,
+                        link_text=match.group(0),
+                        excerpt=line.strip()[:180],
+                    )
+                )
+    return index
+
+
+def collect_backlinks(
+    library_dir: Path,
+    target: str,
+    *,
+    max_file_bytes: int = 4 * 1024 * 1024,
+) -> list[BacklinkRef]:
+    """Return every inbound wiki-link citation pointing to ``target`` (stem or path)."""
+    stem = _normalize_target_stem(target)
+    if not stem:
+        return []
+    return collect_backlink_index(library_dir, max_file_bytes=max_file_bytes).get(stem, [])
 
 
 @dataclass(frozen=True, slots=True)

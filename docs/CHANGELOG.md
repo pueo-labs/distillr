@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.25 (2026-12-21)
+
+### Added
+
+- **Deterministic citation backlink graph (`collect_backlinks`, `collect_backlink_index`)**:
+  added `BacklinkRef`, `collect_backlink_index()`, and `collect_backlinks()` to
+  `distill/library/links.py` (`$0` spend, confined reads, skips hidden operational
+  directories and self-links) to identify every synthesis, answer, or report
+  citing a given source artifact.
+- **Read-only citation backlinks API (`GET /api/backlinks?target=<stem-or-path>`)**:
+  exposed inbound wiki-link citations with resolved web desk URLs in
+  `distill/web/routes/evidence.py`.
+
+### Improved
+
+- **Search query syntax discoverability**: updated `distill/web/templates/search.html`
+  to surface `"exact phrase"` boost and `-exclude` query syntax hints.
+
 ## 0.20.24 (2026-12-21)
 
 ### Added

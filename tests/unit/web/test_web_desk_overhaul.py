@@ -492,6 +492,21 @@ def test_evidence_desk_contested_concepts_recent_docs_and_split_view(config):
     assert mx_md.status_code == 200
     assert "# Evidence Matrix (ai)" in mx_md.text
 
+    # Deterministic citation backlinks API
+    (topic_dir / "ai_Topic_Synthesis.md").write_text(
+        "# Synthesis\n\nCites [[paper-credal_Insights|Credal Paper]].\n",
+        encoding="utf-8",
+    )
+    bl_empty = client.get("/api/backlinks")
+    assert bl_empty.status_code == 200
+    assert bl_empty.json()["count"] == 0
+
+    bl_resp = client.get("/api/backlinks?target=paper-credal_Insights")
+    assert bl_resp.status_code == 200
+    bl_data = bl_resp.json()
+    assert bl_data["count"] == 1
+    assert bl_data["backlinks"][0]["source_path"] == "topics/ai/ai_Topic_Synthesis.md"
+
     # Topic detail exposes trust strip, Evidence tab, and Copy path
     topic_resp = client.get("/topics/ai")
     assert topic_resp.status_code == 200
