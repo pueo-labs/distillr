@@ -143,3 +143,27 @@ def test_ask_happy_path_returns_answer_payload(tmp_path, monkeypatch) -> None:
     assert result["sources"] == ["source"]
     assert Path(result["answer_path"]) == Path("topics/t/answers/q_Answer.md")
     assert result["cost"] == _FAKE_COST
+
+
+def test_ask_all_topics_works_without_topics_all_dir(tmp_path, monkeypatch) -> None:
+    from distill.mcp import server as _server
+    from distill.mcp.tools.ask import ask
+
+    config = _config(tmp_path)
+    answer_path = config.library_dir / "answers" / "q_Answer.md"
+    monkeypatch.setattr(_server, "_config", lambda: config)
+    monkeypatch.setattr("distill.mcp.tools.ask.model_available", lambda workload: True)
+    monkeypatch.setattr("distill.mcp.server._cost_summary", lambda tracker: _FAKE_COST)
+    monkeypatch.setattr(
+        "distill.pipeline.ask.ask_corpus",
+        lambda question, *, topic, config, save, tracker: AskResult(
+            question=question,
+            answer_path=answer_path,
+            answer_text=f"Cross-topic answer ({topic}) [source].",
+            sources=["source"],
+        ),
+    )
+
+    result = json.loads(ask("all", "q"))
+    assert result["answer"] == "Cross-topic answer (all) [source]."
+    assert result["sources"] == ["source"]

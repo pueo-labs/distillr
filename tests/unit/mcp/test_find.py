@@ -302,3 +302,22 @@ class TestReadInsight:
             result = json.loads(find_insights("all", "machine learning"))
         assert result["topic"] == "all"
         assert result["count"] >= 2
+
+    def test_read_insight_appends_xref_sections(self, mock_config):
+        artifact = mock_config.topic_dir("ai") / "papers" / "xref" / "xref_Insights.md"
+        artifact.parent.mkdir(parents=True, exist_ok=True)
+        artifact.write_text(
+            "## Limits\n\nStandard cap is 30 days; see Appendix B for overrides.\n\n"
+            "## Appendix B\n\nEnterprise cap is 90 days.\n",
+            encoding="utf-8",
+        )
+        rel_path = str(artifact.relative_to(mock_config.library_dir))
+
+        with patch("distill.mcp.server._config", return_value=mock_config):
+            from distill.mcp.tools.find import read_insight
+
+            result = json.loads(read_insight(rel_path, section="Limits"))
+        assert result["section_found"] is True
+        assert "30 days" in result["content"]
+        assert "90 days" in result["content"]
+        assert result["appended_xref_sections"] == ["Appendix B"]

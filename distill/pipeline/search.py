@@ -46,6 +46,10 @@ _MAX_CORPUS_ARTIFACT_BYTES = 4 * 1024 * 1024
 _BM25_K1 = 1.2
 _BM25_B = 0.75
 _HEADING_TF_BONUS = 2
+_PHRASE_BONUS = 2.0
+_EXCLUDED_PHRASE_RE = re.compile(r'(?:^|\s)-"([^"]+)"')
+_QUOTED_PHRASE_RE = re.compile(r'"([^"]+)"')
+_EXCLUDED_TERM_RE = re.compile(r"(?:^|\s)-([A-Za-z0-9_]+)")
 
 # Patterns for detecting artifact types from file paths/names
 _ARTIFACT_TYPE_PATTERNS: list[tuple[str, str]] = [
@@ -120,17 +124,48 @@ def read_search_result(config: DistillConfig, result: SearchResult) -> str | Non
     return content
 
 
-def _validated_terms(query: str, limit: int) -> list[str]:
-    """Validate untrusted search work before any corpus traversal."""
+@dataclass(frozen=True, slots=True)
+class _ParsedQuery:
+    terms: list[str]
+    phrases: tuple[str, ...] = ()
+    excluded_terms: tuple[str, ...] = ()
+    excluded_phrases: tuple[str, ...] = ()
+
+
+def _parse_query(query: str, limit: int) -> _ParsedQuery:
+    """Validate and parse BM25 query terms, quoted phrase boosts, and -exclusions."""
     if not 1 <= limit <= MAX_SEARCH_RESULTS:
         raise ValueError(f"search limit must be between 1 and {MAX_SEARCH_RESULTS}")
     if len(query) > MAX_SEARCH_QUERY_CHARS:
         raise ValueError(f"search query exceeds {MAX_SEARCH_QUERY_CHARS} characters")
 
-    terms = _tokenize(query)
+    excluded_phrases = tuple(
+        m.group(1).strip().lower()
+        for m in _EXCLUDED_PHRASE_RE.finditer(query)
+        if m.group(1).strip()
+    )
+    cleaned = _EXCLUDED_PHRASE_RE.sub(" ", query)
+
+    phrases = tuple(
+        m.group(1).strip().lower()
+        for m in _QUOTED_PHRASE_RE.finditer(cleaned)
+        if m.group(1).strip()
+    )
+    excluded_terms = tuple(
+        dict.fromkeys(
+            tok for m in _EXCLUDED_TERM_RE.finditer(cleaned) for tok in _tokenize_doc(m.group(1))
+        )
+    )
+    positive_text = _EXCLUDED_TERM_RE.sub(" ", cleaned)
+    terms = _tokenize(positive_text)
     if len(terms) > MAX_SEARCH_QUERY_TERMS:
         raise ValueError(f"search query exceeds {MAX_SEARCH_QUERY_TERMS} unique terms")
-    return terms
+    return _ParsedQuery(
+        terms=terms,
+        phrases=phrases,
+        excluded_terms=excluded_terms,
+        excluded_phrases=excluded_phrases,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +238,61 @@ def _collect_searchable_docs(
     return docs
 
 
+def _doc_is_excluded(doc: _IndexedDoc, parsed: _ParsedQuery) -> bool:
+    if any(doc.term_counts.get(term, 0) > 0 for term in parsed.excluded_terms):
+        return True
+    if parsed.excluded_phrases:
+        body_lower = doc.body.lower()
+        if any(phrase in body_lower for phrase in parsed.excluded_phrases):
+            return True
+    return False
+
+
+def _rank_docs(
+    docs_with_topic: list[tuple[str, _IndexedDoc]],
+    parsed: _ParsedQuery,
+    *,
+    limit: int,
+) -> list[SearchResult]:
+    if not docs_with_topic or not parsed.terms:
+        return []
+
+    doc_count = len(docs_with_topic)
+    avg_dl = sum(doc.doc_len for _, doc in docs_with_topic) / doc_count
+    doc_freq = {
+        term: sum(1 for _, doc in docs_with_topic if doc.term_counts.get(term, 0) > 0)
+        for term in parsed.terms
+    }
+    idfs = {
+        term: math.log(1.0 + (doc_count - df + 0.5) / (df + 0.5)) for term, df in doc_freq.items()
+    }
+
+    results: list[SearchResult] = []
+    for topic_name, doc in docs_with_topic:
+        if _doc_is_excluded(doc, parsed):
+            continue
+        score = _score_document(doc, parsed.terms, idfs, avg_dl=avg_dl)
+        if score <= 0.0:
+            continue
+        if parsed.phrases:
+            body_lower = doc.body.lower()
+            score += sum(_PHRASE_BONUS for phrase in parsed.phrases if phrase in body_lower)
+        results.append(
+            SearchResult(
+                path=doc.rel_path,
+                preview=_generate_preview(doc.body, parsed.terms),
+                score=score,
+                artifact_type=doc.artifact_type,
+                content_sha256=doc.content_sha256,
+                origin=doc.origin,
+                topic=topic_name,
+            )
+        )
+
+    results.sort(key=lambda result: (-result.score, result.path))
+    return results[:limit]
+
+
 def search_corpus(
     config: DistillConfig,
     topic: str,
@@ -211,8 +301,8 @@ def search_corpus(
     limit: int = 10,
 ) -> list[SearchResult]:
     """Search all artifacts in a topic with whole-word BM25 ranking."""
-    terms = _validated_terms(query, limit)
-    if not terms:
+    parsed = _parse_query(query, limit)
+    if not parsed.terms:
         return []
 
     topic_dir = config.topic_dir(topic)
@@ -220,34 +310,7 @@ def search_corpus(
         return []
 
     docs = _collect_searchable_docs(config, topic_dir)
-    if not docs:
-        return []
-
-    doc_count = len(docs)
-    avg_dl = sum(doc.doc_len for doc in docs) / doc_count
-    doc_freq = {term: sum(1 for doc in docs if doc.term_counts.get(term, 0) > 0) for term in terms}
-    idfs = {
-        term: math.log(1.0 + (doc_count - df + 0.5) / (df + 0.5)) for term, df in doc_freq.items()
-    }
-
-    results: list[SearchResult] = []
-    for doc in docs:
-        score = _score_document(doc, terms, idfs, avg_dl=avg_dl)
-        if score <= 0.0:
-            continue
-        results.append(
-            SearchResult(
-                path=doc.rel_path,
-                preview=_generate_preview(doc.body, terms),
-                score=score,
-                artifact_type=doc.artifact_type,
-                content_sha256=doc.content_sha256,
-                origin=doc.origin,
-            )
-        )
-
-    results.sort(key=lambda result: (-result.score, result.path))
-    return results[:limit]
+    return _rank_docs([("", doc) for doc in docs], parsed, limit=limit)
 
 
 def search_all_topics(
@@ -259,8 +322,8 @@ def search_all_topics(
     """Search across every corpus topic with unified library-wide BM25 ranking."""
     from distill.library import Library
 
-    terms = _validated_terms(query, limit)
-    if not terms:
+    parsed = _parse_query(query, limit)
+    if not parsed.terms:
         return []
 
     topics = Library(config).get_corpus_topics()
@@ -275,38 +338,7 @@ def search_all_topics(
         for doc in _collect_searchable_docs(config, topic_dir):
             docs_with_topic.append((topic_name, doc))
 
-    if not docs_with_topic:
-        return []
-
-    doc_count = len(docs_with_topic)
-    avg_dl = sum(doc.doc_len for _, doc in docs_with_topic) / doc_count
-    doc_freq = {
-        term: sum(1 for _, doc in docs_with_topic if doc.term_counts.get(term, 0) > 0)
-        for term in terms
-    }
-    idfs = {
-        term: math.log(1.0 + (doc_count - df + 0.5) / (df + 0.5)) for term, df in doc_freq.items()
-    }
-
-    results: list[SearchResult] = []
-    for topic_name, doc in docs_with_topic:
-        score = _score_document(doc, terms, idfs, avg_dl=avg_dl)
-        if score <= 0.0:
-            continue
-        results.append(
-            SearchResult(
-                path=doc.rel_path,
-                preview=_generate_preview(doc.body, terms),
-                score=score,
-                artifact_type=doc.artifact_type,
-                content_sha256=doc.content_sha256,
-                origin=doc.origin,
-                topic=topic_name,
-            )
-        )
-
-    results.sort(key=lambda result: (-result.score, result.path))
-    return results[:limit]
+    return _rank_docs(docs_with_topic, parsed, limit=limit)
 
 
 def _artifact_origin(

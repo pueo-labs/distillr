@@ -478,6 +478,8 @@ def test_evidence_desk_contested_concepts_recent_docs_and_split_view(config):
     assert "possible disagreement" in ev_resp.text
     assert "Not in page source" in ev_resp.text
     assert "/topics/ai#view=evidence" in ev_resp.text
+    assert "Export Matrix (MD)" in ev_resp.text
+    assert "Export Matrix (JSON)" in ev_resp.text
 
     # Deterministic Living Evidence Matrix API (JSON + Markdown)
     mx_json = client.get("/api/evidence-matrix?topic=all")

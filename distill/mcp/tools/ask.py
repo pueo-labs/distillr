@@ -66,7 +66,7 @@ def ask(
             },
             indent=2,
         )
-    if not config.topic_dir(topic).exists():
+    if topic != "all" and not config.topic_dir(topic).exists():
         return json.dumps({"status": "error", "error": f"Topic '{topic}' not found."}, indent=2)
 
     tracker = capped_tracker()

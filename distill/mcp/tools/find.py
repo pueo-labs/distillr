@@ -26,7 +26,7 @@ from distill.mcp.tools.evidence import (
 from distill.pipeline.search import (
     MAX_SEARCH_QUERY_CHARS,
     MAX_SEARCH_RESULTS,
-    extract_section,
+    extract_section_with_xrefs,
     is_corpus_artifact_path,
     search_all_topics,
     search_corpus,
@@ -210,7 +210,7 @@ def read_insight(
     body = strip_frontmatter(raw)
 
     if section:
-        content, found = extract_section(body, section)
+        content, found, appended_xrefs = extract_section_with_xrefs(body, section)
         if not found:
             return json.dumps(
                 {
@@ -233,6 +233,8 @@ def read_insight(
             "evidence": evidence,
             "delivered": _delivered("section", section, truncated, digest),
         }
+        if appended_xrefs:
+            result["appended_xref_sections"] = list(appended_xrefs)
         return json.dumps(result, indent=2)
 
     content, truncated = _bounded_content(body)

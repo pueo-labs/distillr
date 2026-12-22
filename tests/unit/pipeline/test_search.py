@@ -599,6 +599,36 @@ class TestPreviewGeneration:
 
         assert preview == ("x" * 117) + "..."
 
+
+def test_search_quoted_phrase_boost_and_negation(tmp_path: Path) -> None:
+    config = DistillConfig(xai_api_key="test", distill_output_dir=tmp_path / "library")
+    tdir = config.topic_dir("ai")
+    _write_artifact(
+        tdir / "papers" / "exact" / "paper.md",
+        "# Exact\n\nWe introduce a temporal knowledge graph for cross-topic retrieval.\n",
+    )
+    _write_artifact(
+        tdir / "papers" / "scattered" / "paper.md",
+        "# Scattered\n\nTemporal methods. Knowledge bases. Graph neural nets.\n",
+    )
+    _write_artifact(
+        tdir / "papers" / "deprecated" / "paper.md",
+        "# Old\n\nTemporal knowledge graph using deprecated legacy path.\n",
+    )
+
+    phrase_hits = search_corpus(config, "ai", '"temporal knowledge graph" -deprecated')
+    paths = [hit.path for hit in phrase_hits]
+    assert paths[0].endswith("exact/paper.md")
+    assert not any("deprecated" in p for p in paths)
+
+    excl_phrase_hits = search_corpus(config, "ai", 'temporal -"legacy path"')
+    assert not any("deprecated" in hit.path for hit in excl_phrase_hits)
+
+    # Hyphenated word (not preceded by space) is a positive query term, not an exclusion
+    hyphen_hits = search_corpus(config, "ai", "cross-topic")
+    assert len(hyphen_hits) == 1
+    assert hyphen_hits[0].path.endswith("exact/paper.md")
+
     def test_truncates_at_word_boundary_when_available(self):
         from distill.pipeline.search import _truncate_at_word
 
