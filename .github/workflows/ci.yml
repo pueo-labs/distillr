@@ -11,7 +11,7 @@ on:
 # resolution; pinning uv guarantees the resolver/installer itself is identical
 # across runs. Bumped manually when a new uv release is adopted.
 env:
-  UV_VERSION: "0.13.13"
+  UV_VERSION: "0.14.0"
 
 permissions:
   contents: read
