@@ -684,3 +684,68 @@ class TestBM25RetrievalQuality:
         ]
         assert _origin_label(synth1) == "derived (topic synthesis)"
         assert _origin_label(ins1) == "derived"
+
+
+class TestSinglePassMultiQuerySearch:
+    def test_search_corpus_queries_matches_single_calls_and_collects_once(
+        self, corpus_config, monkeypatch
+    ):
+        from distill.pipeline import search as search_mod
+        from distill.pipeline.search import search_corpus_queries
+
+        queries = ["machine learning", "AI overview", "!!!", "production systems"]
+        expected = [search_corpus(corpus_config, "test-topic", q, limit=10) for q in queries]
+
+        calls = 0
+        real_collect = search_mod._collect_searchable_docs
+
+        def counting_collect(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            return real_collect(*args, **kwargs)
+
+        monkeypatch.setattr(search_mod, "_collect_searchable_docs", counting_collect)
+        batched = search_corpus_queries(corpus_config, "test-topic", queries, limit=10)
+
+        assert calls == 1
+        assert batched == expected
+
+    def test_search_all_topics_queries_matches_single_calls_and_handles_edge_cases(
+        self, corpus_config, monkeypatch
+    ):
+        from distill.pipeline import search as search_mod
+        from distill.pipeline.search import search_all_topics_queries, search_corpus_queries
+
+        _write_artifact(
+            corpus_config.topic_dir("second-topic") / "papers" / "p2" / "paper.md",
+            "---\ntitle: second\n---\n# Second\nNeural retrieval benchmark notes.",
+        )
+        queries = ["machine learning", "neural retrieval", "???"]
+        expected = [search_all_topics(corpus_config, q, limit=10) for q in queries]
+
+        calls = 0
+        real_collect = search_mod._collect_searchable_docs
+
+        def counting_collect(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            return real_collect(*args, **kwargs)
+
+        monkeypatch.setattr(search_mod, "_collect_searchable_docs", counting_collect)
+        batched = search_all_topics_queries(corpus_config, queries, limit=10)
+
+        assert calls == 2  # once per topic, not once per query per topic
+        assert batched == expected
+        assert search_corpus_queries(corpus_config, "test-topic", (), limit=10) == []
+        assert search_corpus_queries(corpus_config, "test-topic", ("???",), limit=10) == [[]]
+        assert search_corpus_queries(corpus_config, "missing-topic", ("ai",), limit=10) == [[]]
+        assert search_all_topics_queries(corpus_config, (), limit=10) == []
+        assert search_all_topics_queries(corpus_config, ("???",), limit=10) == [[]]
+        with pytest.raises(ValueError, match="search limit"):
+            search_corpus_queries(corpus_config, "test-topic", ("valid", "bad"), limit=0)
+
+    def test_search_all_topics_queries_empty_library(self, tmp_path):
+        from distill.pipeline.search import search_all_topics_queries
+
+        empty_cfg = DistillConfig(xai_api_key="test", distill_output_dir=tmp_path / "empty")
+        assert search_all_topics_queries(empty_cfg, ("machine",), limit=5) == [[]]

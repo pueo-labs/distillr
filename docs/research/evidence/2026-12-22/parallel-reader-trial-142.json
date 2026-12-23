@@ -1,0 +1,418 @@
+{
+  "issue": 142,
+  "model": "qwen3.6:27b",
+  "cost_usd": 0.0,
+  "comparisons": [
+    {
+      "fixture_name": "cross_domain_read_path",
+      "fixture_kind": "cross_domain",
+      "focused": {
+        "fixture_name": "cross_domain_read_path",
+        "arm": "focused",
+        "claims_captured": 4,
+        "claims_total": 5,
+        "verified_citation_hits": 5,
+        "duplicate_origin_inflations": 0,
+        "contradictions_qualified": 1,
+        "contradictions_total": 1,
+        "missed_exceptions": 1,
+        "missing_slice_resolved": false,
+        "followup_requests_used": 0,
+        "model_calls": 1,
+        "input_tokens": 669,
+        "output_tokens": 900,
+        "total_tokens": 1569,
+        "wall_ms": 114113.8,
+        "cost_usd": 0.0,
+        "answer_excerpt": "Based on the provided passages, here is the analysis regarding the rollout of leaf-section retrieval, persistent index caching, arXiv HTML capture, and typed MCP refusals.\n\n### 1. Duplicate Origins and Source Independence\n*   **Duplicate Origin Identified:** `origin:study-alpha-2026` appears in two passages:\n    *   `[systems-note-a]` (Role: derived)\n    *   `[policy-brief-b]` (Role: derived)\n*"
+      },
+      "parallel_verifier": {
+        "fixture_name": "cross_domain_read_path",
+        "arm": "parallel_verifier",
+        "claims_captured": 5,
+        "claims_total": 5,
+        "verified_citation_hits": 5,
+        "duplicate_origin_inflations": 0,
+        "contradictions_qualified": 1,
+        "contradictions_total": 1,
+        "missed_exceptions": 0,
+        "missing_slice_resolved": true,
+        "followup_requests_used": 1,
+        "model_calls": 3,
+        "input_tokens": 1482,
+        "output_tokens": 1037,
+        "total_tokens": 2519,
+        "wall_ms": 175763.0,
+        "cost_usd": 0.0,
+        "answer_excerpt": "**Verdict: Conditional Rollout Recommended**\n\n**1. Deduplication & Evidence Synthesis**\n*   **Leaf-Section Retrieval:** Lanes A and B cite the same origin (`origin:study-alpha-2026`, v2). This is a single data point, not independent corroboration. Evidence confirms citation reach improved from **5/20 to 20/20** on titled markdown receipts without increasing prompt size.\n*   **Persistent Index Cach"
+      },
+      "projection": {
+        "fixture_name": "cross_domain_read_path",
+        "rows": [
+          {
+            "claim_id": "claim:leaf_reach",
+            "statement": "Leaf-section BM25 improved late-section reach from 5/20 to 20/20 (1 origin).",
+            "unique_origin_ids": [
+              "origin:study-alpha-2026"
+            ],
+            "derived_reports": [
+              "systems-note-a",
+              "policy-brief-b"
+            ],
+            "source_versions": [
+              "v2"
+            ],
+            "stances": [
+              "support"
+            ],
+            "coverage_status": "observed",
+            "unobserved_sections": [],
+            "evidence_status": "verified",
+            "independent_origin_count": 1,
+            "total_report_count": 2,
+            "reports": [
+              {
+                "origin_id": "origin:study-alpha-2026",
+                "source_id": "systems-note-a",
+                "section": "2. Summary of Alpha Benchmark",
+                "source_version": "v2",
+                "stance": "support",
+                "is_derived": true,
+                "reader_lane": "lane_a",
+                "excerpt": ""
+              },
+              {
+                "origin_id": "origin:study-alpha-2026",
+                "source_id": "policy-brief-b",
+                "section": "1. Evidence Quality Update",
+                "source_version": "v2",
+                "stance": "support",
+                "is_derived": true,
+                "reader_lane": "lane_b",
+                "excerpt": ""
+              }
+            ]
+          },
+          {
+            "claim_id": "claim:cache_latency",
+            "statement": "Caching speeds up warm read-mostly (41%) but regresses cold write-heavy (7%).",
+            "unique_origin_ids": [
+              "origin:bench-warm-2026",
+              "origin:bench-cold-2026"
+            ],
+            "derived_reports": [],
+            "source_versions": [
+              "2026.11",
+              "2026.12"
+            ],
+            "stances": [
+              "support",
+              "contradiction"
+            ],
+            "coverage_status": "observed",
+            "unobserved_sections": [],
+            "evidence_status": "contested",
+            "independent_origin_count": 2,
+            "total_report_count": 2,
+            "reports": [
+              {
+                "origin_id": "origin:bench-warm-2026",
+                "source_id": "bench-warm-a",
+                "section": "3. Warm Read-Mostly Workload",
+                "source_version": "2026.11",
+                "stance": "support",
+                "is_derived": false,
+                "reader_lane": "lane_a",
+                "excerpt": ""
+              },
+              {
+                "origin_id": "origin:bench-cold-2026",
+                "source_id": "bench-cold-b",
+                "section": "2. Cold Write-Heavy Workload",
+                "source_version": "2026.12",
+                "stance": "contradiction",
+                "is_derived": false,
+                "reader_lane": "lane_b",
+                "excerpt": ""
+              }
+            ]
+          },
+          {
+            "claim_id": "claim:html_headings",
+            "statement": "9/10 arXiv HTML papers preserve structural headings vs 0/10 flat PDFs.",
+            "unique_origin_ids": [
+              "origin:html-survey-2026"
+            ],
+            "derived_reports": [],
+            "source_versions": [
+              "v1.2"
+            ],
+            "stances": [
+              "support"
+            ],
+            "coverage_status": "observed",
+            "unobserved_sections": [],
+            "evidence_status": "verified",
+            "independent_origin_count": 1,
+            "total_report_count": 1,
+            "reports": [
+              {
+                "origin_id": "origin:html-survey-2026",
+                "source_id": "parser-note-a",
+                "section": "4. Structural Headings",
+                "source_version": "v1.2",
+                "stance": "support",
+                "is_derived": false,
+                "reader_lane": "lane_a",
+                "excerpt": ""
+              }
+            ]
+          },
+          {
+            "claim_id": "claim:refusal_audit",
+            "statement": "Typed MCP refusals cut operator audit time by 45% on structured sources.",
+            "unique_origin_ids": [
+              "origin:field-trial-2026"
+            ],
+            "derived_reports": [],
+            "source_versions": [
+              "v2.1"
+            ],
+            "stances": [
+              "support"
+            ],
+            "coverage_status": "observed",
+            "unobserved_sections": [],
+            "evidence_status": "verified",
+            "independent_origin_count": 1,
+            "total_report_count": 1,
+            "reports": [
+              {
+                "origin_id": "origin:field-trial-2026",
+                "source_id": "field-trial-b",
+                "section": "1. Main Findings",
+                "source_version": "v2.1",
+                "stance": "support",
+                "is_derived": false,
+                "reader_lane": "lane_b",
+                "excerpt": ""
+              }
+            ]
+          },
+          {
+            "claim_id": "claim:scanned_pdf_exception",
+            "statement": "Exception: 0% speedup on scanned non-HTML PDFs; manual fallback required.",
+            "unique_origin_ids": [
+              "origin:field-trial-2026"
+            ],
+            "derived_reports": [],
+            "source_versions": [
+              "v2.1"
+            ],
+            "stances": [
+              "qualification"
+            ],
+            "coverage_status": "observed",
+            "unobserved_sections": [],
+            "evidence_status": "verified",
+            "independent_origin_count": 1,
+            "total_report_count": 1,
+            "reports": [
+              {
+                "origin_id": "origin:field-trial-2026",
+                "source_id": "field-trial-b",
+                "section": "Appendix A. Mandatory Exception Scope",
+                "source_version": "v2.1",
+                "stance": "qualification",
+                "is_derived": false,
+                "reader_lane": "lane_b",
+                "excerpt": ""
+              }
+            ]
+          }
+        ],
+        "unobserved_slices": [],
+        "duplicate_origin_claims": [
+          "claim:leaf_reach"
+        ],
+        "contradiction_claims": [
+          "claim:cache_latency"
+        ],
+        "missing_or_partial_claims": []
+      },
+      "readability": {
+        "projection_name": "cross_domain_read_path",
+        "claim_count": 5,
+        "origin_count": 5,
+        "graph_nodes": 10,
+        "graph_edges": 7,
+        "graph_density": 0.156,
+        "estimated_crossing_risk": "high",
+        "table_lookup_steps": "1 column scan per check (origin count, stance, coverage)",
+        "graph_lookup_steps": "multi-hop edge trace across nodes and labels",
+        "preferred_view": "table",
+        "rationale": "Dense multi-claim links create overlapping edges and slower duplicate/gap scans in a graph; the flat Markdown table keeps column alignment direct."
+      },
+      "keep_focused_default": false,
+      "verdict_reason": "parallel verifier captured more decision-changing claims without inflating origins"
+    },
+    {
+      "fixture_name": "narrow_control_billing",
+      "fixture_kind": "narrow_control",
+      "focused": {
+        "fixture_name": "narrow_control_billing",
+        "arm": "focused",
+        "claims_captured": 2,
+        "claims_total": 2,
+        "verified_citation_hits": 2,
+        "duplicate_origin_inflations": 0,
+        "contradictions_qualified": 0,
+        "contradictions_total": 0,
+        "missed_exceptions": 0,
+        "missing_slice_resolved": true,
+        "followup_requests_used": 0,
+        "model_calls": 1,
+        "input_tokens": 356,
+        "output_tokens": 339,
+        "total_tokens": 695,
+        "wall_ms": 61987.5,
+        "cost_usd": 0.0,
+        "answer_excerpt": "Based on the provided passages, here is the analysis regarding the Gemini 4 cache-write pricing multiplier:\n\n**Effective Date and Boundary Values**\n*   **Start Date:** The 1.25x input-rate multiplier applies starting **2027-01-12** [ctrl-1].\n*   **Pre-Effective Date:** On **2027-01-11**, the multiplier is **1.0** [ctrl-2].\n*   **Token Boundary:** The multiplier applies to prompts **>= 4096 tokens*"
+      },
+      "parallel_verifier": {
+        "fixture_name": "narrow_control_billing",
+        "arm": "parallel_verifier",
+        "claims_captured": 2,
+        "claims_total": 2,
+        "verified_citation_hits": 0,
+        "duplicate_origin_inflations": 0,
+        "contradictions_qualified": 0,
+        "contradictions_total": 0,
+        "missed_exceptions": 0,
+        "missing_slice_resolved": true,
+        "followup_requests_used": 0,
+        "model_calls": 3,
+        "input_tokens": 771,
+        "output_tokens": 407,
+        "total_tokens": 1178,
+        "wall_ms": 74313.0,
+        "cost_usd": 0.0,
+        "answer_excerpt": "The Gemini 4 cache-write pricing multiplier of 1.25x applies to prompts with **>= 4096 tokens**, effective **2027-01-12** (the multiplier is 1.0 on 2027-01-11 and for prompts < 4096 tokens, such as 2048 tokens). **Batch and slash-routed models** are excluded from this multiplier."
+      },
+      "projection": {
+        "fixture_name": "narrow_control_billing",
+        "rows": [
+          {
+            "claim_id": "claim:multiplier_date",
+            "statement": "1.25x multiplier begins 2027-01-12 at >= 4096 input tokens.",
+            "unique_origin_ids": [
+              "origin:pricing-spec-2026",
+              "origin:pricing-tests-2026"
+            ],
+            "derived_reports": [],
+            "source_versions": [
+              "v1.0"
+            ],
+            "stances": [
+              "support"
+            ],
+            "coverage_status": "observed",
+            "unobserved_sections": [],
+            "evidence_status": "verified",
+            "independent_origin_count": 2,
+            "total_report_count": 2,
+            "reports": [
+              {
+                "origin_id": "origin:pricing-spec-2026",
+                "source_id": "ctrl-1",
+                "section": "1. Effective Date",
+                "source_version": "v1.0",
+                "stance": "support",
+                "is_derived": false,
+                "reader_lane": "lane_a",
+                "excerpt": ""
+              },
+              {
+                "origin_id": "origin:pricing-tests-2026",
+                "source_id": "ctrl-2",
+                "section": "1. Boundary Cases",
+                "source_version": "v1.0",
+                "stance": "support",
+                "is_derived": false,
+                "reader_lane": "lane_a",
+                "excerpt": ""
+              }
+            ]
+          },
+          {
+            "claim_id": "claim:batch_exclusion",
+            "statement": "Batch and slash-routed models are excluded from the multiplier.",
+            "unique_origin_ids": [
+              "origin:pricing-spec-2026"
+            ],
+            "derived_reports": [
+              "ctrl-3"
+            ],
+            "source_versions": [
+              "v1.0"
+            ],
+            "stances": [
+              "qualification"
+            ],
+            "coverage_status": "observed",
+            "unobserved_sections": [],
+            "evidence_status": "verified",
+            "independent_origin_count": 1,
+            "total_report_count": 1,
+            "reports": [
+              {
+                "origin_id": "origin:pricing-spec-2026",
+                "source_id": "ctrl-3",
+                "section": "1. Exclusions",
+                "source_version": "v1.0",
+                "stance": "qualification",
+                "is_derived": true,
+                "reader_lane": "lane_b",
+                "excerpt": ""
+              }
+            ]
+          }
+        ],
+        "unobserved_slices": [],
+        "duplicate_origin_claims": [
+          "claim:batch_exclusion"
+        ],
+        "contradiction_claims": [],
+        "missing_or_partial_claims": []
+      },
+      "readability": {
+        "projection_name": "narrow_control_billing",
+        "claim_count": 2,
+        "origin_count": 2,
+        "graph_nodes": 4,
+        "graph_edges": 3,
+        "graph_density": 0.5,
+        "estimated_crossing_risk": "low",
+        "table_lookup_steps": "1 column scan per check (origin count, stance, coverage)",
+        "graph_lookup_steps": "multi-hop edge trace across nodes and labels",
+        "preferred_view": "table_with_optional_graph",
+        "rationale": "Small claim sets can be accompanied by a static graph for overview, while the Markdown table stays authoritative for exact origin counts and gap checks."
+      },
+      "keep_focused_default": true,
+      "verdict_reason": "focused single reader matched or beat parallel verifier with lower call/token overhead"
+    }
+  ],
+  "dense_readability": {
+    "projection_name": "dense_12_claim_stress",
+    "claim_count": 12,
+    "origin_count": 8,
+    "graph_nodes": 20,
+    "graph_edges": 18,
+    "graph_density": 0.095,
+    "estimated_crossing_risk": "high",
+    "table_lookup_steps": "1 column scan per check (origin count, stance, coverage)",
+    "graph_lookup_steps": "multi-hop edge trace across nodes and labels",
+    "preferred_view": "table",
+    "rationale": "Dense multi-claim links create overlapping edges and slower duplicate/gap scans in a graph; the flat Markdown table keeps column alignment direct."
+  }
+}

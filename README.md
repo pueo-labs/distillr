@@ -116,9 +116,14 @@ with a write-time verification gate:
 On top of the same corpus:
 
 - `distill ask`: whole-word BM25 corpus search (single-topic or cross-topic
-  `--topic all`, with `"exact phrase"` boosts and `-term` exclusions),
-  cross-reference-aware section excerpts for long sources, and cited answers
-  with explicit source-vs-synthesis origin labels.
+  `--topic all`, with `"exact phrase"` boosts, `-term` exclusions, and opt-in
+  `--query` variants fused via RRF), leaf-section BM25 excerpts with
+  cross-references for long sources, and cited answers recording
+  `citation_sections`, `retrieval_queries`, and explicit source-vs-synthesis
+  origin labels.
+- Papers: arXiv HTML capture (`source_capture: full_html`) preserving sections,
+  tables, references, and `<!-- anchor: ... -->` paragraph markers, with the
+  PDF pipeline as fallback.
 - `distill audit` and `distill health`: free trust reports, deterministic
   Living Evidence Matrix (`distill audit <topic|all> --matrix [--json]`),
   verification coverage, and credal bounds separating confirmed disagreement
