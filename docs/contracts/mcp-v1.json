@@ -1944,6 +1944,17 @@
             ],
             "default": null
           },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "profile": {
             "default": "accordion",
             "type": "string"
@@ -2005,6 +2016,14 @@
                 "type": "string"
               },
               "report": {
+                "default": "",
+                "type": "string"
+              },
+              "run_id": {
+                "default": "",
+                "type": "string"
+              },
+              "run_state": {
                 "default": "",
                 "type": "string"
               },
