@@ -2,12 +2,14 @@
 
 Status: operational plan. Anchored to [`version-architecture.md`](version-architecture.md)
 and the 1.0 section of [`../../ROADMAP.md`](../../ROADMAP.md). Revalidated
-for the `0.20.7` research-trust maintenance boundary. Releases `0.20.1`
-through `0.20.6` shipped billing, routing, typing, and capture fixes;
-`0.20.7` shipped claim generations, derived origin, and issues #40 through #57.
-The 2026-10-18 readiness review found no open GitHub issues or pull requests;
-the remaining release gates below still require evidence. Closing the maintenance
-queue does not close those gates.
+through `0.20.27` (with the `0.20.28` pre-1.0 read-path and MCP contract sweep
+in progress covering #144-#149). Releases `0.20.1` through `0.20.27` shipped
+billing, routing, 100% Pyright strictness, a 95% branch-only CI coverage floor,
+typed site capture and structured Markdown extraction, MCP Skills on `mcp` 2.4.0,
+backlinks, and the Citation Impact report; the expert-reviewed research-quality
+baseline and remaining multi-OS live reference journeys still require evidence
+and remain open release gates before `1.0.0rc1`. Closing maintenance or
+read-path issues does not close those gates.
 Published performance evidence now includes five paired
 Linux/macOS runs with preserved receipts and an active advisory policy, the
 0.19.60 Windows 100 / 500 / 1_000 / 10_000 matrix, and Windows frozen workflow

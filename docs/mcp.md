@@ -86,9 +86,10 @@ Top-level envelope fields:
 `degraded`).
 
 `tools/list` serialized size (after moving from `{result: string}` to per-tool
-schemas): `57,881` bytes for the full 27-tool surface (was `19,754` bytes) and
-`16,137` bytes for the 8-tool `DISTILL_MCP_PROFILE=lean` profile (was `5,571`
-bytes).
+schemas and adding optional `queries` / `queries_used` on `ask`): `58,316`
+bytes default JSON (`53,692` compact) for the full 27-tool surface (was
+`19,754` bytes) and `16,572` bytes default JSON (`15,249` compact) for the
+8-tool `DISTILL_MCP_PROFILE=lean` profile (was `5,571` bytes).
 
 | Legacy literal | Scope | Mapped `outcome` | `isError` | Notes |
 |---|---|---|---|---|
@@ -240,7 +241,7 @@ the tool response bounded; see
 | `list_topics` | Free list of the corpus topics, so tool-only clients can discover what exists before calling a topic-scoped tool |
 | `find_insights_summary` | Token-bounded, query-focused brief over a topic's matching insights (cached by corpus revision -- repeats are free; spend-gated in read-only mode) |
 | `list_topic_summary` | Free bounded topic orientation with explicit synthesis evidence status for sub-agents choosing where to query |
-| `ask` | Answer a question grounded only in a topic's corpus, with cited sources (promotion via --save is CLI-only; citation failures return `outcome: "refused"`, `reason: "refused"`, `isError: true`) |
+| `ask` | Answer a question grounded only in a topic's corpus (or `topic="all"`), with cited sources and optional `queries` (up to 5 extra lexical variants fused via RRF `k=60`, original 2x, echoed as `queries_used`). Promotion via `--save` is CLI-only; citation failures return `outcome: "refused"`, `reason: "refused"`, `isError: true`. |
 | `find_insights` | Ranked matches for a topic + query. Each row has path, preview, score, artifact type, origin, and the logical Markdown digest |
 | `read_insight` | Read one Markdown artifact. An optional expected digest returns a conflict instead of a changed body |
 | `find_concepts` | Find concept/entity notes in a topic's playbook layer |

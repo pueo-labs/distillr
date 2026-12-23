@@ -43,9 +43,19 @@ does not independently schedule releases.
 - `0.20.8` shipped the emSign trust-bundle refresh, the optional Transformers
   floors, and snapshot-bound MCP evidence identity. See the
   [release](https://github.com/pueo-labs/distillr/releases/tag/v0.20.8).
-- `0.20.9` owns the research-desk evaluation baseline.
-- `0.20.10` owns operator, accessibility, and performance evidence.
-- `0.20.11` owns remaining strict-boundary and freeze-time security evidence.
+- `0.20.9` through `0.20.27` shipped the structural evaluation baseline,
+  100% central Pyright strict typing, the 95% branch-only CI floor, the local
+  web desk redesign and Evidence & Trust views, MCP Skills on `mcp` 2.4.0,
+  structured Markdown web capture, cross-topic BM25 search, citation backlinks,
+  and the Citation Impact report. See the authoritative sequence in
+  [`../ROADMAP.md`](../ROADMAP.md#versioned-execution-sequence).
+- `0.20.28` (active) delivers the pre-1.0 read-path and MCP contract sweep
+  (#144-#149): typed MCP tool envelopes and `isError`, Gemini 4 cache-write
+  pricing from 2027-01-12, leaf-section BM25 excerpt scoring, the offline `ask`
+  retrieval benchmark with opt-in RRF variants, arXiv HTML capture with PDF
+  fallback, and synchronized `uv 0.14.0` pins.
+- The expert-reviewed research-quality baseline and live multi-OS reference
+  journeys remain open release gates ahead of `1.0.0rc1`.
 - The explicitly requested editorial consumer also has a standalone
   `perspective-editorial` skill at version `0.1.0`, with optional Distillr and
   Retonr adapters. Packages ship with `0.20.0`; account-specific host installation
@@ -529,19 +539,12 @@ Two of their central ideas are declined outright rather than reimplemented:
   bounded ceiling, because some pages hold a connection open forever and would
   otherwise never settle. A page that never goes idle is still captured rather
   than failed.
-- [ ] **Structure-preserving page capture.** *(Rule-owned structure.)* The
-  bounded extractor walks the DOM but emits one flat text blob, and `_clean_text`
-  then collapses whitespace and drops lines of one character. Headings, list
-  nesting, table cells, code blocks, blockquotes, and link targets are gone
-  before any model or verifier sees the page, which costs both analysis quality
-  and claim-to-receipt traceability. The walker already visits every element and
-  knows its tag; have it emit block-level Markdown structure under the same node,
-  character, and deadline caps rather than joining text nodes. This is the half
-  of Crawl4AI's markdown generation that is pure structure, with none of the
-  scoring. Note that this changes the rendered page document for every page, so
-  it moves every `content_hash` and triggers one reanalysis pass across existing
-  site corpora; sequence it accordingly. Existing truncation reasons continue to
-  record what was cut.
+- [x] **Structure-preserving page capture.** *(Rule-owned structure.)* Shipped
+  in `0.20.20` (`distill/ingestors/sites/browser_extract.py`, refined in
+  `0.20.21` with 4-backtick fences, `<ol>` lists, and `<blockquote>` support).
+  The bounded extractor walks the DOM and emits block-level Markdown structure
+  (headings, lists, tables, fenced code blocks, blockquotes) under the same
+  node, character, and deadline caps while suppressing nav/footer/aside chrome.
 - [ ] **Separate site chrome from page content by exact repetition, then judgment.**
   *(Judgment-then-rule.)* Navigation, footers, cookie banners, and "related
   posts" rails are analyzed today as if they were article text, which wastes
