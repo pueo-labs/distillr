@@ -49,7 +49,9 @@ from distill.pipeline.search import (
     append_section_xrefs,
     read_search_result,
     search_all_topics,
+    search_all_topics_queries,
     search_corpus,
+    search_corpus_queries,
 )
 from distill.pipeline.verify import (
     VerifyOutcome,
@@ -271,16 +273,17 @@ def _gather_sources(
     """Retrieve top-K artifacts; return (stems, prompt block, concatenated receipt)."""
     search_limit = _TOP_K + 3
     if extra_queries:
+        all_queries = [question, *extra_queries]
+        grouped_hits = (
+            search_all_topics_queries(config, all_queries, limit=search_limit)
+            if topic == "all"
+            else search_corpus_queries(config, topic, all_queries, limit=search_limit)
+        )
         ranked_lists: list[tuple[float, Sequence[SearchResult]]] = [
-            (_RRF_PRIMARY_WEIGHT, _run_corpus_search(config, topic, question, limit=search_limit))
+            (_RRF_PRIMARY_WEIGHT, grouped_hits[0])
         ]
-        for variant in extra_queries:
-            ranked_lists.append(
-                (
-                    _RRF_VARIANT_WEIGHT,
-                    _run_corpus_search(config, topic, variant, limit=search_limit),
-                )
-            )
+        for variant_hits in grouped_hits[1:]:
+            ranked_lists.append((_RRF_VARIANT_WEIGHT, variant_hits))
         raw_results = fuse_search_results_rrf(ranked_lists, k=_RRF_K, limit=search_limit)
     else:
         raw_results = _run_corpus_search(config, topic, question, limit=search_limit)
