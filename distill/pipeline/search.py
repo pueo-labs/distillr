@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -35,7 +36,9 @@ __all__ = [
     "is_corpus_artifact_path",
     "read_search_result",
     "search_all_topics",
+    "search_all_topics_queries",
     "search_corpus",
+    "search_corpus_queries",
 ]
 
 MAX_SEARCH_QUERY_CHARS = 4_096
@@ -301,16 +304,32 @@ def search_corpus(
     limit: int = 10,
 ) -> list[SearchResult]:
     """Search all artifacts in a topic with whole-word BM25 ranking."""
-    parsed = _parse_query(query, limit)
-    if not parsed.terms:
+    return search_corpus_queries(config, topic, (query,), limit=limit)[0]
+
+
+def search_corpus_queries(
+    config: DistillConfig,
+    topic: str,
+    queries: Sequence[str],
+    *,
+    limit: int = 10,
+) -> list[list[SearchResult]]:
+    """Rank multiple queries against one topic in a single file-read/tokenization pass."""
+    parsed_queries = [_parse_query(query, limit) for query in queries]
+    if not parsed_queries:
         return []
+    if not any(parsed.terms for parsed in parsed_queries):
+        return [[] for _ in parsed_queries]
 
     topic_dir = config.topic_dir(topic)
     if not topic_dir.exists():
-        return []
+        return [[] for _ in parsed_queries]
 
-    docs = _collect_searchable_docs(config, topic_dir)
-    return _rank_docs([("", doc) for doc in docs], parsed, limit=limit)
+    docs_with_topic = [("", doc) for doc in _collect_searchable_docs(config, topic_dir)]
+    return [
+        _rank_docs(docs_with_topic, parsed, limit=limit) if parsed.terms else []
+        for parsed in parsed_queries
+    ]
 
 
 def search_all_topics(
@@ -320,15 +339,27 @@ def search_all_topics(
     limit: int = 10,
 ) -> list[SearchResult]:
     """Search across every corpus topic with unified library-wide BM25 ranking."""
+    return search_all_topics_queries(config, (query,), limit=limit)[0]
+
+
+def search_all_topics_queries(
+    config: DistillConfig,
+    queries: Sequence[str],
+    *,
+    limit: int = 10,
+) -> list[list[SearchResult]]:
+    """Rank multiple queries across every corpus topic in a single collection pass."""
     from distill.library import Library
 
-    parsed = _parse_query(query, limit)
-    if not parsed.terms:
+    parsed_queries = [_parse_query(query, limit) for query in queries]
+    if not parsed_queries:
         return []
+    if not any(parsed.terms for parsed in parsed_queries):
+        return [[] for _ in parsed_queries]
 
     topics = Library(config).get_corpus_topics()
     if not topics:
-        return []
+        return [[] for _ in parsed_queries]
 
     docs_with_topic: list[tuple[str, _IndexedDoc]] = []
     for topic_name in topics:
@@ -338,7 +369,10 @@ def search_all_topics(
         for doc in _collect_searchable_docs(config, topic_dir):
             docs_with_topic.append((topic_name, doc))
 
-    return _rank_docs(docs_with_topic, parsed, limit=limit)
+    return [
+        _rank_docs(docs_with_topic, parsed, limit=limit) if parsed.terms else []
+        for parsed in parsed_queries
+    ]
 
 
 def _artifact_origin(

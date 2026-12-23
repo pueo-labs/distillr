@@ -219,6 +219,7 @@ class _ArxivHtmlParser(HTMLParser):
 
         self._in_bib_depth = 0
         self._bibitem_depth = 0
+        self._bibitem_skip_level: int | None = None
         self._bibitem_buf: list[str] = []
 
     def _active(self) -> bool:
@@ -251,8 +252,9 @@ class _ArxivHtmlParser(HTMLParser):
 
     def _handle_meta_or_skip(self, tag: str, cls: str, attrs: dict[str, str]) -> bool:
         is_footer = "ltx_page_footer" in cls or tag == "footer"
-        if tag in {"script", "style", "nav"} or any(
-            token in cls for token in ("ltx_page_navbar", "ltx_page_footer", "ltx_abstract")
+        if tag in {"script", "style", "nav", "dialog"} or any(
+            token in cls
+            for token in ("ltx_page_navbar", "ltx_page_footer", "ltx_abstract", "ltx_keywords")
         ):
             self._skip_depth += 1
             if is_footer and self._footer_skip_level is None:
@@ -260,10 +262,6 @@ class _ArxivHtmlParser(HTMLParser):
             return True
         if self._skip_depth > 0:
             self._skip_depth += 1
-            return True
-        if is_footer:
-            self._skip_depth += 1
-            self._footer_skip_level = self._skip_depth
             return True
         return False
 
@@ -308,6 +306,8 @@ class _ArxivHtmlParser(HTMLParser):
         if tag == "section" and "ltx_bibliography" in cls:
             self._in_bib_depth += 1
         elif self._in_bib_depth > 0 and (tag == "li" or "ltx_bibitem" in cls):
+            if self._bibitem_skip_level is None:
+                self._bibitem_skip_level = self._depth
             self._bibitem_depth += 1
         elif tag in {"h2", "h3", "h4", "h5", "h6"}:
             self._heading_level = min(int(tag[1]), 4)
@@ -383,13 +383,13 @@ class _ArxivHtmlParser(HTMLParser):
     def _handle_content_end(self, tag: str) -> None:
         if tag == "section" and self._in_bib_depth > 0:
             self._in_bib_depth -= 1
-        elif self._bibitem_depth > 0 and tag == "li":
-            self._bibitem_depth -= 1
-            if self._bibitem_depth == 0:
-                entry = _collapse_ws("".join(self._bibitem_buf))
-                self._bibitem_buf = []
-                if entry:
-                    self.references.append(entry)
+        elif self._bibitem_skip_level is not None and self._depth < self._bibitem_skip_level:
+            self._bibitem_skip_level = None
+            self._bibitem_depth = 0
+            entry = _collapse_ws("".join(self._bibitem_buf))
+            self._bibitem_buf = []
+            if entry:
+                self.references.append(entry)
         elif tag in {"h2", "h3", "h4", "h5", "h6"} and self._heading_level > 0:
             title = _collapse_ws("".join(self._heading_buf))
             level = self._heading_level
@@ -406,6 +406,8 @@ class _ArxivHtmlParser(HTMLParser):
                 self._flush_paragraph()
 
     def handle_endtag(self, tag: str) -> None:
+        if tag in _VOID_TAGS:
+            return
         if self._depth > _MAX_NESTING_DEPTH:
             self._depth -= 1
             return

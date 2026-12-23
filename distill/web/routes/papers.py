@@ -13,6 +13,7 @@ from distill.web._helpers import (
     confine_subdir,
     estimate_reading_stats,
     format_authors,
+    load_paper_capture_info,
     load_verify_summary,
     read_web_json,
     read_web_text,
@@ -39,6 +40,7 @@ async def paper_detail(request: Request, topic: str, slug: str):
     paper_path = find_artifact(paper_dir, "paper")
     insights = read_web_text(insights_path, config.library_dir)
     paper_text = read_web_text(paper_path, config.library_dir)
+    capture_info = load_paper_capture_info(paper_dir, config.library_dir, paper_text)
     verify = load_verify_summary(paper_dir, config.library_dir)
     reading = estimate_reading_stats(insights or paper_text)
     artifact_rel_path = relative_artifact_path(
@@ -76,6 +78,7 @@ async def paper_detail(request: Request, topic: str, slug: str):
             "meta": meta,
             "insights": insights,
             "paper_text": paper_text,
+            "capture_info": capture_info,
             "verify": verify,
             "reading": reading,
             "artifact_rel_path": artifact_rel_path,
