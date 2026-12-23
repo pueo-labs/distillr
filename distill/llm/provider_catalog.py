@@ -7,7 +7,16 @@ human-facing catalog of routes Distill can configure for analysis work.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from typing import Literal
+
+from distill.llm._gemini_pricing import (
+    GEMINI_4_CACHE_WRITE_MODELS,
+    GEMINI_4_CACHE_WRITE_START,
+)
 from distill.llm.cost import (
+    GEMINI_FLASH_INTRO_PRICING_END,
     PRICING,
     PRICING_SOURCE_URLS,
     PRICING_VERIFIED_ON,
@@ -15,6 +24,7 @@ from distill.llm.cost import (
     get_pricing,
 )
 from distill.llm.model_policy import (
+    ANTHROPIC_OPUS_45_RETIREMENT_DATE,
     ANTHROPIC_RETIRED_MODELS,
     RETIRED_MODELS,
     is_xai_media_generation_model,
@@ -33,18 +43,74 @@ _CLOUD_MODEL_PREFIXES: tuple[tuple[str, str], ...] = (
 )
 
 __all__ = [
+    "CATALOG_STALE_AFTER_DAYS",
     "DEFAULT_MODEL_FOR_PROVIDER",
     "PROVIDER_HELP",
     "PROVIDER_KEY_REQUIREMENTS",
     "ROUTABLE_PROVIDERS",
+    "UPCOMING_NOTICE_HORIZON_DAYS",
+    "CatalogFreshness",
+    "CatalogNotice",
+    "catalog_freshness_status",
     "default_model_for_provider",
     "infer_cloud_provider_for_model",
     "known_models_for_provider",
     "normalize_provider_name",
     "price_summary",
     "pricing_audit_for_provider",
+    "stale_provider_catalogs",
+    "upcoming_catalog_notices",
     "validate_provider_route",
 ]
+
+CATALOG_STALE_AFTER_DAYS: int = 30
+UPCOMING_NOTICE_HORIZON_DAYS: int = 30
+NoticeKind = Literal["pricing_change", "retirement"]
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogFreshness:
+    """Verification age and staleness status for one provider pricing catalog."""
+
+    provider: str
+    verified_on: str
+    age_days: int
+    stale: bool
+    stale_after_days: int
+    source: str
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "provider": self.provider,
+            "verified_on": self.verified_on,
+            "age_days": self.age_days,
+            "stale": self.stale,
+            "stale_after_days": self.stale_after_days,
+            "source": self.source,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogNotice:
+    """Scheduled pricing change or retirement notice within the warning horizon."""
+
+    kind: NoticeKind
+    provider: str
+    model: str
+    effective_date: str
+    days_until: int
+    message: str
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "kind": self.kind,
+            "provider": self.provider,
+            "model": self.model,
+            "effective_date": self.effective_date,
+            "days_until": self.days_until,
+            "message": self.message,
+        }
+
 
 ROUTABLE_PROVIDERS: tuple[str, ...] = (
     "xai",
@@ -244,6 +310,109 @@ def pricing_audit_for_provider(provider: str) -> dict[str, str]:
         "verified_on": PROVIDER_PRICING_VERIFIED_ON.get(name, PRICING_VERIFIED_ON),
         "source": source,
     }
+
+
+def catalog_freshness_status(
+    provider: str,
+    *,
+    as_of: date | None = None,
+    stale_after_days: int = CATALOG_STALE_AFTER_DAYS,
+) -> CatalogFreshness | None:
+    """Return pricing verification age and staleness (> threshold days) for a provider."""
+    audit = pricing_audit_for_provider(provider)
+    if not audit:
+        return None
+    name = normalize_provider_name(provider)
+    today = as_of or datetime.now(UTC).date()
+    verified_date = date.fromisoformat(audit["verified_on"])
+    age_days = max(0, (today - verified_date).days)
+    return CatalogFreshness(
+        provider=name,
+        verified_on=audit["verified_on"],
+        age_days=age_days,
+        stale=age_days > stale_after_days,
+        stale_after_days=stale_after_days,
+        source=audit["source"],
+    )
+
+
+def stale_provider_catalogs(
+    *,
+    as_of: date | None = None,
+    stale_after_days: int = CATALOG_STALE_AFTER_DAYS,
+) -> list[CatalogFreshness]:
+    """Return freshness rows for every routable cloud catalog older than threshold."""
+    stale: list[CatalogFreshness] = []
+    for name in ROUTABLE_PROVIDERS:
+        status = catalog_freshness_status(name, as_of=as_of, stale_after_days=stale_after_days)
+        if status is not None and status.stale:
+            stale.append(status)
+    return stale
+
+
+def _model_matches_notice(query: str, pattern: str) -> bool:
+    normalized = query.strip().lower()
+    if pattern == "gemini-4-*":
+        return normalized in GEMINI_4_CACHE_WRITE_MODELS or any(
+            normalized.startswith(f"{name}-") for name in GEMINI_4_CACHE_WRITE_MODELS
+        )
+    return normalized == pattern.lower()
+
+
+def upcoming_catalog_notices(
+    *,
+    provider: str | None = None,
+    model: str | None = None,
+    as_of: date | None = None,
+    horizon_days: int = UPCOMING_NOTICE_HORIZON_DAYS,
+) -> list[CatalogNotice]:
+    """Return scheduled pricing transitions and retirements due within *horizon_days*."""
+    today = as_of or datetime.now(UTC).date()
+    provider_filter = normalize_provider_name(provider) if provider else None
+    schedule: tuple[tuple[NoticeKind, str, str, date, str], ...] = (
+        (
+            "pricing_change",
+            "gemini",
+            "gemini-3.8-flash",
+            GEMINI_FLASH_INTRO_PRICING_END,
+            "Intro pricing ends; standard rates apply on the next day.",
+        ),
+        (
+            "pricing_change",
+            "gemini",
+            "gemini-4-*",
+            GEMINI_4_CACHE_WRITE_START,
+            "Gemini 4 cache writes (>= 4,096 input tokens) carry a 1.25x input multiplier.",
+        ),
+        (
+            "retirement",
+            "anthropic",
+            "claude-opus-4-5",
+            ANTHROPIC_OPUS_45_RETIREMENT_DATE,
+            "Published Claude API retirement date; select claude-opus-5-5 explicitly.",
+        ),
+    )
+    notices: list[CatalogNotice] = []
+    for kind, item_provider, item_model, effective_date, message in schedule:
+        days_until = (effective_date - today).days
+        if not (0 <= days_until <= horizon_days):
+            continue
+        if provider_filter is not None and item_provider != provider_filter:
+            continue
+        if model is not None and not _model_matches_notice(model, item_model):
+            continue
+        notices.append(
+            CatalogNotice(
+                kind=kind,
+                provider=item_provider,
+                model=item_model,
+                effective_date=effective_date.isoformat(),
+                days_until=days_until,
+                message=message,
+            )
+        )
+    notices.sort(key=lambda item: (item.days_until, item.provider, item.model))
+    return notices
 
 
 def validate_provider_route(provider: str, model: str) -> tuple[str, str]:

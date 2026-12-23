@@ -10,19 +10,51 @@ Local Inference section. The `doctor(...)` command imports them back.
 from __future__ import annotations
 
 import os
+from datetime import date
 
 from rich.markup import escape
 
 from distill._console import console
 from distill.config import DistillConfig
 from distill.llm.cost_policy import LOCAL_PROVIDER_NAMES, metered_api_spend_notice
+from distill.llm.provider_catalog import stale_provider_catalogs, upcoming_catalog_notices
 
 __all__ = [
     "_doctor_adapter_report",
     "_doctor_adapter_support_statement",
+    "_doctor_catalog_freshness_warnings",
     "_doctor_local_inference_section",
     "_local_route_availability_report",
+    "_render_catalog_freshness_section",
 ]
+
+
+def _doctor_catalog_freshness_warnings(*, as_of: date | None = None) -> list[str]:
+    """Return advisory staleness and upcoming pricing/retirement warnings."""
+    warnings: list[str] = []
+    for item in stale_provider_catalogs(as_of=as_of):
+        warnings.append(
+            f"Provider '{item.provider}' pricing catalog verified {item.verified_on} "
+            f"is {item.age_days}d old (>{item.stale_after_days}d)."
+        )
+    for notice in upcoming_catalog_notices(as_of=as_of):
+        warnings.append(
+            f"Upcoming {notice.kind} for {notice.provider}/{notice.model} on "
+            f"{notice.effective_date} (in {notice.days_until}d): {notice.message}"
+        )
+    return warnings
+
+
+def _render_catalog_freshness_section(*, as_of: date | None = None) -> None:
+    """Render advisory catalog freshness warnings without altering exit code."""
+    warnings = _doctor_catalog_freshness_warnings(as_of=as_of)
+    if not warnings:
+        return
+    console.print()
+    console.print("  [bold]Catalog Freshness[/bold]")
+    console.print(f"  [dim]{'-' * max(1, min(console.width - 2, 72))}[/dim]")
+    for warning in warnings:
+        console.print(f"  [yellow]![/yellow]  {escape(warning)}")
 
 
 def _doctor_adapter_report(*, json_output: bool) -> None:
