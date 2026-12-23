@@ -62,6 +62,12 @@ does not independently schedule releases.
   scale=500), Web Desk paper capture provenance and Answers reader with link
   routing fix, CLI `ask` query/section receipts, arXiv HTML parser widget
   stripping, docs sync, and branch-coverage fortification.
+- `0.20.30` shipped durable keyed MCP `generate_report` runs (`#85`), the
+  offline visual denominator reversal falsifier and opt-in local ASR segment
+  timestamps (`#67`), provider catalog staleness (>30d) and upcoming
+  pricing/retirement notices (`#78`), refreshed `uv.lock` dependencies, and an
+  offline Linux scale and workflow replay receipt
+  ([`performance/linux-scale-0.20.30.md`](performance/linux-scale-0.20.30.md)).
 - The expert-reviewed research-quality baseline and live multi-OS reference
   journeys remain open release gates ahead of `1.0.0rc1`.
 - The explicitly requested editorial consumer also has a standalone
