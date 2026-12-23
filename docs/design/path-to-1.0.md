@@ -2,8 +2,11 @@
 
 Status: operational plan. Anchored to [`version-architecture.md`](version-architecture.md)
 and the 1.0 section of [`../../ROADMAP.md`](../../ROADMAP.md). Revalidated
-through `0.20.27` (with the `0.20.28` pre-1.0 read-path and MCP contract sweep
-in progress covering #144-#149). Releases `0.20.1` through `0.20.27` shipped
+through `0.20.29` (following the `0.20.28` pre-1.0 read-path and MCP contract
+sweep covering #144-#149, the native Linux live `$0` validation receipt in
+[`../performance/live-validation-0.20.28.md`](../performance/live-validation-0.20.28.md),
+and the `#142` parallel-reader trial in
+[`../research/evidence/2026-12-22/parallel-reader-trial-142.md`](../research/evidence/2026-12-22/parallel-reader-trial-142.md)). Releases `0.20.1` through `0.20.29` shipped
 billing, routing, 100% Pyright strictness, a 95% branch-only CI coverage floor,
 typed site capture and structured Markdown extraction, MCP Skills on `mcp` 2.4.0,
 backlinks, and the Citation Impact report; the expert-reviewed research-quality

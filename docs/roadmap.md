@@ -49,11 +49,19 @@ does not independently schedule releases.
   structured Markdown web capture, cross-topic BM25 search, citation backlinks,
   and the Citation Impact report. See the authoritative sequence in
   [`../ROADMAP.md`](../ROADMAP.md#versioned-execution-sequence).
-- `0.20.28` (active) delivers the pre-1.0 read-path and MCP contract sweep
+- `0.20.28` shipped the pre-1.0 read-path and MCP contract sweep
   (#144-#149): typed MCP tool envelopes and `isError`, Gemini 4 cache-write
   pricing from 2027-01-12, leaf-section BM25 excerpt scoring, the offline `ask`
   retrieval benchmark with opt-in RRF variants, arXiv HTML capture with PDF
   fallback, and synchronized `uv 0.14.0` pins.
+- `0.20.29` shipped native Linux live `$0` validation receipts for `0.20.28`
+  ([`performance/live-validation-0.20.28.md`](performance/live-validation-0.20.28.md)),
+  the `#142` parallel-reader trial and evidence projection
+  ([`research/evidence/2026-12-22/parallel-reader-trial-142.md`](research/evidence/2026-12-22/parallel-reader-trial-142.md)),
+  single-pass multi-query BM25 search (`6.65x`-`6.75x` faster on 6 queries at
+  scale=500), Web Desk paper capture provenance and Answers reader with link
+  routing fix, CLI `ask` query/section receipts, arXiv HTML parser widget
+  stripping, docs sync, and branch-coverage fortification.
 - The expert-reviewed research-quality baseline and live multi-OS reference
   journeys remain open release gates ahead of `1.0.0rc1`.
 - The explicitly requested editorial consumer also has a standalone

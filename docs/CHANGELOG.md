@@ -7,6 +7,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.29 (2026-12-22)
+
+### Added
+
+- **Single-pass multi-query BM25 search (`distill/pipeline/search.py`)**:
+  added `search_corpus_queries` and `search_all_topics_queries` (delegating
+  `search_corpus` and `search_all_topics` to them) and wired multi-query RRF
+  in `distill/pipeline/ask.py` and `distill/eval/ask_retrieval.py` so each
+  corpus file is read, hashed, and tokenized once instead of once per query
+  variant. On `benchmarks.corpus_scale.generated_corpus(scale=500)` (n=5 warm),
+  6-query search improved from `5,704.9 ms` to `857.8 ms` (`6.65x` faster) for
+  `search_corpus_queries` and from `5,805.1 ms` to `859.8 ms` (`6.75x` faster)
+  for `search_all_topics_queries`, with exact hit/score/order/`content_sha256`
+  parity.
+- **Web Desk paper capture provenance and Answers reader (`distill/web/`)**:
+  surfaces `arXiv HTML` / `PDF` / `abstract only` badges (plus converter and
+  fallback reason) from confined `paper-input-evidence.*.json` sidecars or
+  `_Paper.md` receipt bullets on topic and paper detail pages; adds confined
+  `GET /topics/{topic}/answers/{slug}` with autoescaped `retrieval_queries`,
+  cited source sections table, verification status, and backlinks (shown in an
+  `Answers` tab on `topic_detail.html` when saved answers exist).
+- **CLI `ask` query and section receipt lines (`distill/commands/ask.py`, `distill/pipeline/ask.py`)**:
+  exposes additive `citation_sections` on `AskResult` and prints compact dim
+  `Queries` (when fused via RRF) and `Sections` lines when non-full-artifact
+  subsections were selected.
+- **Issue #142 parallel source readers trial & evidence projection (`distill/eval/parallel_reader_*.py`)**:
+  executes the frozen cross-domain, narrow control, and dense 12-claim
+  table-vs-graph readability fixtures on `$0.0000` local Ollama (`qwen3.6:27b`,
+  `DISTILL_LOCAL_THINK=false`), preserving receipts at
+  `docs/research/evidence/2026-12-22/parallel-reader-trial-142.{json,md}` and
+  confirming Distillr keeps its focused single-reader default.
+- **Live local `$0` validation & Linux platform receipts (`docs/performance/live-validation-0.20.28.md`)**:
+  records clean-install wheel metrics (`distillr-0.20.28-py3-none-any.whl`
+  `1,439,200` B, `10.46s` install on `mcp==2.4.1`, `p50=474.2ms` cold start,
+  bundle/OKF/BibTeX exports), live `distill-mcp` stdio envelope checks (full
+  27 tools and `lean` 8 tools `16,464` B), `uv 0.14.0` pin check, Gemini 4
+  date-gate probe, and live `$0.0000` arXiv HTML ingest (`2605.16562v1`) + `1s`
+  repeat no-op + `distill ask` reaching `"6 A Rust reimplementation of LaTeXML"`.
+
+### Fixed
+
+- **arXiv HTML parser widget stripping and closing logic (`distill/ingestors/papers/arxiv_html.py`)**:
+  ignores stray `_VOID_TAGS` in `handle_endtag` so `</br>` / `</img>` cannot
+  drift parser depth, closes `<div class="ltx_bibitem">` references via
+  `_bibitem_skip_level` instead of assuming `<li>`, removes dead `is_footer`
+  branch in `_handle_meta_or_skip`, and skips `<dialog>` feedback modals
+  (`Report GitHub Issue`) and `<div class="ltx_keywords">` chrome caught on
+  live `2605.16562v1` capture.
+- **Web Desk answer link routing (`distill/web/_helpers.py`)**:
+  routes `topics/<topic>/answers/<slug>_Answer.md` (and promoted
+  `_Insights.md`) to `/topics/<topic>/answers/<slug>` with section `"Answer"`
+  instead of falling through to `"Topic Synthesis"`.
+
+### Changed
+
+- **Docs and branch-coverage fortification**:
+  syncs `README.md`, `docs/usage.md`, and `docs/outputs.md` with `0.20.28`+
+  features (`--query`, `prompt_id: "ask.v2"`, `citation_sections`,
+  `retrieval_queries`, typed MCP `outcome: "refused"` + `isError: true`, arXiv
+  HTML `full_html` capture), and adds targeted edge-case tests across
+  `ask_retrieval.py`, `theme_install.py`, `concepts.py`, and `verify.py`.
+
 ## 0.20.28 (2026-12-22)
 
 ### Added
