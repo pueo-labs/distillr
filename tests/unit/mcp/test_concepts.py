@@ -449,6 +449,22 @@ class TestContestedRetrieval:
         assert not hasattr(mod, "list_contested")
 
 
+def test_concept_helper_edge_branches(tmp_path: Path) -> None:
+    import distill.mcp.tools.concepts as mod
+
+    assert mod._row_bounds({"x": [5, 2], "s": 9}, "x", "s") == (2, 2)
+    assert mod._row_bounds({"x": [2, 5], "s": 9}, "x", "s") == (2, 5)
+    assert mod._row_bounds({"x": ["bad", "bad"], "s": 4}, "x", "s") == (0, 4)
+    assert mod._row_bounds({"x": [1], "s": 3}, "x", "s") == (3, 3)
+    assert mod._read_topic_note(tmp_path / "outside.md", tmp_path / "topic", tmp_path) is None
+    topic_dir = tmp_path / "topic"
+    topic_dir.mkdir()
+    assert mod._read_topic_note(topic_dir / ".." / "x.md", topic_dir, tmp_path) is None
+    assert mod._read_topic_note(topic_dir, topic_dir, tmp_path) is None
+    assert mod._find_confined_note_path(topic_dir, "../escape", tmp_path) == (None, False)
+    assert mod._list_confined_snapshots(topic_dir, "../escape", tmp_path) == []
+
+
 def _build_history(topic_dir: Path, *, include_third: bool = False) -> None:
     """Two writes -> one history snapshot, via the real write path."""
     from distill.concepts.exports import write_exports
