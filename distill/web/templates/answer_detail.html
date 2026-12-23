@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% set active_nav = "topics" %}
+{% set active_topic = topic %}
+
+{% block title %}{{ question }} - Distill{% endblock %}
+
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="/topics">Topics</a><span class="sep">/</span><a href="/topics/{{ topic|urlseg }}">{{ topic }}</a><span class="sep">/</span><a href="/topics/{{ topic|urlseg }}#view=answers">Answers</a><span class="sep">/</span><span aria-current="page">{{ slug }}</span>
+</nav>
+
+<header class="page-header">
+  <div>
+    <h1>{{ question }}</h1>
+    <p class="subtitle">
+      {% if model %}<span class="mono">{{ model }}</span>{% endif %}
+      {% if prompt_id %}{% if model %} &middot; {% endif %}<span class="mono">{{ prompt_id }}</span>{% endif %}
+      {% if generated_at %} &middot; <span class="num">{{ generated_at }}</span>{% endif %}
+      {% if reading.minutes %} &middot; {{ reading.minutes }} min read{% endif %}
+    </p>
+  </div>
+  <div class="badge-row">
+    <span class="badge badge-info">answer</span>
+    {% if verify %}
+      {% if verify.status == 'verified' %}<span class="badge badge-green">verified ({{ verify.checked }} claim{{ '' if verify.checked == 1 else 's' }})</span>
+      {% elif verify.status == 'flagged' %}<span class="badge badge-red">{{ verify.flag_count }} flagged claim{{ '' if verify.flag_count == 1 else 's' }}</span>
+      {% else %}<span class="badge badge-gray">unchecked</span>{% endif %}
+    {% endif %}
+  </div>
+</header>
+
+{% if retrieval_queries %}
+<section class="card spaced-bottom" aria-label="Retrieval queries">
+  <h2>Retrieval Queries</h2>
+  <div class="badge-row">
+    {% for q in retrieval_queries %}
+    <span class="badge badge-gray mono">{{ q }}</span>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if source_rows %}
+<section class="card table-card spaced-bottom" aria-label="Cited source sections">
+  <div class="card-head">
+    <h2>Cited Sources &amp; Selected Sections</h2>
+    <span class="card-meta num">{{ source_rows|length }} cited</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <caption class="sr-only">Cited sources and selected leaf sections for this answer</caption>
+      <thead><tr><th scope="col">Source</th><th scope="col">Origin</th><th scope="col">Selected Section</th></tr></thead>
+      <tbody>
+        {% for row in source_rows %}
+        <tr>
+          <td>{% if row.url %}<a href="{{ row.url }}" class="table-link mono">{{ row.stem }}</a>{% else %}<span class="mono">{{ row.stem }}</span>{% endif %}</td>
+          <td><span class="badge badge-gray">{{ row.origin }}</span></td>
+          <td class="mono">{{ row.section or "full artifact" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<div class="reader-toolbar">
+  <div class="reader-meta">
+    <span class="badge badge-info">grounded answer</span>
+    {% if reading.words %}<span>{{ "{:,}".format(reading.words) }} words</span>{% endif %}
+  </div>
+  <div class="reader-actions">
+    {% if artifact_rel_path %}<button type="button" class="btn btn-ghost btn-sm" data-copy-text="library/{{ artifact_rel_path }}">Copy path</button>{% endif %}
+    <button type="button" class="btn btn-ghost btn-sm" data-font-toggle>Serif / Sans</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-focus-toggle>Focus (F)</button>
+  </div>
+</div>
+<div class="reader-layout" data-reader>
+  <article class="card reader-body">
+    <div class="md-content">{{ answer_text|strip_frontmatter|markdown|safe }}</div>
+  </article>
+  <aside class="reader-toc" data-toc aria-label="Table of contents" hidden></aside>
+</div>
+
+{% include "_backlinks.html" %}
+{% endblock %}

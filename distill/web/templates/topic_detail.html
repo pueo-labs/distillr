@@ -51,6 +51,7 @@
   {% if report %}<button class="tab{% if active_tab == 'report' %} active{% endif %}" id="topic-tab-report" role="tab" aria-selected="{{ 'true' if active_tab == 'report' else 'false' }}" aria-controls="tab-report" tabindex="{{ '0' if active_tab == 'report' else '-1' }}">Report</button>{% endif %}
   {% if brief %}<button class="tab{% if active_tab == 'brief' %} active{% endif %}" id="topic-tab-brief" role="tab" aria-selected="{{ 'true' if active_tab == 'brief' else 'false' }}" aria-controls="tab-brief" tabindex="{{ '0' if active_tab == 'brief' else '-1' }}">Brief</button>{% endif %}
   {% if papers %}<button class="tab{% if active_tab == 'papers' %} active{% endif %}" id="topic-tab-papers" role="tab" aria-selected="{{ 'true' if active_tab == 'papers' else 'false' }}" aria-controls="tab-papers" tabindex="{{ '0' if active_tab == 'papers' else '-1' }}">Papers ({{ papers|length }})</button>{% endif %}
+  {% if answers %}<button class="tab" id="topic-tab-answers" role="tab" aria-selected="false" aria-controls="tab-answers" tabindex="-1">Answers ({{ answers|length }})</button>{% endif %}
   {% if sites %}<button class="tab{% if active_tab == 'sites' %} active{% endif %}" id="topic-tab-sites" role="tab" aria-selected="{{ 'true' if active_tab == 'sites' else 'false' }}" aria-controls="tab-sites" tabindex="{{ '0' if active_tab == 'sites' else '-1' }}">Sites ({{ sites|length }})</button>{% endif %}
   {% if evidence.insights_total or evidence.contested or evidence.flagged %}
   <button class="tab" id="topic-tab-evidence" role="tab" aria-selected="false" aria-controls="tab-evidence" tabindex="-1">Evidence{% if evidence.flagged or evidence.contested %} ({{ (evidence.flagged|length) + (evidence.contested|length) }}){% endif %}</button>
@@ -163,9 +164,35 @@
       {% endif %}
       <div class="badge-row">
         {% if paper.has_insights %}<span class="badge badge-green">insights</span>{% else %}<span class="badge badge-gray">paper</span>{% endif %}
+        {% if paper.capture_info and paper.capture_info.label %}<span class="badge {{ paper.capture_info.badge_class }}">{{ paper.capture_info.label }}</span>{% endif %}
         {% if paper.verify %}
           {% if paper.verify.status == 'verified' %}<span class="badge badge-green">verified ({{ paper.verify.checked }})</span>
           {% elif paper.verify.status == 'flagged' %}<span class="badge badge-red">{{ paper.verify.flag_count }} flagged</span>
+          {% else %}<span class="badge badge-gray">unchecked</span>{% endif %}
+        {% endif %}
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% if answers %}
+<div id="tab-answers" class="tab-content" role="tabpanel" aria-labelledby="topic-tab-answers" tabindex="0" hidden>
+  <div class="topic-grid">
+    {% for ans in answers %}
+    <a href="/topics/{{ topic.name|urlseg }}/answers/{{ ans.slug|urlseg }}" class="card topic-card topic-link-card">
+      <div class="name">{{ ans.question }}</div>
+      <div class="stats">
+        {% if ans.source_count %}{{ ans.source_count }} source{{ '' if ans.source_count == 1 else 's' }}{% endif %}
+        {% if ans.query_count > 1 %} &middot; {{ ans.query_count }} queries{% endif %}
+        {% if ans.model %} &middot; <span class="mono">{{ ans.model }}</span>{% endif %}
+      </div>
+      <div class="badge-row">
+        <span class="badge badge-info">answer</span>
+        {% if ans.verify %}
+          {% if ans.verify.status == 'verified' %}<span class="badge badge-green">verified ({{ ans.verify.checked }})</span>
+          {% elif ans.verify.status == 'flagged' %}<span class="badge badge-red">{{ ans.verify.flag_count }} flagged</span>
           {% else %}<span class="badge badge-gray">unchecked</span>{% endif %}
         {% endif %}
       </div>

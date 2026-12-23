@@ -78,6 +78,15 @@ def ask_cmd(
         )
     elif result.answer_refused_reason:
         console.print(f"  [red]Answer not saved[/red] {result.answer_refused_reason}")
+    if len(result.queries_used) > 1:
+        console.print(f"  [dim]Queries   {len(result.queries_used)} fused via RRF[/dim]")
+    selected_sections = [
+        f"{stem}: {sec}"
+        for stem, sec in result.citation_sections.items()
+        if sec and sec != "full artifact"
+    ]
+    if selected_sections:
+        console.print(f"  [dim]Sections  {'; '.join(selected_sections[:4])}[/dim]")
     if result.saved_insight_path is not None:
         console.print(
             f"  [green]Promoted[/green]  {result.saved_insight_path.relative_to(config.library_dir)} "

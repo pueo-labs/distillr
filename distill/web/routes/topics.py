@@ -12,11 +12,13 @@ from distill.web._helpers import (
     confine_subdir,
     estimate_reading_stats,
     format_authors,
+    load_paper_capture_info,
     load_verify_summary,
     read_web_json,
     read_web_text,
     relative_artifact_path,
 )
+from distill.web.routes.answers import collect_topic_answers
 from distill.web.routes.evidence import collect_topic_evidence
 
 router = APIRouter()
@@ -98,6 +100,7 @@ def _collect_papers(config: DistillConfig, topic: str) -> list[dict[str, object]
             continue
         meta = read_web_json(paper_dir / "metadata.json", config.library_dir)
         authors = format_authors(meta.get("authors"), limit=3)
+        capture_info = load_paper_capture_info(paper_dir, config.library_dir)
         papers.append(
             {
                 "slug": paper_dir.name,
@@ -105,6 +108,7 @@ def _collect_papers(config: DistillConfig, topic: str) -> list[dict[str, object]
                 "authors": authors,
                 "published": str(meta.get("published") or meta.get("year") or ""),
                 "has_insights": artifact_exists(paper_dir, "insights"),
+                "capture_info": capture_info,
                 "verify": load_verify_summary(paper_dir, config.library_dir),
             }
         )
@@ -139,6 +143,7 @@ async def topic_detail(request: Request, topic: str):
     report = read_web_text(report_path, config.library_dir)
     sites = _collect_sites(config, topic)
     papers = _collect_papers(config, topic)
+    answers = collect_topic_answers(config, topic)
     evidence = collect_topic_evidence(config, topic)
 
     default_tab = "channels"
@@ -172,6 +177,7 @@ async def topic_detail(request: Request, topic: str):
             "report_stats": estimate_reading_stats(report),
             "sites": sites,
             "papers": papers,
+            "answers": answers,
             "evidence": evidence,
         },
     )
