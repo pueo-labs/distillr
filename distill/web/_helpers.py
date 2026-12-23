@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import math
 import re
 from datetime import datetime
@@ -190,6 +191,22 @@ def resolve_search_result_target(rel_path: str) -> dict[str, str]:
             "topic": topic,
             "label": site,
             "section": "Site",
+        }
+
+    if len(parts) >= 4 and parts[2] == "answers":
+        filename = Path(parts[-1]).stem
+        slug = (
+            filename[:-7]
+            if filename.endswith("_Answer")
+            else (parts[3] if len(parts) >= 5 else filename)
+        )
+        if slug.endswith("_Insights"):
+            slug = slug[:-9]
+        return {
+            "url": f"/topics/{t_url}/answers/{_q(slug)}",
+            "topic": topic,
+            "label": slug.replace("-", " ").replace("_", " "),
+            "section": "Answer",
         }
 
     anchor, section = _topic_anchor(parts[-1])
@@ -409,3 +426,88 @@ def resolve_artifact_backlinks(
             if len(rows) >= limit:
                 return rows
     return rows
+
+
+_CAPTURE_LABELS: dict[str, tuple[str, str]] = {
+    "full_html": ("arXiv HTML", "badge-green"),
+    "arxiv_html": ("arXiv HTML", "badge-green"),
+    "full_pdf": ("PDF", "badge-gray"),
+    "abstract_only": ("abstract only", "badge-amber"),
+}
+
+
+def _read_paper_capture_sidecar(paper_dir: Path, library_dir: Path) -> tuple[str, str, str]:
+    if not paper_dir.is_dir():
+        return "", "", ""
+    for sidecar_path in sorted(paper_dir.glob("paper-input-evidence.*.json")):
+        raw = read_web_json(sidecar_path, library_dir)
+        if not raw:
+            continue
+        sc = raw.get("source_capture")
+        conv = raw.get("html_converter")
+        fb = raw.get("html_fallback_reason")
+        return (
+            sc.strip() if isinstance(sc, str) else "",
+            conv.strip() if isinstance(conv, str) else "",
+            fb.strip() if isinstance(fb, str) else "",
+        )
+    return "", "", ""
+
+
+def load_paper_capture_info(
+    paper_dir: Path,
+    library_dir: Path,
+    paper_text: str = "",
+) -> dict[str, str]:
+    """Read bounded paper capture provenance from sidecar JSON or receipt bullets."""
+    source_capture, html_converter, html_fallback_reason = _read_paper_capture_sidecar(
+        paper_dir, library_dir
+    )
+    if paper_text:
+        for line in paper_text.splitlines()[:45]:
+            if not source_capture and line.startswith("- Capture Source:"):
+                raw_sc = line.partition(":")[2].strip()
+                if raw_sc:
+                    source_capture = "full_html" if raw_sc == "arxiv_html" else raw_sc
+            elif not html_converter and line.startswith("- HTML Converter:"):
+                raw_conv = line.partition(":")[2].strip()
+                if raw_conv:
+                    html_converter = raw_conv
+
+    label, badge_class = _CAPTURE_LABELS.get(
+        source_capture,
+        (source_capture.replace("_", " "), "badge-gray") if source_capture else ("", ""),
+    )
+    return {
+        "source_capture": source_capture,
+        "label": label,
+        "badge_class": badge_class,
+        "html_converter": html_converter,
+        "html_fallback_reason": html_fallback_reason,
+    }
+
+
+def parse_frontmatter_json_list(raw: str) -> list[str]:
+    """Safely parse a JSON-quoted YAML list from artifact frontmatter."""
+    if not raw.strip().startswith("["):
+        return []
+    with contextlib.suppress(ValueError, TypeError):
+        parsed: object = json.loads(raw)
+        if isinstance(parsed, list):
+            return [str(item) for item in cast("list[object]", parsed) if isinstance(item, str)]
+    return []
+
+
+def parse_frontmatter_json_dict(raw: str) -> dict[str, str]:
+    """Safely parse a JSON-quoted YAML object from artifact frontmatter."""
+    if not raw.strip().startswith("{"):
+        return {}
+    with contextlib.suppress(ValueError, TypeError):
+        parsed: object = json.loads(raw)
+        if isinstance(parsed, dict):
+            return {
+                str(k): str(v)
+                for k, v in cast("dict[object, object]", parsed).items()
+                if isinstance(k, str) and isinstance(v, (str, int, float, bool))
+            }
+    return {}

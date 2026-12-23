@@ -104,6 +104,9 @@ class AskResult:
     queries_used: list[str] = field(  # pyright: ignore[reportUnknownVariableType] -- default_factory=list reads as list[Unknown] under strict; the annotation is the real element type
         default_factory=list
     )
+    citation_sections: dict[str, str] = field(  # pyright: ignore[reportUnknownVariableType] -- default_factory=dict reads as dict[Unknown, Unknown] under strict; the annotation is the real type
+        default_factory=dict
+    )
 
 
 def _stem(rel_path: str) -> str:
@@ -582,6 +585,7 @@ def ask_corpus(
         sources=cited or stems,
         estimated_cost=projected_cost,
         queries_used=queries_used,
+        citation_sections={s: sections[s] for s in (cited or stems) if s in sections},
     )
 
     # Verify the artifact that will be written or promoted, including the

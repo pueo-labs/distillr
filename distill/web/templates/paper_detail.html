@@ -22,6 +22,7 @@
   </div>
   <div class="badge-row">
     <span class="badge badge-info">paper</span>
+    {% if capture_info and capture_info.label %}<span class="badge {{ capture_info.badge_class }}">{{ capture_info.label }}</span>{% endif %}
     {% if verify %}
       {% if verify.status == 'verified' %}<span class="badge badge-green">verified ({{ verify.checked }} claim{{ '' if verify.checked == 1 else 's' }})</span>
       {% elif verify.status == 'flagged' %}<span class="badge badge-red">{{ verify.flag_count }} flagged claim{{ '' if verify.flag_count == 1 else 's' }}</span>
@@ -82,7 +83,12 @@
 {% if paper_text %}
 <div id="tab-source" class="tab-content{% if not insights %} active{% endif %}" role="tabpanel" aria-labelledby="paper-tab-source" tabindex="0"{% if insights %} hidden{% endif %}>
   <div class="reader-toolbar">
-    <div class="reader-meta"><span class="badge badge-gray">extracted paper</span></div>
+    <div class="reader-meta">
+      <span class="badge badge-gray">extracted paper</span>
+      {% if capture_info and capture_info.label %}<span class="badge {{ capture_info.badge_class }}">{{ capture_info.label }}</span>{% endif %}
+      {% if capture_info and capture_info.html_converter %}<span class="mono muted small">{{ capture_info.html_converter }}</span>{% endif %}
+      {% if capture_info and capture_info.html_fallback_reason %}<span class="muted small">fallback: {{ capture_info.html_fallback_reason }}</span>{% endif %}
+    </div>
     <div class="reader-actions">
       <button type="button" class="btn btn-ghost btn-sm" data-font-toggle>Serif / Sans</button>
       <button type="button" class="btn btn-ghost btn-sm" data-focus-toggle>Focus (F)</button>
