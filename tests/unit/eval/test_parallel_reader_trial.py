@@ -225,6 +225,9 @@ def test_trial_report_cli_and_ollama_wrapper_branches(tmp_path, monkeypatch):
             text="mocked local response", input_tokens=5, output_tokens=7, model="fake-ollama"
         ),
     )
+    import os
+
+    monkeypatch.setattr(os, "environ", dict(os.environ))
     caller = trial_mod._ollama_local_caller("fake-ollama")
     call_res = caller("focused", "prompt", 128)
     assert call_res.text == "mocked local response"
