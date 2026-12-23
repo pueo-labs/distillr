@@ -38,6 +38,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Update all `uv` pins to `0.14.0` and add pin-consistency check**:
+  bumped `uv` from `0.13.13`/`0.13.5` to `0.14.0` across all 5 workflows
+  (including `publish.yml`), `Dockerfile`, `scripts/install.sh`, and
+  `scripts/install.ps1` (with cross-verified installer SHA-256 hashes), widened
+  `pyproject.toml`'s `uv_build` upper bound to `<0.15.0`, and added
+  `scripts/check_uv_pins.py` (`--check` offline, `--check-latest` opt-in) plus
+  `tests/unit/test_toolchain_pins.py`.
 - **Typed MCP tool results, closed `outcome`, and `isError` (pre-1.0 contract update)**:
   all 27 MCP tools now return concrete Pydantic subclasses of
   `MCPToolEnvelope` (`MCPWriteToolEnvelope` adds `refusal` on write-side tools)

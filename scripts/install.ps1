@@ -6,8 +6,8 @@ $ErrorActionPreference = "Stop"
 
 $Package = "distillr"
 $Cli = "distill"
-$UvVersion = "0.13.5"
-$UvInstallerSha256 = "84b66aa3018e9d800886543380d967bb3fb9652cfb251cfa5f3c73f4e62f59f2"
+$UvVersion = "0.14.0"
+$UvInstallerSha256 = "e4ab7a4097f3b735d0b4bf472ef1887a25a383c5b244d966f090ac35530b1535"
 
 Write-Host "==> Installing $Package ..." -ForegroundColor Cyan
 Write-Host ""

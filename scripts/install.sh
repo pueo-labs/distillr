@@ -7,8 +7,8 @@ set -euo pipefail
 
 PACKAGE="distillr"
 CLI="distill"
-UV_VERSION="0.13.5"
-UV_INSTALLER_SHA256="1c6e7f025499664633ac2dce43a210800510e9ef0625c52e034a8afdf8bf177a"
+UV_VERSION="0.14.0"
+UV_INSTALLER_SHA256="1cf969be5fcc047c827961e3d01261692caa370a456a3c422cdb1e8baed247f3"
 
 echo "==> Installing $PACKAGE ..."
 
