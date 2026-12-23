@@ -49,6 +49,24 @@ _HTML_OUTPUT_CHAR_LIMIT = 2_000_000
 _MAX_NESTING_DEPTH = 256
 _MIN_BODY_CHARS = 500
 _MAX_CONVERSION_ERRORS = 3
+_VOID_TAGS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "param",
+        "source",
+        "track",
+        "wbr",
+    }
+)
 _ARXIV_ID_RE = re.compile(r"^(?:\d{4}\.\d{4,5}|[a-zA-Z][a-zA-Z.\-]*/\d{7})(?:v[1-9]\d*)?$")
 _PARA_ID_RE = re.compile(r"^[SA]\d+(?:\.[A-Za-z0-9]+)*\.p\d+$")
 _CONVERTER_VERSION_RE = re.compile(r"LaTeXML\s*(?:v?\d+\.\d+(?:\.\d+)?)", re.IGNORECASE)
@@ -179,7 +197,7 @@ class _ArxivHtmlParser(HTMLParser):
 
         self._depth = 0
         self._skip_depth = 0
-        self._footer_depth = 0
+        self._footer_skip_level: int | None = None
         self._article_depth = 0
         self._in_body = False
         self._saw_article = False
@@ -232,18 +250,20 @@ class _ArxivHtmlParser(HTMLParser):
             self.blocks.append(text)
 
     def _handle_meta_or_skip(self, tag: str, cls: str, attrs: dict[str, str]) -> bool:
-        if tag == "meta" and attrs.get("name", "").lower() == "generator":
-            self.generator = attrs.get("content", "").strip()
-            return True
-        if "ltx_page_footer" in cls or tag == "footer":
-            self._footer_depth += 1
+        is_footer = "ltx_page_footer" in cls or tag == "footer"
         if tag in {"script", "style", "nav"} or any(
             token in cls for token in ("ltx_page_navbar", "ltx_page_footer", "ltx_abstract")
         ):
             self._skip_depth += 1
+            if is_footer and self._footer_skip_level is None:
+                self._footer_skip_level = self._skip_depth
             return True
         if self._skip_depth > 0:
             self._skip_depth += 1
+            return True
+        if is_footer:
+            self._skip_depth += 1
+            self._footer_skip_level = self._skip_depth
             return True
         return False
 
@@ -300,6 +320,14 @@ class _ArxivHtmlParser(HTMLParser):
             self._para_depth += 1
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _VOID_TAGS:
+            if tag == "meta":
+                attr_map = {k.lower(): (v or "") for k, v in attrs}
+                if attr_map.get("name", "").lower() == "generator":
+                    self.generator = attr_map.get("content", "").strip()
+            elif tag == "br" and self._active():
+                self._emit_text(" ")
+            return
         self._depth += 1
         if self._depth > _MAX_NESTING_DEPTH:
             return
@@ -384,8 +412,8 @@ class _ArxivHtmlParser(HTMLParser):
         self._depth = max(0, self._depth - 1)
         if self._skip_depth > 0:
             self._skip_depth -= 1
-            if tag == "footer" and self._footer_depth > 0:
-                self._footer_depth -= 1
+            if self._footer_skip_level is not None and self._skip_depth < self._footer_skip_level:
+                self._footer_skip_level = None
             return
         if self._article_depth > 0:
             self._article_depth -= 1
@@ -396,7 +424,7 @@ class _ArxivHtmlParser(HTMLParser):
         self._handle_content_end(tag)
 
     def handle_data(self, data: str) -> None:
-        if self._footer_depth > 0:
+        if self._footer_skip_level is not None:
             self.footer_parts.append(data)
         if not self._active():
             return

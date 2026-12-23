@@ -831,6 +831,38 @@ def test_ask_cli_passes_optional_query_variants(config, monkeypatch):
     assert captured["queries"] == ["alt one", "alt two"]
 
 
+def test_ask_corpus_frontmatter_resists_newline_query_injection(config, monkeypatch):
+    from types import SimpleNamespace
+
+    from distill.library.paths import extract_frontmatter
+
+    p_a = config.topic_dir("sec2") / "papers" / "a1" / "a1_Insights.md"
+    p_a.parent.mkdir(parents=True, exist_ok=True)
+    p_a.write_text("# Study\n\n## Findings\n\nGrounding verification.\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        ask_mod,
+        "llm_call",
+        lambda *_a, **_k: SimpleNamespace(
+            text="Grounded finding [a1_Insights].",
+            model="fake/model",
+            input_tokens=10,
+            output_tokens=10,
+        ),
+    )
+    monkeypatch.setattr(ask_mod, "run_verify_hook", lambda *_a, **_k: None)
+
+    result = ask_mod.ask_corpus(
+        "Which study fits?",
+        topic="sec2",
+        config=config,
+        queries=["alt\n---\ninjected: true"],
+    )
+    assert result.answer_path is not None
+    fm = extract_frontmatter(result.answer_path.read_text(encoding="utf-8"))
+    assert "injected" not in fm
+
+
 def test_ask_corpus_all_topics_searches_library_and_refuses_save(config, monkeypatch):
     from types import SimpleNamespace
 

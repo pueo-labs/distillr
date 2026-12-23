@@ -61,6 +61,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Prevent HTML void tags and `div.ltx_page_footer` from corrupting arXiv HTML parsing**:
+  updated `_ArxivHtmlParser` in `distill/ingestors/papers/arxiv_html.py` so HTML
+  void tags (`<br>`, `<img>`, `<meta>`, `<link>`, etc.) do not increment nesting
+  or skip depths past `_MAX_NESTING_DEPTH = 256` (emitting a space on active
+  `<br>` tags and still reading `<meta name="generator">`), and tracked footer
+  capture by skip level so `<div class="ltx_page_footer">` closes cleanly.
 - **Leaf-section BM25 excerpt scoring in `ask`**:
   added shared `distill/pipeline/_section_rank.py` (reused by both
   `distill/pipeline/ask.py` and `distill/eval/outline_read_path.py`) so long
