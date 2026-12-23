@@ -81,6 +81,13 @@ def _request_fields(payload: dict[str, Any]) -> tuple[Path, str, str, float]:
     return media_path, model_name, vocabulary_hint, float(progress_interval)
 
 
+def _request_preserve_timestamps(payload: dict[str, Any]) -> bool:
+    raw = payload.get("preserve_timestamps", False)
+    if not isinstance(raw, bool):
+        raise ValueError("preserve_timestamps must be a boolean")
+    return raw
+
+
 def _write_progress(path: Path, audio_seconds: float, total_audio_s: float, words: int) -> None:
     atomic_write_text(
         path,
@@ -119,18 +126,28 @@ def main(arguments: list[str] | None = None) -> int:
             raise ValueError("worker start token was not received")
         payload = _read_request(request_path, root)
         media_path, model_name, vocabulary_hint, progress_interval = _request_fields(payload)
-        result = _transcribe_local_core(
-            media_path,
-            model_name=model_name,
-            vocabulary_hint=vocabulary_hint,
-            progress=lambda audio, total, words: _write_progress(
-                progress_path,
-                audio,
-                total,
-                words,
-            ),
-            progress_interval_s=progress_interval,
-        )
+        preserve_timestamps = _request_preserve_timestamps(payload)
+
+        def _progress_cb(audio: float, total: float, words: int) -> None:
+            _write_progress(progress_path, audio, total, words)
+
+        if preserve_timestamps:
+            result = _transcribe_local_core(
+                media_path,
+                model_name=model_name,
+                vocabulary_hint=vocabulary_hint,
+                progress=_progress_cb,
+                progress_interval_s=progress_interval,
+                preserve_timestamps=True,
+            )
+        else:
+            result = _transcribe_local_core(
+                media_path,
+                model_name=model_name,
+                vocabulary_hint=vocabulary_hint,
+                progress=_progress_cb,
+                progress_interval_s=progress_interval,
+            )
         _write_result(result_path, result)
         return 0
     except Exception as exc:

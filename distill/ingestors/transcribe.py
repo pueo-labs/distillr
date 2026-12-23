@@ -37,7 +37,11 @@ from distill.ingestors import _transcribe_parent
 from distill.ingestors._transcribe_types import (
     LocalTranscriptionUnavailable as _LocalUnavailable,
 )
-from distill.ingestors._transcribe_types import ProgressCallback, TranscriptionResult
+from distill.ingestors._transcribe_types import (
+    ProgressCallback,
+    TranscriptionResult,
+    TranscriptSegment,
+)
 from distill.library.confined import copy_confined_file
 from distill.library.paths import atomic_write_text
 from distill.llm.cost_policy import CostPolicyError, require_route_allowed
@@ -50,6 +54,7 @@ _read_local_worker_result = _transcribe_parent.read_local_worker_result
 _run_local_worker_process = _transcribe_parent.run_local_worker_process
 
 __all__ = [
+    "TranscriptSegment",
     "TranscriptionError",
     "TranscriptionResult",
     "transcribe_media",
@@ -445,6 +450,7 @@ def transcribe_media(
     duration_hint_s: float = 0.0,
     progress: ProgressCallback | None = _default_progress,
     progress_interval_s: float = 30.0,
+    preserve_timestamps: bool = False,
 ) -> TranscriptionResult:
     """Transcribe one stable private snapshot of a bounded regular media file."""
 
@@ -482,6 +488,7 @@ def transcribe_media(
             duration_hint_s=duration_hint_s,
             progress=progress,
             progress_interval_s=progress_interval_s,
+            preserve_timestamps=preserve_timestamps,
         )
 
 
@@ -496,6 +503,7 @@ def _transcribe_media_snapshot(
     duration_hint_s: float = 0.0,
     progress: ProgressCallback | None = _default_progress,
     progress_interval_s: float = 30.0,
+    preserve_timestamps: bool = False,
 ) -> TranscriptionResult:
     """Transcribe *media_path* to text via the local-first provider ladder.
 
@@ -522,15 +530,28 @@ def _transcribe_media_snapshot(
     errors: list[str] = []
 
     if prefer in {"auto", "local"}:
-        result = _attempt(
-            "local",
-            lambda: _transcribe_local(
+
+        def _run_local() -> TranscriptionResult:
+            if preserve_timestamps:
+                return _transcribe_local(
+                    media_path,
+                    model_name=local_model,
+                    vocabulary_hint=vocabulary_hint,
+                    progress=progress,
+                    progress_interval_s=progress_interval_s,
+                    preserve_timestamps=True,
+                )
+            return _transcribe_local(
                 media_path,
                 model_name=local_model,
                 vocabulary_hint=vocabulary_hint,
                 progress=progress,
                 progress_interval_s=progress_interval_s,
-            ),
+            )
+
+        result = _attempt(
+            "local",
+            _run_local,
             errors,
             must_succeed=prefer == "local",
         )
@@ -589,6 +610,7 @@ def _transcribe_local(
     vocabulary_hint: str = "",
     progress: ProgressCallback | None = None,
     progress_interval_s: float = 30.0,
+    preserve_timestamps: bool = False,
 ) -> TranscriptionResult:
     """Run faster-whisper in a resource-bounded isolated child process."""
 
@@ -615,6 +637,7 @@ def _transcribe_local(
             "model_name": model_name,
             "vocabulary_hint": _clip_for_whisper(vocabulary_hint),
             "progress_interval_s": progress_interval_s,
+            "preserve_timestamps": preserve_timestamps,
         }
         atomic_write_text(
             request_path,
@@ -642,6 +665,7 @@ def transcribe_local_core(
     vocabulary_hint: str = "",
     progress: ProgressCallback | None = None,
     progress_interval_s: float = 30.0,
+    preserve_timestamps: bool = False,
 ) -> TranscriptionResult:
     """Transcribe via faster-whisper on the local GPU (or CPU).
 
@@ -711,6 +735,7 @@ def transcribe_local_core(
                 initial_prompt=initial_prompt,
                 batch_size=batch_size,
                 batched=True,
+                preserve_timestamps=preserve_timestamps,
             ),
             f"batched(size={batch_size})",
         )
@@ -722,6 +747,7 @@ def transcribe_local_core(
             initial_prompt=initial_prompt,
             batch_size=None,
             batched=False,
+            preserve_timestamps=preserve_timestamps,
         )
         notes.append("serial")
     except Exception as exc:  # batched run errored — degrade gracefully
@@ -733,16 +759,27 @@ def transcribe_local_core(
             initial_prompt=initial_prompt,
             batch_size=None,
             batched=False,
+            preserve_timestamps=preserve_timestamps,
         )
         notes.append("serial")
 
     total_audio_s = float(getattr(info, "duration", 0.0) or 0.0)
-    text_parts, word_count, last_seg_end = _drain_segments(
-        segments,
-        progress=progress,
-        progress_interval_s=progress_interval_s,
-        total_audio_s=total_audio_s,
-    )
+    if preserve_timestamps:
+        text_parts, word_count, last_seg_end, timed_segments = _drain_segments_with_timings(
+            segments,
+            progress=progress,
+            progress_interval_s=progress_interval_s,
+            total_audio_s=total_audio_s,
+            preserve_timestamps=True,
+        )
+    else:
+        text_parts, word_count, last_seg_end = _drain_segments(
+            segments,
+            progress=progress,
+            progress_interval_s=progress_interval_s,
+            total_audio_s=total_audio_s,
+        )
+        timed_segments = ()
     # Final heartbeat at 100% so non-TTY supervisors see we finished before
     # the next stdout output (rich.Console writes after this call don't
     # always flush promptly).
@@ -757,6 +794,7 @@ def transcribe_local_core(
         language=str(getattr(info, "language", "") or ""),
         duration_s=total_audio_s,
         notes=notes,
+        segments=timed_segments,
     )
 
 
@@ -770,12 +808,13 @@ def _run_transcription(
     initial_prompt: str | None,
     batch_size: int | None,
     batched: bool,
+    preserve_timestamps: bool = False,
 ) -> tuple[Any, Any]:
     """Invoke ``transcriber.transcribe`` with the right kwargs for batched/serial mode."""
     kwargs: dict[str, Any] = {
         "beam_size": 1,
         "vad_filter": True,
-        "without_timestamps": True,
+        "without_timestamps": not preserve_timestamps,
         "initial_prompt": initial_prompt,
     }
     if batched and batch_size:
@@ -783,21 +822,26 @@ def _run_transcription(
     return transcriber.transcribe(media_path, **kwargs)
 
 
-def _drain_segments(
+def _segment_ms(value: object, *, fallback: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return fallback
+    numeric = float(value)
+    if not math.isfinite(numeric) or numeric < 0:
+        return fallback
+    return round(numeric * 1000.0)
+
+
+def _drain_segments_with_timings(
     segments: Iterable[Any],
     *,
     progress: ProgressCallback | None,
     progress_interval_s: float,
     total_audio_s: float,
-) -> tuple[list[str], int, float]:
-    """Materialize Whisper's segment generator into a list of strings + counters.
-
-    Emits periodic ``progress`` heartbeats so long transcriptions don't
-    appear hung under non-TTY supervisors. Wrapped in a try/except so a
-    CUDA OOM mid-decode surfaces with a clear message instead of
-    propagating as a bare CUDA error.
-    """
+    preserve_timestamps: bool = False,
+) -> tuple[list[str], int, float, tuple[TranscriptSegment, ...]]:
+    """Materialize Whisper's segment generator with optional bounded timings."""
     text_parts: list[str] = []
+    timed_segments: list[TranscriptSegment] = []
     word_count = 0
     last_seg_end = 0.0
     last_progress_at = time.monotonic()
@@ -807,6 +851,14 @@ def _drain_segments(
             if chunk:
                 text_parts.append(chunk)
                 word_count += len(chunk.split())
+                if preserve_timestamps:
+                    start_ms = _segment_ms(getattr(seg, "start", None), fallback=0)
+                    end_ms = max(
+                        start_ms, _segment_ms(getattr(seg, "end", None), fallback=start_ms)
+                    )
+                    timed_segments.append(
+                        TranscriptSegment(start_ms=start_ms, end_ms=end_ms, text=chunk)
+                    )
             last_seg_end = float(getattr(seg, "end", last_seg_end) or last_seg_end)
             if (
                 progress is not None
@@ -825,6 +877,30 @@ def _drain_segments(
                 "lower batch size, or set DISTILL_TRANSCRIBE=cloud."
             ) from exc
         raise
+    return text_parts, word_count, last_seg_end, tuple(timed_segments)
+
+
+def _drain_segments(
+    segments: Iterable[Any],
+    *,
+    progress: ProgressCallback | None,
+    progress_interval_s: float,
+    total_audio_s: float,
+) -> tuple[list[str], int, float]:
+    """Materialize Whisper's segment generator into a list of strings + counters.
+
+    Emits periodic ``progress`` heartbeats so long transcriptions don't
+    appear hung under non-TTY supervisors. Wrapped in a try/except so a
+    CUDA OOM mid-decode surfaces with a clear message instead of
+    propagating as a bare CUDA error.
+    """
+    text_parts, word_count, last_seg_end, _ = _drain_segments_with_timings(
+        segments,
+        progress=progress,
+        progress_interval_s=progress_interval_s,
+        total_audio_s=total_audio_s,
+        preserve_timestamps=False,
+    )
     return text_parts, word_count, last_seg_end
 
 

@@ -17,7 +17,11 @@ from typing import cast
 from distill.ingestors._transcribe_types import (
     LocalTranscriptionUnavailable as _LocalUnavailable,
 )
-from distill.ingestors._transcribe_types import ProgressCallback, TranscriptionResult
+from distill.ingestors._transcribe_types import (
+    ProgressCallback,
+    TranscriptionResult,
+    TranscriptSegment,
+)
 from distill.library.confined import read_confined_text
 from distill.process_resources import (
     ProcessBudgetExceeded,
@@ -37,6 +41,7 @@ _LOCAL_WORKER_DIAGNOSTIC_BYTES = 32 * 1024
 _LOCAL_WORKER_RESULT_BYTES = 20 * 1024 * 1024
 _LOCAL_WORKER_PROGRESS_BYTES = 1024
 _LOCAL_WORKER_POLL_SECONDS = 0.25
+_MAX_LOCAL_WORKER_SEGMENTS = 100_000
 
 
 def local_worker_timeout(duration_s: float) -> float:
@@ -136,6 +141,36 @@ def _start_local_progress_watcher(
     return _LocalProgressWatcher(stop, errors, thread)
 
 
+def _parse_worker_segments(raw_segments: object) -> tuple[TranscriptSegment, ...]:
+    if raw_segments is None:
+        return ()
+    if not isinstance(raw_segments, list):
+        raise _LocalUnavailable("local transcription worker returned invalid segments")
+    items = cast("list[object]", raw_segments)
+    if len(items) > _MAX_LOCAL_WORKER_SEGMENTS:
+        raise _LocalUnavailable("local transcription worker returned too many segments")
+    parsed: list[TranscriptSegment] = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise _LocalUnavailable("local transcription worker returned invalid segment item")
+        row = cast("dict[str, object]", item)
+        start_ms = row.get("start_ms")
+        end_ms = row.get("end_ms")
+        seg_text = row.get("text")
+        if (
+            isinstance(start_ms, bool)
+            or not isinstance(start_ms, int)
+            or start_ms < 0
+            or isinstance(end_ms, bool)
+            or not isinstance(end_ms, int)
+            or end_ms < start_ms
+            or not isinstance(seg_text, str)
+        ):
+            raise _LocalUnavailable("local transcription worker returned invalid segment fields")
+        parsed.append(TranscriptSegment(start_ms=start_ms, end_ms=end_ms, text=seg_text))
+    return tuple(parsed)
+
+
 def read_local_worker_result(
     result_path: Path,
     root: Path,
@@ -182,6 +217,7 @@ def read_local_worker_result(
         if not isinstance(note, str) or len(note) > 256:
             raise _LocalUnavailable("local transcription worker returned invalid fields")
         notes.append(note)
+    segments = _parse_worker_segments(payload.get("segments"))
     return TranscriptionResult(
         text=text,
         provider=provider,
@@ -189,6 +225,7 @@ def read_local_worker_result(
         language=language,
         duration_s=float(duration),
         notes=notes,
+        segments=segments,
     )
 
 
