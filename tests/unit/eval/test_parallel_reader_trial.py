@@ -176,3 +176,88 @@ class TestParallelReaderTrial:
         keep, reason = evaluate_keep_focused_default(res.focused, inflated)
         assert keep is True
         assert "inflated" in reason
+
+
+def test_trial_report_cli_and_ollama_wrapper_branches(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    import pytest
+
+    from distill.eval import parallel_reader_trial as trial_mod
+    from distill.eval.parallel_reader_projection import default_claim_reports
+    from distill.llm.router import LLM_Response
+
+    # Cover default_claim_reports without missing appendix slice.
+    fx = build_cross_domain_fixture()
+    reports_without_appendix = default_claim_reports(fx, frozenset({"slice:a1:s2"}))
+    assert "claim:scanned_pdf_exception" not in reports_without_appendix
+
+    # Cover _detect_duplicate_inflation when fixture has no copied_claim_id.
+    no_copy_fx = replace(fx, copied_claim_id="")
+    scored_no_copy = score_trial_arm(
+        no_copy_fx,
+        "focused",
+        "two independent sources confirm study-alpha-2026",
+        observed_slice_ids=frozenset(),
+        followup_requests_used=0,
+        model_calls=1,
+        input_tokens=1,
+        output_tokens=1,
+        wall_ms=1.0,
+        cost_usd=0.0,
+    )
+    assert scored_no_copy.duplicate_origin_inflations == 0
+
+    # Cover evaluate_keep_focused_default when parallel recovers an exception at equal claim count.
+    f_score = replace(scored_no_copy, claims_captured=3, missed_exceptions=1)
+    p_score = replace(scored_no_copy, claims_captured=3, missed_exceptions=0)
+    keep, reason = evaluate_keep_focused_default(f_score, p_score)
+    assert keep is False
+    assert "exception" in reason
+
+    # Cover _ollama_local_caller without network via monkeypatched distill.llm.call.
+    import distill.llm as llm_mod
+
+    monkeypatch.setattr(
+        llm_mod,
+        "call",
+        lambda *_args, **_kwargs: LLM_Response(
+            text="mocked local response", input_tokens=5, output_tokens=7, model="fake-ollama"
+        ),
+    )
+    caller = trial_mod._ollama_local_caller("fake-ollama")
+    call_res = caller("focused", "prompt", 128)
+    assert call_res.text == "mocked local response"
+    assert call_res.input_tokens == 5
+    assert call_res.output_tokens == 7
+    assert call_res.cost_usd == 0.0
+
+    # Cover main() error when --live-local is omitted.
+    with pytest.raises(SystemExit):
+        trial_mod.main([])
+
+    # Cover main() writing JSON and Markdown reports using monkeypatched caller.
+    monkeypatch.setattr(trial_mod, "_ollama_local_caller", lambda _model: caller)
+    json_out = tmp_path / "out" / "trial.json"
+    md_out = tmp_path / "out" / "trial.md"
+    assert (
+        trial_mod.main(
+            [
+                "--live-local",
+                "--model",
+                "fake-ollama",
+                "--json-out",
+                str(json_out),
+                "--md-out",
+                str(md_out),
+            ]
+        )
+        == 0
+    )
+    assert json_out.is_file()
+    assert "# Issue #142 Parallel Source Readers Trial Receipt" in md_out.read_text(
+        encoding="utf-8"
+    )
+    assert "dense_12_claim_stress" in md_out.read_text(encoding="utf-8")
+    # Also cover main() with no output file paths.
+    assert trial_mod.main(["--live-local", "--model", "fake-ollama"]) == 0
