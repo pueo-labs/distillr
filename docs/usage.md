@@ -1255,11 +1255,15 @@ For deployments that do expose the write tools, two narrower guardrails:
 
 ```bash
 distill ask "which entailment checker should we use?" --topic claim-verification
+distill ask "which entailment checker should we use?" --topic claim-verification --query "NLI grounding model"
 distill ask "..." --topic t --save     # promote a verified answer into the corpus
 ```
 
 Answers are grounded ONLY in the topic's artifacts (top-matching insights via
-the same retrieval `find_insights` uses), with every claim citing its source
+the same BM25 retrieval `find_insights` uses, with optional caller-supplied
+`--query` variants fused via reciprocal rank fusion, up to 5 extra queries),
+selecting leaf subsections on long receipts and recording `citation_sections`
+and `retrieval_queries` in frontmatter. Every claim cites its source
 as a `[[wiki-link]]`; "the corpus does not cover this" is a valid answer.
 Each answer is written to `answers/<slug>_Answer.md` with provenance and a
 `_Verify.json` sidecar grounding its numbers against the retrieved excerpts.
@@ -1269,9 +1273,10 @@ first-class insight (`synthesis_scope: derived-answer`) that synthesis,
 concepts, and future answers build on. Promotion is strict by definition:
 unsupported load-bearing claims, unknown bracketed source stems, or answers
 with no retrieved source citation refuse the save. The answer and sidecar
-remain, so you can see why. MCP parity: an `ask` tool (read-only; promotion
-stays CLI-only) returns `status: refused` for the same source-citation identity
-failures instead of returning them as normal answers.
+remain, so you can see why. MCP parity: an `ask` tool (accepting optional
+`queries`; promotion stays CLI-only) returns a typed `AskResult` envelope
+with `outcome: "refused"` and `isError: true` for the same source-citation
+identity failures instead of returning them as normal answers.
 
 ### Claim verification (the verify hook)
 
