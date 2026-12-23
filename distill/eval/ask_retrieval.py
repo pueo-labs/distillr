@@ -31,7 +31,12 @@ from distill.pipeline.ask import (
     _select_source_excerpt_with_section,  # pyright: ignore[reportPrivateUsage] -- eval measures exact production excerpt scorer
     fuse_search_results_rrf,
 )
-from distill.pipeline.search import SearchResult, extract_section_with_xrefs, search_corpus
+from distill.pipeline.search import (
+    SearchResult,
+    extract_section_with_xrefs,
+    search_corpus,
+    search_corpus_queries,
+)
 
 __all__ = [
     "EXAMPLE_LIBRARY_ROOT",
@@ -813,11 +818,12 @@ def evaluate_retrieval(
         if rank_fn is not None:
             raw_hits = rank_fn(cfg, topic, case)
         elif use_caller_queries and case.caller_queries:
-            lists: list[tuple[float, Sequence[SearchResult]]] = [
-                (2.0, search_corpus(cfg, topic, case.question, limit=15))
-            ]
-            for extra in case.caller_queries:
-                lists.append((1.0, search_corpus(cfg, topic, extra, limit=15)))
+            grouped_hits = search_corpus_queries(
+                cfg, topic, (case.question, *case.caller_queries), limit=15
+            )
+            lists: list[tuple[float, Sequence[SearchResult]]] = [(2.0, grouped_hits[0])]
+            for variant_hits in grouped_hits[1:]:
+                lists.append((1.0, variant_hits))
             raw_hits = fuse_rrf(lists, k=60, limit=15)
         else:
             raw_hits = search_corpus(cfg, topic, case.question, limit=15)
