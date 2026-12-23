@@ -247,6 +247,8 @@ class GenerateReportData(BaseModel):
     characters: int = 0
     profile: str = ""
     report: str = ""
+    run_id: str = ""
+    run_state: str = ""
     cost: CostSummary | None = None
 
 
