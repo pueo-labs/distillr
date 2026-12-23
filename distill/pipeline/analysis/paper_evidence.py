@@ -19,6 +19,8 @@ def paper_input_evidence(
     context_window: int,
     source_capture: str,
     single_pass: bool = False,
+    html_converter: str = "",
+    html_fallback_reason: str = "",
 ) -> dict[str, object]:
     """Bind actual prompt picks to supplied chunks without judging their meaning.
 
@@ -62,7 +64,7 @@ def paper_input_evidence(
         }
         for chunk in chunks
     ]
-    return {
+    evidence: dict[str, object] = {
         "schema": "paper-input-evidence.v1",
         "document_sha256": hashlib.sha256(document.encode("utf-8")).hexdigest(),
         "published_receipt_body_sha256": receipt_body_sha256(
@@ -89,3 +91,8 @@ def paper_input_evidence(
         "selected_chunk_indices": sorted(selected),
         "omitted_chunk_indices": sorted(chunk_ids - selected) if known else None,
     }
+    if html_converter:
+        evidence["html_converter"] = html_converter
+    if html_fallback_reason:
+        evidence["html_fallback_reason"] = html_fallback_reason
+    return evidence

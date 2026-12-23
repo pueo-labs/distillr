@@ -16,6 +16,16 @@ from distill.pipeline.analysis.paper import analyze_paper, synthesize_papers
 from distill.pipeline.costs import CostTracker, TokenUsage
 
 
+@pytest.fixture(autouse=True)
+def _stub_arxiv_html_offline(monkeypatch):
+    from distill.ingestors.papers.arxiv_html import ArxivHtmlResult
+
+    monkeypatch.setattr(
+        "distill.pipeline.analysis.paper.fetch_paper_html",
+        lambda _pid: ArxivHtmlResult(markdown="", fallback_reason="offline_test"),
+    )
+
+
 def _fake_llm_call(text: str = "body", model: str = "grok-4.3"):
     def _call(config, workload_tag, prompt, **kwargs):
         return LLM_Response(text=text, input_tokens=10, output_tokens=20, model=model)
@@ -515,3 +525,123 @@ def test_synthesize_papers_tolerates_orientation_refresh_failure(monkeypatch, tm
 
     # The synthesis still returns and is written despite the refresh failure.
     assert result == "paper synthesis"
+
+
+def test_analyze_paper_prefers_arxiv_html_and_records_converter(monkeypatch, tmp_path):
+    from distill.ingestors.papers.arxiv_html import ArxivHtmlResult
+
+    config = DistillConfig(xai_api_key="test-key", distill_output_dir=tmp_path / "lib")
+    html_md = (
+        "## 1 Introduction\n\nIntro paragraph.\n\n"
+        "## 2 Methods\n\nExperimental setup details.\n\n"
+        "## 3 Conclusion\n\nLimitations and future work.\n"
+    )
+    monkeypatch.setattr(
+        "distill.pipeline.analysis.paper.fetch_paper_html",
+        lambda _pid: ArxivHtmlResult(
+            markdown=html_md,
+            converter_version="LaTeXML v0.9.1",
+            heading_count=3,
+        ),
+    )
+    monkeypatch.setattr(
+        "distill.pipeline.analysis.paper.fetch_paper_pdf_text",
+        lambda _url: (_ for _ in ()).throw(AssertionError("PDF fallback should not run")),
+    )
+    monkeypatch.setattr(
+        "distill.pipeline.analysis.paper.resolve_metadata_for_router",
+        lambda *args: ProviderMetadata(
+            context_window=100_000, provider_type="cloud", provider_name="xai"
+        ),
+    )
+    with patch("distill.pipeline.analysis.paper.llm_call", _fake_llm_call("## Summary\nHTML ok.")):
+        insights, document = analyze_paper(_paper(), config)
+
+    assert "source_mode: full_html" in insights
+    assert '\\"source_capture\\":\\"full_html\\"' in insights
+    assert '\\"html_converter\\":\\"LaTeXML v0.9.1\\"' in insights
+    assert "- Capture Source: arxiv_html" in document
+    assert "## 2 Methods" in document
+    assert "## Full Paper Text" not in document
+
+
+def test_analyze_paper_html_fallback_records_reason_and_multipass_structural(monkeypatch, tmp_path):
+    from distill.ingestors.papers.arxiv_html import ArxivHtmlResult
+
+    config = DistillConfig(distill_output_dir=tmp_path / "lib")
+    monkeypatch.setattr(
+        "distill.pipeline.analysis.paper.fetch_paper_html",
+        lambda _pid: ArxivHtmlResult(markdown="", fallback_reason="conversion_errors"),
+    )
+    monkeypatch.setattr(
+        "distill.pipeline.analysis.paper.fetch_paper_pdf_text", lambda _url: "flat pdf text"
+    )
+    monkeypatch.setattr(
+        "distill.pipeline.analysis.paper.resolve_metadata_for_router",
+        lambda *args: ProviderMetadata(
+            context_window=100_000, provider_type="cloud", provider_name="xai"
+        ),
+    )
+    with patch("distill.pipeline.analysis.paper.llm_call", _fake_llm_call("## Summary\nPDF ok.")):
+        insights, document = analyze_paper(_paper(), config)
+
+    assert "source_mode: full_pdf" in insights
+    assert '\\"source_capture\\":\\"full_pdf\\"' in insights
+    assert '\\"html_fallback_reason\\":\\"conversion_errors\\"' in insights
+    assert "## Full Paper Text" in document
+
+    # Long sectioned HTML receipt yields structural chunk-selection matches on methods/implications.
+    filler = "Detailed evaluation protocol and supporting empirical measurements. " * 100
+    long_html = (
+        f"## 1 Introduction\n\n{filler}\n\n"
+        f"## 2 Methods and Experiments\n\n{filler}\n\n"
+        f"## 3 Limitations and Conclusion\n\n{filler}\n"
+    )
+    monkeypatch.setattr(
+        "distill.pipeline.analysis.paper.fetch_paper_html",
+        lambda _pid: ArxivHtmlResult(
+            markdown=long_html, converter_version="LaTeXML v0.9.1", heading_count=3
+        ),
+    )
+    monkeypatch.setattr(
+        "distill.pipeline.analysis.paper.resolve_metadata_for_router",
+        lambda *args: ProviderMetadata(
+            context_window=2_500, provider_type="local", provider_name="ollama"
+        ),
+    )
+    monkeypatch.setattr(
+        "distill.pipeline.analysis.chunk_selection.model_available", lambda _: False
+    )
+    full_six = (
+        "## Summary\nok\n\n## Core Contribution\nok\n\n"
+        "## Methods and Evidence\nok\n\n## Practical Implications\nok\n\n"
+        "## Limits and Open Questions\nok\n\n## Follow-Up Research\nok\n"
+    )
+    with (
+        patch("distill.pipeline.analysis.paper.llm_call", _fake_llm_call(full_six)),
+        patch("distill.pipeline.analysis.multipass.call", _fake_llm_call(full_six)),
+    ):
+        mp_insights, _ = analyze_paper(_paper(), config)
+
+    assert "methods and evidence:structural" in mp_insights
+    assert "implications and follow-up:structural" in mp_insights
+
+
+def test_analyze_paper_non_arxiv_skips_html_fetch(monkeypatch, tmp_path):
+    config = DistillConfig(distill_output_dir=tmp_path / "lib")
+    non_arxiv = _paper()
+    non_arxiv.source = "manual"
+    monkeypatch.setattr(
+        "distill.pipeline.analysis.paper.fetch_paper_html",
+        lambda _pid: (_ for _ in ()).throw(AssertionError("non-arxiv should skip HTML fetch")),
+    )
+    monkeypatch.setattr("distill.pipeline.analysis.paper.fetch_paper_pdf_text", lambda _url: "")
+    monkeypatch.setattr(
+        "distill.pipeline.analysis.paper.resolve_metadata_for_router",
+        lambda *args: ProviderMetadata(
+            context_window=100_000, provider_type="cloud", provider_name="xai"
+        ),
+    )
+    with patch("distill.pipeline.analysis.paper.llm_call", _fake_llm_call("## Summary\nok")):
+        insights, _ = analyze_paper(non_arxiv, config)
+    assert "source_mode: abstract_only" in insights
