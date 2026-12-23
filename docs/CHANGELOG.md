@@ -7,6 +7,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.30 (2026-12-22)
+
+### Added
+
+- **Durable keyed MCP report runs for lost-reply reconciliation (`#85`, PR #166)**:
+  added `distill/mcp/_report_runs.py` storing confined run records under
+  `<library>/.distill/mcp_report_runs/` with `exclusive_path_lock`,
+  `read_confined_state_text`, and `atomic_write_confined_text`. Added optional
+  `idempotency_key: str | None = None` on `generate_report` and additive
+  `run_id` / `run_state` fields on `GenerateReportData` (regenerating
+  `docs/contracts/mcp-v1.json` while keeping the 8-tool `lean` profile
+  unchanged and legacy unkeyed calls synchronous). Reconciles `replayed`,
+  `unknown` (`degraded`, never restarts), `conflict` (`isError=True`),
+  `denied` (settling on `BudgetExceededError` / `CostPolicyError` before
+  re-raising), `failed`, `cancelled`, `expired`, and completion-vs-cancel
+  races where completion wins truthfully.
+- **Visual denominator reversal falsifier (`#67`, PR #167)**:
+  added `distill/eval/video_denominator_falsifier.py` comparing
+  `transcript_only` (`25.00%` exact accuracy, `0/2` reversals caught),
+  `scene_change_ocr` (`75.00%`, `1/2` caught, misses in-place edits), and
+  `bounded_visual_inspect` (`100.00%`, `2/2` caught with exact `timestamp_ms`
+  and `crop_box`) on four clips sharing identical narration plus an unreadable
+  control forced to `unresolved` under matched `BudgetCaps`.
+- **Opt-in local ASR segment timestamps (`#67`, PR #168)**:
+  added frozen `TranscriptSegment(start_ms, end_ms, text)` and additive
+  `segments` on `TranscriptionResult`, plus opt-in `preserve_timestamps: bool = False`
+  across `transcribe_media`, local worker/parent IPC, and
+  `transcribe_local_core` (keeping the default text-only path fast with
+  `without_timestamps=True`). Extracted segment draining into
+  `distill/ingestors/_transcribe_segments.py` (keeping `transcribe.py` at 993
+  lines) and strictly validates bounded worker `segments` payloads.
+- **Provider catalog staleness warnings and upcoming notices (`#78`, PR #169)**:
+  single-sourced `ANTHROPIC_OPUS_45_RETIREMENT_DATE` (`2027-01-22`) and
+  `GEMINI_FLASH_INTRO_PRICING_END` (`2026-12-31`), reused
+  `GEMINI_4_CACHE_WRITE_START` (`2027-01-12`), and added 30-day staleness and
+  upcoming-notice helpers in `distill/llm/provider_catalog.py`. Surfaced
+  additive `catalog_freshness` / `upcoming_notices` in `distill provider list`
+  (text + JSON) and advisory `catalog_warnings` / `Catalog Freshness` output
+  in `distill doctor` (non-breaking exit code). On `2026-12-22`, `openrouter`
+  (verified `2026-10-06`) is flagged stale at `77d`.
+- **Offline Linux scale and workflow replay receipt (PR #171)**:
+  added `docs/performance/linux-scale-0.20.30.md` recording sanitized
+  `$0.0000` Linux x86_64 (`CPython 3.15.2`, 16 CPUs, `n=5`, `warmups=1`)
+  measurements for `benchmarks.corpus_scale` (`scale=100` and `scale=500`) and
+  `benchmarks.workflow_replay` (`wait_ns=0`), measured on `0.20.29` plus Waves
+  1-3 prior to the lockfile refresh.
+
+### Changed
+
+- **Dependency lockfile refresh (PR #170)**:
+  updated `uv.lock` to the latest stable compatible releases (34 packages
+  upgraded locally, including `mcp 2.4.1`, `fastapi 0.168.4`,
+  `starlette 1.11.2`, `sse-starlette 4.0.1`, `uvicorn 0.58.0`, `pypdf 7.4.2`,
+  `playwright 1.66.1`, `ruff 0.17.8`, `import-linter 2.18`, `typer 0.29.5`,
+  `torch 2.16.0`, `transformers 5.27.1`, `openai 3.76.1`, and
+  `yt-dlp 2026.12.12`) with zero advisories and no code downgrades.
+
 ## 0.20.29 (2026-12-22)
 
 ### Added
