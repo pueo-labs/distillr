@@ -26,14 +26,13 @@ import os
 import subprocess
 import sys
 import tempfile
-import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any, Protocol
 
 from distill.config import DistillConfig
-from distill.ingestors import _transcribe_parent
+from distill.ingestors import _transcribe_parent, _transcribe_segments
 from distill.ingestors._transcribe_types import (
     LocalTranscriptionUnavailable as _LocalUnavailable,
 )
@@ -822,86 +821,9 @@ def _run_transcription(
     return transcriber.transcribe(media_path, **kwargs)
 
 
-def _segment_ms(value: object, *, fallback: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return fallback
-    numeric = float(value)
-    if not math.isfinite(numeric) or numeric < 0:
-        return fallback
-    return round(numeric * 1000.0)
-
-
-def _drain_segments_with_timings(
-    segments: Iterable[Any],
-    *,
-    progress: ProgressCallback | None,
-    progress_interval_s: float,
-    total_audio_s: float,
-    preserve_timestamps: bool = False,
-) -> tuple[list[str], int, float, tuple[TranscriptSegment, ...]]:
-    """Materialize Whisper's segment generator with optional bounded timings."""
-    text_parts: list[str] = []
-    timed_segments: list[TranscriptSegment] = []
-    word_count = 0
-    last_seg_end = 0.0
-    last_progress_at = time.monotonic()
-    try:
-        for seg in segments:
-            chunk = (getattr(seg, "text", "") or "").strip()
-            if chunk:
-                text_parts.append(chunk)
-                word_count += len(chunk.split())
-                if preserve_timestamps:
-                    start_ms = _segment_ms(getattr(seg, "start", None), fallback=0)
-                    end_ms = max(
-                        start_ms, _segment_ms(getattr(seg, "end", None), fallback=start_ms)
-                    )
-                    timed_segments.append(
-                        TranscriptSegment(start_ms=start_ms, end_ms=end_ms, text=chunk)
-                    )
-            last_seg_end = float(getattr(seg, "end", last_seg_end) or last_seg_end)
-            if (
-                progress is not None
-                and (time.monotonic() - last_progress_at) >= progress_interval_s
-            ):
-                progress(last_seg_end, total_audio_s, word_count)
-                last_progress_at = time.monotonic()
-    except RuntimeError as exc:
-        # ctranslate2 raises plain RuntimeError on CUDA OOM with a
-        # message like "out of memory". Re-raise with a clearer hint.
-        msg = str(exc).lower()
-        if "out of memory" in msg or "cuda" in msg:
-            raise _LocalUnavailable(
-                f"CUDA out of memory during decode after {word_count} words "
-                f"({last_seg_end:.0f}s of {total_audio_s:.0f}s). Free VRAM, "
-                "lower batch size, or set DISTILL_TRANSCRIBE=cloud."
-            ) from exc
-        raise
-    return text_parts, word_count, last_seg_end, tuple(timed_segments)
-
-
-def _drain_segments(
-    segments: Iterable[Any],
-    *,
-    progress: ProgressCallback | None,
-    progress_interval_s: float,
-    total_audio_s: float,
-) -> tuple[list[str], int, float]:
-    """Materialize Whisper's segment generator into a list of strings + counters.
-
-    Emits periodic ``progress`` heartbeats so long transcriptions don't
-    appear hung under non-TTY supervisors. Wrapped in a try/except so a
-    CUDA OOM mid-decode surfaces with a clear message instead of
-    propagating as a bare CUDA error.
-    """
-    text_parts, word_count, last_seg_end, _ = _drain_segments_with_timings(
-        segments,
-        progress=progress,
-        progress_interval_s=progress_interval_s,
-        total_audio_s=total_audio_s,
-        preserve_timestamps=False,
-    )
-    return text_parts, word_count, last_seg_end
+_segment_ms = _transcribe_segments.segment_ms
+_drain_segments_with_timings = _transcribe_segments.drain_segments_with_timings
+_drain_segments = _transcribe_segments.drain_segments
 
 
 def _pick_batch_size(device: str) -> int:
