@@ -71,3 +71,62 @@ def test_fuse_rrf_weights_and_tie_breaking() -> None:
     b = SearchResult("b.md", "", 1.0, "insights", "h2", "derived", "t")
     fused = fuse_rrf([(0.0, [b]), (2.0, [a, b]), (1.0, [b, a])], k=60, limit=2)
     assert [hit.path for hit in fused] == ["a.md", "b.md"]
+
+
+def test_sectioned_arxiv_html_receipt_beats_flat_pdf_on_later_paper_questions() -> None:
+    from distill.ingestors.papers.arxiv import PaperRecord, build_paper_document
+    from distill.pipeline.ask import _select_source_excerpt_with_section
+
+    paper = PaperRecord(
+        paper_id="2410.03461v2",
+        title="Auto-GDA Grounding Study",
+        abstract="Overview of synthetic adaptation for lightweight verification models.",
+    )
+    filler = "Introductory background context covering prior grounding literature. " * 130
+    late_sections = [
+        (
+            "3 Experimental Setup",
+            "Hyperparameter tuning runs 50 Optuna trials on 30 validation samples.",
+        ),
+        (
+            "4 Latency Benchmarks",
+            "DeBERTaV2 executes 50 samples in 2.12 seconds versus GPT-4o at 20.47 seconds.",
+        ),
+        (
+            "5 Limitations",
+            "Adaptation requires a separate checkpoint per target domain without joint training.",
+        ),
+        (
+            "6 Robustness Analysis",
+            "Accuracy drops mildly under 50 percent synthetic label flips during augmentation.",
+        ),
+    ]
+    flat_body = filler + "\n\n" + "\n\n".join(f"{h}. {txt}" for h, txt in late_sections)
+    html_md = (
+        "## 1 Introduction\n\n"
+        + filler
+        + "\n\n"
+        + "\n\n".join(f"## {h}\n\n{txt}" for h, txt in late_sections)
+    )
+    pdf_doc = build_paper_document(paper, pdf_text=flat_body)
+    html_doc = build_paper_document(paper, html_markdown=html_md, html_converter="LaTeXML v0.9.1")
+
+    probes = (
+        ("How many Optuna trials are used for tuning?", "50 Optuna trials"),
+        ("How fast is DeBERTaV2 latency versus GPT-4o?", "2.12 seconds"),
+        (
+            "What limitation affects multi-domain checkpoints?",
+            "separate checkpoint per target domain",
+        ),
+        ("What happens under synthetic label flips?", "50 percent synthetic label flips"),
+    )
+    pdf_hits = sum(
+        needle in _select_source_excerpt_with_section(pdf_doc, q, max_chars=6000)[0]
+        for q, needle in probes
+    )
+    html_hits = sum(
+        needle in _select_source_excerpt_with_section(html_doc, q, max_chars=6000)[0]
+        for q, needle in probes
+    )
+    assert pdf_hits == 0
+    assert html_hits == len(probes)

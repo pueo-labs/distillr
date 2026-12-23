@@ -12,6 +12,7 @@ from distill.ingestors.papers.arxiv import (
     build_paper_document,
     fetch_paper_pdf_text,
 )
+from distill.ingestors.papers.arxiv_html import fetch_paper_html
 from distill.library.insights import insight_current_receipt_is_valid
 from distill.library.intent import CorpusIntent
 from distill.library.paths import (
@@ -69,10 +70,30 @@ def analyze_paper(
     rc = router_config or RouterConfig()
     goal = intent.goal if intent else ""
     lens = intent.lens if intent else ""
-    pdf_text = fetch_paper_pdf_text(paper.pdf_url)
-    document = build_paper_document(paper, pdf_text=pdf_text)
-    source_mode = "full_pdf" if pdf_text else "abstract_only"
-    source_capture = source_mode
+    html_converter = ""
+    html_fallback_reason = ""
+    if paper.source == "arxiv" and paper.paper_id:
+        html_result = fetch_paper_html(paper.paper_id)
+        if html_result.usable:
+            document = build_paper_document(
+                paper,
+                html_markdown=html_result.markdown,
+                html_converter=html_result.converter_version,
+            )
+            source_mode = "full_html"
+            source_capture = "full_html"
+            html_converter = html_result.converter_version
+        else:
+            html_fallback_reason = html_result.fallback_reason
+            pdf_text = fetch_paper_pdf_text(paper.pdf_url)
+            document = build_paper_document(paper, pdf_text=pdf_text)
+            source_mode = "full_pdf" if pdf_text else "abstract_only"
+            source_capture = source_mode
+    else:
+        pdf_text = fetch_paper_pdf_text(paper.pdf_url)
+        document = build_paper_document(paper, pdf_text=pdf_text)
+        source_mode = "full_pdf" if pdf_text else "abstract_only"
+        source_capture = source_mode
 
     metadata = resolve_metadata_for_router(rc, "site")
     provider_name = metadata.provider_name
@@ -110,6 +131,8 @@ def analyze_paper(
             context_window=metadata.context_window,
             source_capture=source_capture,
             single_pass=True,
+            html_converter=html_converter,
+            html_fallback_reason=html_fallback_reason,
         )
     else:
         metadata = resolve_metadata_for_router(rc, "analysis")
@@ -128,6 +151,8 @@ def analyze_paper(
             lens=lens,
             tracker=tracker,
             source_capture=source_capture,
+            html_converter=html_converter,
+            html_fallback_reason=html_fallback_reason,
         )
         source_mode = "chunked_multipass"
 
@@ -180,6 +205,8 @@ def _multipass_analysis(
     lens: str,
     tracker: CostTracker | None,
     source_capture: str,
+    html_converter: str = "",
+    html_fallback_reason: str = "",
 ) -> tuple[str, str, str, dict[str, object]]:
     chunks = chunk_content(
         document,
@@ -211,6 +238,8 @@ def _multipass_analysis(
         multipass.passes,
         context_window=metadata.context_window,
         source_capture=source_capture,
+        html_converter=html_converter,
+        html_fallback_reason=html_fallback_reason,
     )
     return body, model, multipass.selection_modes, input_evidence
 

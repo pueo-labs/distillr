@@ -56,6 +56,12 @@ class FakeClock:
         self.now += seconds
 
 
+@pytest.fixture(autouse=True)
+def _reset_arxiv_page_pacer():
+    html_mod = importlib.import_module("distill.ingestors.papers.arxiv_html")
+    html_mod._ARXIV_PAGE_PACER.reset()
+
+
 @pytest.fixture
 def arxiv_clock(monkeypatch):
     arxiv = importlib.import_module("distill.ingestors.papers.arxiv")

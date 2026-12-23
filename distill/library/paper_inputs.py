@@ -6,7 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -84,7 +84,7 @@ class _PaperInputEvidence(_EvidenceRow):
     schema_version: Literal["paper-input-evidence.v1"] = Field(alias="schema")
     document_sha256: _Digest
     published_receipt_body_sha256: _Digest
-    source_capture: Literal["full_pdf", "abstract_only"]
+    source_capture: Literal["full_html", "full_pdf", "abstract_only"]
     original_source_completeness: Literal["not_established"]
     execution_mode: Literal["single_pass", "multipass"]
     workload_tag: Literal["site", "analysis"]
@@ -98,6 +98,8 @@ class _PaperInputEvidence(_EvidenceRow):
     passes: list[_PassEvidence]
     selected_chunk_indices: list[_Index]
     omitted_chunk_indices: list[_Index] | None
+    html_converter: str | None = None
+    html_fallback_reason: str | None = None
 
     @model_validator(mode="after")
     def validate_coverage(self) -> _PaperInputEvidence:
@@ -151,9 +153,16 @@ def prepare_paper_input_evidence(
     sidecar = _PaperInputSidecar.model_validate(
         {**evidence.model_dump(by_alias=True), "insight_body_sha256": insight_body_digest}
     )
+    raw_payload = strict_json_loads(sidecar.model_dump_json(by_alias=True))
+    if isinstance(raw_payload, dict):
+        payload_dict = cast("dict[str, object]", raw_payload)
+        for opt_key in ("html_converter", "html_fallback_reason"):
+            if payload_dict.get(opt_key) is None:
+                payload_dict.pop(opt_key, None)
+        raw_payload = payload_dict
     canonical = (
         json.dumps(
-            strict_json_loads(sidecar.model_dump_json(by_alias=True)),
+            raw_payload,
             sort_keys=True,
             separators=(",", ":"),
             ensure_ascii=False,

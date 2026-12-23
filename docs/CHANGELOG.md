@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **arXiv HTML capture with PDF fallback (`distill/ingestors/papers/arxiv_html.py`)**:
+  added HTML-first capture for arXiv papers using stdlib `html.parser` (zero new
+  dependencies), preserving `##`/`###`/`####` headings, paragraph anchors
+  (`<!-- anchor: S1.p1 -->`), MathML TeX annotations, GFM pipe tables, and
+  `## References` lists. Shares `_ARXIV_PAGE_PACER` (`Crawl-delay: 15`) with
+  arXiv PDF fetches, enforces allowlist/HTTPS-upgrade/DNS-pinning/20 MiB guards,
+  falls back cleanly to PDF on HTTP error, conversion errors, missing sections,
+  or short bodies, records `source_mode`/`source_capture: full_html` (plus
+  `html_converter` and `html_fallback_reason` in `paper_input_evidence`), and
+  commits the 10-paper survey receipt at
+  `docs/research/evidence/2026-12-22/arxiv-html-survey.json` (10/10 HTTP 200,
+  0 errors, 9/10 structural Methods/Implications headings, 35/35 decimals
+  matching `pypdf`, 2.8x-335x faster than PDF extraction).
 - **Known-item retrieval benchmark (`distill/eval/ask_retrieval.py`) and optional RRF query variants in `ask`**:
   added 36 verified known-item cases over `examples/library/topics/claim-verification/`
   (plus a 19-doc expanded corpus and #145 before/after excerpt-reach comparison:

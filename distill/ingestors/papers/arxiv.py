@@ -2,8 +2,10 @@
 
 Legacy query API calls share one process-local connection gate and wait at
 least 3.5 seconds between completed requests. Generic retries use the same
-minimum backoff while holding that gate. Operators must also coordinate other
-processes and machines: arXiv's limit applies to their combined API traffic.
+minimum backoff while holding that gate. Page fetches (arXiv HTML and PDF
+downloads) share ``_ARXIV_PAGE_PACER`` honoring ``robots.txt``
+``Crawl-delay: 15``. Operators must also coordinate other processes and
+machines: arXiv's limit applies to their combined traffic.
 """
 
 from __future__ import annotations
@@ -31,6 +33,10 @@ from distill.ingestors.net import (
     pin_host_to_ip,
     resolve_public_ip,
     safe_urlopen,
+)
+from distill.ingestors.papers.arxiv_html import (
+    _ARXIV_PAGE_PACER,  # pyright: ignore[reportPrivateUsage] -- shared arxiv.org page pacer across sibling modules
+    ARXIV_PAGE_SPACING_SECONDS,
 )
 from distill.ingestors.papers.search_receipts import SearchReceipt
 from distill.library.paper_revisions import RevisionStatus
@@ -298,7 +304,13 @@ def fetch_arxiv_paper(url_or_id: str) -> PaperRecord | None:
     return records[0] if records else None
 
 
-def build_paper_document(paper: PaperRecord, pdf_text: str = "") -> str:
+def build_paper_document(
+    paper: PaperRecord,
+    pdf_text: str = "",
+    *,
+    html_markdown: str = "",
+    html_converter: str = "",
+) -> str:
     authors = ", ".join(paper.authors) if paper.authors else "Unknown"
     categories = ", ".join(paper.categories) if paper.categories else "Unknown"
     lines = [
@@ -312,13 +324,15 @@ def build_paper_document(paper: PaperRecord, pdf_text: str = "") -> str:
         f"- DOI: {paper.doi or 'Unknown'}",
         f"- Abstract URL: {paper.abs_url or 'Unknown'}",
         f"- PDF URL: {paper.pdf_url or 'Unknown'}",
-        "",
-        "## Abstract",
-        "",
-        paper.abstract.strip(),
-        "",
     ]
-    if pdf_text:
+    if html_markdown.strip():
+        lines.append("- Capture Source: arxiv_html")
+        if html_converter.strip():
+            lines.append(f"- HTML Converter: {html_converter.strip()}")
+    lines.extend(["", "## Abstract", "", paper.abstract.strip(), ""])
+    if html_markdown.strip():
+        lines.extend([html_markdown.strip(), ""])
+    elif pdf_text:
         lines.extend(["## Full Paper Text", "", pdf_text.strip(), ""])
     return "\n".join(lines)
 
@@ -398,50 +412,57 @@ def _download_arxiv_pdf_bytes(pdf_url: str) -> bytes:
     import requests
 
     current_url = pdf_url
-    with requests.Session() as session:
-        session.trust_env = False
-        for _ in range(_PDF_MAX_REDIRECTS + 1):
-            if not _is_arxiv_pdf_url(current_url):
-                return b""
-            # Never fetch arXiv PDFs over cleartext: upgrade http -> https
-            # before the request and on every redirect hop.
-            current_url = _https_arxiv_url(current_url)
-            host = urllib.parse.urlparse(current_url).hostname or ""
-            pinned_ip = resolve_public_ip(current_url)
-            if not host or pinned_ip is None:
-                return b""
-            with (
-                pin_host_to_ip(host, pinned_ip),
-                session.get(
-                    current_url,
-                    timeout=60,
-                    stream=True,
-                    allow_redirects=False,
-                    proxies={"http": "", "https": ""},
-                ) as response,
-            ):
-                if 300 <= response.status_code < 400:
-                    location = response.headers.get("Location")
-                    if not location:
-                        return b""
-                    current_url = urllib.parse.urljoin(current_url, location)
-                    continue
-                response.raise_for_status()
-                declared = response.headers.get("Content-Length")
-                declared_size = parse_ascii_uint(declared or "")
-                if declared_size is not None and declared_size > _PDF_DOWNLOAD_CAP_BYTES:
+    deadline = NetworkDeadline(
+        60.0 + ARXIV_PAGE_SPACING_SECONDS, clock=time.monotonic, label="arXiv PDF fetch"
+    )
+    try:
+        with requests.Session() as session:
+            session.trust_env = False
+            for _ in range(_PDF_MAX_REDIRECTS + 1):
+                if not _is_arxiv_pdf_url(current_url):
                     return b""
-                buf = BytesIO()
-                total = 0
-                for chunk in response.iter_content(chunk_size=64 * 1024):
-                    if not chunk:
+                # Never fetch arXiv PDFs over cleartext: upgrade http -> https
+                # before the request and on every redirect hop.
+                current_url = _https_arxiv_url(current_url)
+                host = urllib.parse.urlparse(current_url).hostname or ""
+                pinned_ip = resolve_public_ip(current_url)
+                if not host or pinned_ip is None:
+                    return b""
+                with (
+                    _ARXIV_PAGE_PACER.request(deadline),
+                    pin_host_to_ip(host, pinned_ip),
+                    session.get(
+                        current_url,
+                        timeout=60,
+                        stream=True,
+                        allow_redirects=False,
+                        proxies={"http": "", "https": ""},
+                    ) as response,
+                ):
+                    if 300 <= response.status_code < 400:
+                        location = response.headers.get("Location")
+                        if not location:
+                            return b""
+                        current_url = urllib.parse.urljoin(current_url, location)
                         continue
-                    total += len(chunk)
-                    if total > _PDF_DOWNLOAD_CAP_BYTES:
+                    response.raise_for_status()
+                    declared = response.headers.get("Content-Length")
+                    declared_size = parse_ascii_uint(declared or "")
+                    if declared_size is not None and declared_size > _PDF_DOWNLOAD_CAP_BYTES:
                         return b""
-                    buf.write(chunk)
-                return buf.getvalue()
-    return b""
+                    buf = BytesIO()
+                    total = 0
+                    for chunk in response.iter_content(chunk_size=64 * 1024):
+                        if not chunk:
+                            continue
+                        total += len(chunk)
+                        if total > _PDF_DOWNLOAD_CAP_BYTES:
+                            return b""
+                        buf.write(chunk)
+                    return buf.getvalue()
+        return b""
+    finally:
+        deadline.cancel()
 
 
 def _fetch_text(url: str) -> str:
