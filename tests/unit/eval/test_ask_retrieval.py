@@ -130,3 +130,44 @@ def test_sectioned_arxiv_html_receipt_beats_flat_pdf_on_later_paper_questions() 
     )
     assert pdf_hits == 0
     assert html_hits == len(probes)
+
+
+def test_ask_retrieval_edge_branches(tmp_path: Path) -> None:
+    from distill.eval.ask_retrieval import (
+        RetrievalCase,
+        _summarize,
+        legacy_enclosing_select_excerpt,
+    )
+
+    # Short body, empty query terms, no matching heading, and intro-prefix overlap.
+    assert legacy_enclosing_select_excerpt("short text", "anything", max_chars=100) == "short text"
+    long_plain = "word " * 1400
+    assert len(legacy_enclosing_select_excerpt(long_plain, "??", max_chars=500)) == 500
+    assert len(legacy_enclosing_select_excerpt(long_plain, "unmatched", max_chars=500)) == 500
+    intro_doc = "## Alpha\n" + ("alpha details " * 80) + "\n## Beta\n" + ("other " * 400)
+    assert "alpha details" in legacy_enclosing_select_excerpt(intro_doc, "alpha", max_chars=500)
+    # Empty summarize input.
+    assert _summarize([]).case_count == 0
+    # Custom rank_fn returning no hits and missing target source file.
+    missing_case = RetrievalCase(
+        case_id="m1",
+        overlap="high",
+        question="missing doc question",
+        expected_source="topics/claim-verification/missing.md",
+        expected_section="Summary",
+        expected_evidence="needle",
+    )
+    report = evaluate_retrieval(
+        [missing_case],
+        rank_fn=lambda _cfg, _topic, _case: [
+            SearchResult(missing_case.expected_source, "", 1.0, "insights", "h", "derived", "t")
+        ],
+    )
+    assert report.overall.recall_at_6 == 1.0
+    assert report.overall.section_hit_at_6 == 0.0
+    empty_report = evaluate_retrieval(
+        [missing_case],
+        rank_fn=lambda _cfg, _topic, _case: [],
+    )
+    assert empty_report.overall.mrr == 0.0
+    assert empty_report.overall.ndcg_at_10 == 0.0

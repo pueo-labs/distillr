@@ -321,3 +321,78 @@ def test_live_theme_endpoints_keep_csp_and_require_import_authority(config):
     assert len(client.get("/themes").json()["themes"]) == 13
     assert client.post("/themes/import", content=" " * 100000, headers=headers).status_code == 413
     assert client.post("/themes/import", json=["bad"], headers=headers).status_code == 422
+
+
+def test_theme_install_validation_and_rollback_edge_branches(tmp_path, monkeypatch):
+    import io
+    import json
+    import zipfile
+
+    import pytest
+
+    from distill.web import theme_install as ti
+
+    monkeypatch.setattr(ti, "user_themes_dir", lambda: tmp_path / "themes")
+    # Invalid source registry shapes.
+    root = tmp_path / "themes"
+    root.mkdir()
+    (root / ".sources.json").write_text("[]", encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid theme source registry"):
+        ti._sources(root)
+    (root / ".sources.json").write_text(json.dumps({"slug": 123}), encoding="utf-8")
+    with pytest.raises(ValueError, match="entry"):
+        ti._sources(root)
+    (root / ".sources.json").write_text("{}", encoding="utf-8")
+
+    # Duplicate slug in archive.
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("a/custom.toml", _custom())
+        zf.writestr("b/custom.toml", _custom())
+    with pytest.raises(ValueError, match="duplicate theme slug"):
+        ti._archive_themes(buf.getvalue())
+
+    # Oversized registry rejection (existing file < 64 KB, update pushes past 64 KB).
+    big_sources = {f"theme-{i:04d}": f"https://github.com/owner/repo-{i:04d}" for i in range(1259)}
+    (root / ".sources.json").write_text(json.dumps(big_sources, sort_keys=True), encoding="utf-8")
+    with pytest.raises(ValueError, match="storage limit"):
+        ti._publish_locked(
+            root,
+            {"custom-one": _custom(), "custom-two": _custom()},
+            source="https://github.com/owner/extra",
+            update=False,
+        )
+    (root / ".sources.json").write_text("{}", encoding="utf-8")
+
+    # Reject archives with more than 20 valid TOML themes.
+    too_many = io.BytesIO()
+    with zipfile.ZipFile(too_many, "w") as zf:
+        for i in range(21):
+            zf.writestr(f"t{i}.toml", _custom(f"custom-{i:02d}"))
+    with pytest.raises(ValueError, match="more than 20 themes"):
+        ti._archive_themes(too_many.getvalue())
+
+    # Local theme path edge errors.
+    with pytest.raises(ValueError, match="TOML"):
+        ti.install_theme(str(tmp_path / "bad.txt"))
+    with pytest.raises(ValueError, match="unsafe"):
+        ti.install_theme(str(tmp_path / "missing.toml"))
+
+    # Remove theme missing dir / missing file.
+    with pytest.raises(ValueError, match="does not exist"):
+        ti.remove_theme("nonexistent-slug")
+    assert ti.theme_listing()["themes"]
+
+    # Rollback when writing .sources.json fails restores prior theme state.
+    ti.install_theme_data(_custom("custom-night"))
+    real_write = ti.atomic_write_confined_text
+
+    def fail_sources(path, content, root_dir, *args, **kwargs):
+        if path.name == ".sources.json":
+            raise OSError("disk full")
+        return real_write(path, content, root_dir, *args, **kwargs)
+
+    monkeypatch.setattr(ti, "atomic_write_confined_text", fail_sources)
+    with pytest.raises(OSError, match="disk full"):
+        ti.remove_theme("custom-night")
+    assert (root / "custom-night.toml").is_file()

@@ -778,3 +778,50 @@ def test_concurrent_verified_synthesis_keeps_artifact_and_sidecar_bound(
     artifact_text = artifact.read_text(encoding="utf-8")
     payload = json.loads(sidecar.read_text(encoding="utf-8"))
     assert payload["insight_sha256"] == insight_content_sha256(artifact_text)
+
+
+def test_verify_sidecar_entailment_validation_and_rollback_branches(tmp_path, monkeypatch):
+    from distill.pipeline.verify import (
+        EntailmentReport,
+        VerifyReport,
+        _entailment_sidecar_payload,
+        _inferred_entailment_status,
+        _read_verification_sidecar_snapshot,
+        _rollback_verification_sidecar,
+        write_verify_sidecar,
+    )
+
+    assert _inferred_entailment_status(None) == "not_required"
+    zero_rep = EntailmentReport(checked=0, flagged=(), model="m", threshold=0.5)
+    flag_rep = EntailmentReport(checked=1, flagged=(), model="m", threshold=0.5)
+    ok_rep = EntailmentReport(checked=1, flagged=(), model="m", threshold=0.5)
+    from distill.pipeline.verify_entailment import FlaggedClaim
+
+    bad_flag = FlaggedClaim(claim="bad claim", score=0.1, evidence="none")
+    flag_rep = EntailmentReport(checked=1, flagged=(bad_flag,), model="m", threshold=0.5)
+    assert _inferred_entailment_status(zero_rep) == "incomplete"
+    assert _inferred_entailment_status(flag_rep) == "flagged"
+    assert _inferred_entailment_status(ok_rep) == "passed"
+    with pytest.raises(ValueError, match="passed entailment status"):
+        _entailment_sidecar_payload(zero_rep, "passed", "")
+    with pytest.raises(ValueError, match="flagged entailment status"):
+        _entailment_sidecar_payload(ok_rep, "flagged", "")
+    with pytest.raises(ValueError, match="incomplete entailment status"):
+        _entailment_sidecar_payload(ok_rep, "incomplete", "")
+    with pytest.raises(ValueError, match="cannot carry a report"):
+        _entailment_sidecar_payload(ok_rep, "unavailable", "")
+    assert (
+        _entailment_sidecar_payload(None, "unavailable", "missing extra")["reason"]
+        == "missing extra"
+    )
+
+    with pytest.raises(ValueError, match="SHA-256"):
+        write_verify_sidecar(
+            tmp_path, VerifyReport(checked=0, unsupported=(), mode="warn"), insight_sha256="BAD"
+        )
+
+    # Sidecar rollback when prior_content existed and published_identity is None writes exclusively.
+    sidecar = tmp_path / "r_Verify.json"
+    _rollback_verification_sidecar(sidecar, tmp_path, b'{"ok": true}', None)
+    assert sidecar.read_bytes() == b'{"ok": true}'
+    assert _read_verification_sidecar_snapshot(tmp_path / "absent.json", tmp_path) is None
