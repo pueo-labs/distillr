@@ -23,6 +23,8 @@ RETIRED_MODELS: dict[str, str] = {
 }
 
 
+ANTHROPIC_OPUS_45_RETIREMENT_DATE = date(2027, 1, 22)
+
 ANTHROPIC_RETIRED_MODELS: dict[str, str] = {
     "claude-opus-4": "claude-opus-4-8",
     "claude-opus-4-20250514": "claude-opus-4-8",
@@ -40,8 +42,9 @@ def _anthropic_retirement_refusal(model: str, *, today: date | None = None) -> s
     if replacement is not None:
         return f"Model '{model}' is retired on the Claude API. Select '{replacement}' explicitly."
     effective_date = today or datetime.now(UTC).date()
-    if normalized in {"claude-opus-4-5", "claude-opus-4-5-20251101"} and effective_date >= date(
-        2027, 1, 22
+    if (
+        normalized in {"claude-opus-4-5", "claude-opus-4-5-20251101"}
+        and effective_date >= ANTHROPIC_OPUS_45_RETIREMENT_DATE
     ):
         return (
             f"Model '{model}' reached its published retirement date, 2027-01-22, on the "

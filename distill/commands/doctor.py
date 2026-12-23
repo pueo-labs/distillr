@@ -27,8 +27,10 @@ from distill.commands._diagnostics import print_diagnostic
 from distill.commands._doctor_data import corpus_library_stats as _corpus_library_stats
 from distill.commands._doctor_report import (
     _doctor_adapter_report,
+    _doctor_catalog_freshness_warnings,
     _doctor_local_inference_section,
     _local_route_availability_report,
+    _render_catalog_freshness_section,
     reported_browser_status,
 )
 from distill.commands._doctor_report import (
@@ -516,6 +518,7 @@ def doctor(  # noqa: C901 - legacy, will refactor
                 },
                 "checks": checks,
                 "warnings": warnings_list,
+                "catalog_warnings": _doctor_catalog_freshness_warnings(),
                 "local_inference": local_inference,
             }
         )
@@ -891,6 +894,7 @@ def doctor(  # noqa: C901 - legacy, will refactor
         for warning in retired_warnings:
             console.print(f"  [yellow]⚠[/yellow]  {warning}")
 
+    _render_catalog_freshness_section()
     # Local Inference
     _doctor_local_inference_section(
         config,

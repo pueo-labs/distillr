@@ -18,11 +18,14 @@ from distill.llm.cost_policy import LOCAL_PROVIDER_NAMES
 from distill.llm.provider_catalog import (
     PROVIDER_HELP,
     ROUTABLE_PROVIDERS,
+    catalog_freshness_status,
     default_model_for_provider,
     known_models_for_provider,
     normalize_provider_name,
     price_summary,
     pricing_audit_for_provider,
+    stale_provider_catalogs,
+    upcoming_catalog_notices,
     validate_provider_route,
 )
 from distill.llm.router import RouterConfig
@@ -85,6 +88,53 @@ def provider_show_cmd() -> None:
     )
 
 
+def _render_provider_models_list(name: str) -> None:
+    models = known_models_for_provider(name)
+    freshness = catalog_freshness_status(name)
+    notices = upcoming_catalog_notices(provider=name)
+    payload: dict[str, object] = {
+        "provider": name,
+        "help": PROVIDER_HELP[name],
+        "default_model": default_model_for_provider(name),
+        "models": [{"id": model_id, "price": price_summary(model_id)} for model_id in models],
+        "note": _list_note(name),
+        "pricing_audit": pricing_audit_for_provider(name),
+        "catalog_freshness": freshness.to_dict() if freshness is not None else None,
+        "upcoming_notices": [notice.to_dict() for notice in notices],
+    }
+    if json_mode_active():
+        emit_json(payload)
+        return
+    console.print(f"[bold]{escape(name)}[/bold]  [dim]{escape(PROVIDER_HELP[name])}[/dim]")
+    if not models:
+        console.print(f"  [dim]{_list_note(name)}[/dim]")
+        return
+    table = Table(show_header=True, header_style="bold")
+    table.add_column("Model")
+    table.add_column("Price (standard paid)")
+    preferred = default_model_for_provider(name)
+    for model_id in models:
+        label = f"{model_id}  (Distill default)" if model_id == preferred else model_id
+        table.add_row(label, price_summary(model_id))
+    console.print(table)
+    audit = pricing_audit_for_provider(name)
+    stale_suffix = ""
+    if freshness is not None and freshness.stale:
+        stale_suffix = (
+            f" [yellow](stale: {freshness.age_days}d old; >{freshness.stale_after_days}d)[/yellow]"
+        )
+    console.print(
+        "[dim]Pricing verified "
+        f"{escape(audit['verified_on'])}: {escape(audit['source'])}[/dim]{stale_suffix}"
+    )
+    for notice in notices:
+        console.print(
+            f"[yellow]Notice ({escape(notice.effective_date)}, "
+            f"in {notice.days_until}d)[/yellow] "
+            f"{escape(notice.model)}: {escape(notice.message)}"
+        )
+
+
 @provider_app.command("list")
 def provider_list_cmd(
     provider: str | None = typer.Argument(
@@ -104,49 +154,22 @@ def provider_list_cmd(
             name = normalize_provider_name(provider)
         except ValueError as exc:
             _exit_usage(str(exc))
-        models = known_models_for_provider(name)
-        payload: dict[str, object] = {
-            "provider": name,
-            "help": PROVIDER_HELP[name],
-            "default_model": default_model_for_provider(name),
-            "models": [{"id": model_id, "price": price_summary(model_id)} for model_id in models],
-            "note": _list_note(name),
-            "pricing_audit": pricing_audit_for_provider(name),
-        }
-        if json_mode_active():
-            emit_json(payload)
-            return
-        console.print(f"[bold]{escape(name)}[/bold]  [dim]{escape(PROVIDER_HELP[name])}[/dim]")
-        if models:
-            table = Table(show_header=True, header_style="bold")
-            table.add_column("Model")
-            table.add_column("Price (standard paid)")
-            preferred = default_model_for_provider(name)
-            for model_id in models:
-                label = model_id
-                if model_id == preferred:
-                    label = f"{model_id}  (Distill default)"
-                table.add_row(label, price_summary(model_id))
-            console.print(table)
-            audit = pricing_audit_for_provider(name)
-            console.print(
-                "[dim]Pricing verified "
-                f"{escape(audit['verified_on'])}: {escape(audit['source'])}[/dim]"
-            )
-        else:
-            console.print(f"  [dim]{_list_note(name)}[/dim]")
+        _render_provider_models_list(name)
         return
 
-    providers_payload = [
-        {
-            "id": name,
-            "help": PROVIDER_HELP[name],
-            "default_model": default_model_for_provider(name),
-            "models": known_models_for_provider(name),
-            "note": _list_note(name),
-        }
-        for name in ROUTABLE_PROVIDERS
-    ]
+    providers_payload: list[dict[str, object]] = []
+    for name in ROUTABLE_PROVIDERS:
+        freshness = catalog_freshness_status(name)
+        providers_payload.append(
+            {
+                "id": name,
+                "help": PROVIDER_HELP[name],
+                "default_model": default_model_for_provider(name),
+                "models": known_models_for_provider(name),
+                "note": _list_note(name),
+                "catalog_freshness": freshness.to_dict() if freshness is not None else None,
+            }
+        )
     if json_mode_active():
         emit_json({"providers": providers_payload})
         return
@@ -159,6 +182,10 @@ def provider_list_cmd(
         default = str(row["default_model"] or "-")
         table.add_row(str(row["id"]), default, str(row["help"]))
     console.print(table)
+    stale_catalogs = stale_provider_catalogs()
+    if stale_catalogs:
+        stale_summary = ", ".join(f"{item.provider} ({item.age_days}d)" for item in stale_catalogs)
+        console.print(f"[yellow]Stale pricing catalogs (>30d):[/yellow] {escape(stale_summary)}")
     console.print()
     console.print("[dim]Models for one provider:[/dim]  distill provider list gemini")
     console.print("[dim]Set default route:[/dim]     distill provider set gemini gemini-3.8-flash")
