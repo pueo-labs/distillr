@@ -338,6 +338,68 @@ def test_convert_arxiv_html_ignores_void_tags_and_closes_div_footer() -> None:
     assert "Trailing non-footer text" not in " ".join(parser.footer_parts)
 
 
+def test_convert_arxiv_html_skips_dialog_keywords_void_endtags_and_div_bibitem() -> None:
+    filler = "Detailed evaluation text verifying clean arXiv HTML widget stripping. " * 10
+    doc = (
+        "<html><head><meta name='viewport' content='width=device-width'></head><body>"
+        "<dialog id='modal-form'><h5>Report GitHub Issue</h5><p>Content selection saved.</p></dialog>"
+        "<div class='ltx_keywords'><h6>Keywords:</h6>Accessible math</div>"
+        "<article class='ltx_document'>"
+        f"<h2>1 Intro</h2><p>{filler}</br></img></p>"
+        "<h2>2 Results</h2><p>Main result preserved.</p>"
+        "<section class='ltx_bibliography'>"
+        "<div class='ltx_bibitem'><span>Smith (2026).</span> Div-based reference.</div>"
+        "<li class='ltx_bibitem'><span>Jones (2026).</span> List reference.</li>"
+        "</section>"
+        "</article></body></html>"
+    )
+    res = mod.convert_arxiv_html_to_markdown(doc)
+    assert res.usable is True
+    assert "Report GitHub Issue" not in res.markdown
+    assert "Content selection saved" not in res.markdown
+    assert "Keywords:" not in res.markdown
+    assert "Main result preserved." in res.markdown
+    assert "- Smith (2026). Div-based reference." in res.markdown
+    assert "- Jones (2026). List reference." in res.markdown
+    assert res.reference_count == 2
+
+
+def test_arxiv_html_parser_branch_edge_cases(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Nested <math>, nested <table>, heading inside footer, and empty/non-meta void tags.
+    filler = "Additional technical detail exercising remaining parser branch paths. " * 10
+    edge_html = (
+        "<html><body><article class='ltx_document'>"
+        f"<h2>1 Methods</h2><p>{filler}"
+        "<math><mrow><math><mi>x</mi></math></mrow><annotation encoding='text/plain'>x</annotation></math></p>"
+        "<table><tr><td><table><tr><td>inner</td></tr></table></td></tr></table>"
+        "<table class='ltx_equation'><tr><td>eq</td></tr></table>"
+        "<p>After table.</p>"
+        "<div class='ltx_para' id='S1.p99'><p>Paragraph anchored on outer div.</p></div>"
+        "</article></body></html>"
+    )
+    res = mod.convert_arxiv_html_to_markdown(edge_html)
+    assert res.usable is True
+    assert "<!-- anchor: S1.p99 -->" in res.markdown
+    assert "After table." in res.markdown
+    assert mod._download_arxiv_html_text("https://evil.example/html/2410.03461v2") == (
+        "",
+        "invalid_url",
+    )
+    # Lock acquisition timeout branch in _ArxivPagePacer.
+    assert mod._ARXIV_PAGE_PACER._lock.acquire(blocking=False)
+    try:
+        from distill.ingestors.net import NetworkDeadline, NetworkError
+
+        dl = NetworkDeadline(0.05, label="test timeout")
+        try:
+            with pytest.raises(NetworkError, match="page pacer"), mod._ARXIV_PAGE_PACER.request(dl):
+                pass
+        finally:
+            dl.cancel()
+    finally:
+        mod._ARXIV_PAGE_PACER._lock.release()
+
+
 def test_build_paper_document_html_mode_and_pdf_compat() -> None:
     paper = PaperRecord(
         paper_id="2410.03461v2",
