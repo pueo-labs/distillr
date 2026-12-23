@@ -267,8 +267,10 @@ readable and are preserved when a completion ledger later merges current IDs.
 
 ## Answers (`distill ask`, 0.12)
 
-- **`library/topics/<topic>/answers/<slug>_Answer.md`** - one question, one grounded answer: every claim cites its source as a `[[wiki-link]]`, full provenance (`prompt_id: "ask.v1"`, model), plus a `_Verify.json` sidecar grounding the answer's numbers against the retrieved excerpts. "The corpus does not cover this" is a valid answer body.
+- **`library/topics/<topic>/answers/<slug>_Answer.md`** - one question, one grounded answer: every claim cites its source as a `[[wiki-link]]`, full provenance (`prompt_id: "ask.v2"`, model, `retrieval_queries`, `citation_origins`, `citation_paths`, and `citation_sections` recording the selected leaf subsection heading, `"document head"`, or `"full artifact"`), plus a `_Verify.json` sidecar grounding the answer's numbers against the retrieved excerpts. "The corpus does not cover this" is a valid answer body.
 - **`answers/<slug>/<slug>_Insights.md`** - only with `--save` and only when the answer passes the strict verify gate: the promoted answer as a first-class insight (`synthesis_scope: "derived-answer"`, `source: "distill-answer"`) that synthesis, concepts, audit, and future answers build on, verification record attached.
+
+For arXiv papers, Distill captures the structured LaTeXML HTML rendition first (`Capture Source: arxiv_html`, `source_capture: "full_html"` in `paper-input-evidence.<hash>.json`, preserving sections, tables, references, and `<!-- anchor: ... -->` paragraph IDs) and falls back to PDF extraction (`full_pdf`) or abstract (`abstract_only`) when HTML is unavailable or fails quality checks.
 
 ## Standard YAML frontmatter
 

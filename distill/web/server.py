@@ -151,6 +151,7 @@ def create_app(config: DistillConfig) -> FastAPI:
         return response
 
     from distill.web.routes import (
+        answers,
         channels,
         costs,
         dashboard,
@@ -165,6 +166,7 @@ def create_app(config: DistillConfig) -> FastAPI:
 
     app.include_router(dashboard.router)
     app.include_router(topics.router)
+    app.include_router(answers.router)
     app.include_router(evidence.router)
     app.include_router(channels.router)
     app.include_router(videos.router)
