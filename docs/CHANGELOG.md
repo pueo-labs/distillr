@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.28 (2026-12-22)
+
 ### Added
 
 - **arXiv HTML capture with PDF fallback (`distill/ingestors/papers/arxiv_html.py`)**:
