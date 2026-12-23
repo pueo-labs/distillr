@@ -177,7 +177,7 @@ def compare_table_vs_graph_readability(projection: EvidenceProjection) -> Readab
     max_edges = graph_nodes * (graph_nodes - 1) / 2 if graph_nodes > 1 else 1.0
     density = round(graph_edges / max_edges, 3)
 
-    if len(projection.rows) >= 10 or graph_edges >= 14 or density >= 0.14:
+    if len(projection.rows) >= 10 or graph_edges >= 14 or (graph_nodes >= 8 and density >= 0.14):
         crossing_risk = "high"
         preferred = "table"
         rationale = (

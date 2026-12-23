@@ -157,6 +157,8 @@ class TestParallelReaderTrial:
         res = run_parallel_reader_trial(fx, caller)
         assert res.focused.claims_captured == res.parallel_verifier.claims_captured == 2
         assert res.keep_focused_default is True
+        assert res.readability.estimated_crossing_risk == "low"
+        assert res.readability.preferred_view == "table_with_optional_graph"
 
         inflated = score_trial_arm(
             build_cross_domain_fixture(),
