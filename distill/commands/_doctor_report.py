@@ -189,6 +189,9 @@ def reported_browser_status() -> str:
     return status
 
 
+_CLOUD_ENABLED_NOTICE = "cloud: ENABLED, local routes refused"
+
+
 def _ollama_cloud_notice() -> str:
     """Short cloud-gate line, or empty when the daemon contract is unknown."""
 
@@ -203,7 +206,7 @@ def _ollama_cloud_notice() -> str:
     if status == "disabled":
         return "cloud: disabled (config)"
     if status == "enabled":
-        return "cloud: ENABLED, local routes refused"
+        return _CLOUD_ENABLED_NOTICE
     return ""
 
 
@@ -277,6 +280,7 @@ def _doctor_local_inference_section(  # noqa: C901
 
     # Ollama server status
     ollama_status, ollama_models = _local_model_inventory(config, "ollama")
+    cloud_notice = ""
     if ollama_status == "running":
         console.print(
             f"  Ollama:     [green]running[/green]  [dim]({len(ollama_models)} model(s))[/dim]"
@@ -400,6 +404,12 @@ def _doctor_local_inference_section(  # noqa: C901
         installed = ollama_models or lmstudio_models
         example_model = _suggested_model(installed) or installed[0]
         example_provider = "ollama" if ollama_models else "lmstudio"
+        if ollama_models and cloud_notice == _CLOUD_ENABLED_NOTICE:
+            console.print(
+                "  Ollama cloud features are on, so local routes are refused. Set "
+                "OLLAMA_NO_CLOUD=1 for the Ollama daemon or disable_ollama_cloud=true in its "
+                "server.json, then restart Ollama."
+            )
         console.print(
             "  Model available but routing is not ready: set "
             f"DISTILL_PROVIDER={example_provider} and DISTILL_MODEL={escape(example_model)}, "

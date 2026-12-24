@@ -18,7 +18,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from time import monotonic
-from typing import Any, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 
 from distill.config import DistillConfig
 from distill.llm.cost_policy import route_block_reason
@@ -30,6 +30,9 @@ from distill.pipeline.costs import (
     TokenUsage,
     save_run_log,
 )
+
+if TYPE_CHECKING:
+    from openai.types.chat import ChatCompletionMessageParam
 
 logger = logging.getLogger(__name__)
 
@@ -553,8 +556,6 @@ def _validate_openai_key(
             api_key=config.openai_api_key.get_secret_value(),
             max_retries=0,
         )
-        from openai.types.chat import ChatCompletionMessageParam
-
         messages: list[ChatCompletionMessageParam] = [{"role": "user", "content": _PROBE_PROMPT}]
         if model == "gpt-6-luna":
             response = client.chat.completions.create(

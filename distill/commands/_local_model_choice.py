@@ -10,6 +10,7 @@ from collections.abc import Sequence
 __all__ = ["suggest_installed_model"]
 
 _SIZE_HINT = re.compile(r"(\d+(?:\.\d+)?)b", re.IGNORECASE)
+_EFFECTIVE_SIZE = re.compile(r"(?:^|[:-])e\d+(?:\.\d+)?b", re.IGNORECASE)
 
 
 def _size_hint(name: str, sizes: dict[str, float] | None) -> float:
@@ -21,6 +22,12 @@ def _size_hint(name: str, sizes: dict[str, float] | None) -> float:
     return float(matches[-1])
 
 
+def _is_effective_size(name: str) -> bool:
+    """True for tags such as ``e4b``, whose real size is above the number."""
+
+    return _EFFECTIVE_SIZE.search(name) is not None
+
+
 def suggest_installed_model(
     installed: Sequence[str],
     *,
@@ -29,8 +36,9 @@ def suggest_installed_model(
 ) -> str:
     """Smallest installed model that bench rates as feasible.
 
-    With no bench history, pick the smallest size hint, then the name. An empty
-    inventory returns an empty string. This does not query Ollama.
+    With no bench history, pick the smallest size hint, then the name. At equal
+    hints a plain size wins over an effective one: ``e4b`` needs more memory than
+    ``4b``. An empty inventory returns an empty string. This does not query Ollama.
     """
 
     names = [name.strip() for name in installed if name.strip()]
@@ -44,4 +52,4 @@ def suggest_installed_model(
     rated = [name for name in names if rates.get(name, 0.0) > 0]
     if rated:
         pool = rated
-    return min(pool, key=lambda name: (_size_hint(name, sizes), name))
+    return min(pool, key=lambda name: (_size_hint(name, sizes), _is_effective_size(name), name))
