@@ -1091,6 +1091,40 @@ class TestDoctorLocalInferenceSection:
         assert "Model available but routing is not ready" in joined
         assert "DISTILL_PROVIDER=ollama" in joined
 
+    def test_next_step_names_the_cloud_gate_when_it_blocks(self, tmp_path, monkeypatch):
+        config = _config(tmp_path, xai_api_key="")
+        profile = HardwareProfile(
+            gpu_type="none",
+            gpu_name="",
+            vram_gb=0.0,
+            system_ram_gb=16.0,
+            is_container=False,
+        )
+        monkeypatch.setattr("distill.doctor.hardware.detect_hardware", lambda: profile)
+        monkeypatch.setattr(
+            doctor_mod, "_check_ollama_status", lambda: ("running", ["qwen3.5:27b"])
+        )
+        monkeypatch.delenv("DISTILL_PROVIDER", raising=False)
+        monkeypatch.delenv("DISTILL_MODEL", raising=False)
+        monkeypatch.setattr(
+            "distill.doctor.recommendations.recommend_models",
+            lambda _p: [],
+        )
+        monkeypatch.setattr(doctor_mod, "get_config", lambda: config)
+        monkeypatch.setattr(doctor_report_mod, "console", MagicMock())
+
+        monkeypatch.setattr(
+            doctor_report_mod,
+            "_ollama_cloud_notice",
+            lambda: "cloud: ENABLED, local routes refused",
+        )
+
+        doctor_mod._doctor_local_inference_section(config, "cyan")
+
+        joined = " ".join(str(call) for call in doctor_report_mod.console.print.call_args_list)
+        assert "Model available but routing is not ready" in joined
+        assert "disable_ollama_cloud=true" in joined
+
     def test_no_local_models_points_at_init(self, tmp_path, monkeypatch):
         config = _config(tmp_path, xai_api_key="")
         profile = HardwareProfile(

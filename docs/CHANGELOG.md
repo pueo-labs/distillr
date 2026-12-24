@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`distill doctor` next step**: when Ollama cloud features block local routes,
+  the next step now says how to turn them off. Without benchmark history, the
+  suggested local model prefers a plain size over an equal effective size, so
+  `qwen3.5:4b` comes before the larger `gemma4:e4b`. `distill init` uses the same
+  choice.
+
 ## 0.20.30 (2026-12-22)
 
 ### Added

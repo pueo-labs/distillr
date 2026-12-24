@@ -22,6 +22,12 @@ def test_equal_sizes_break_ties_by_name() -> None:
     assert suggest_installed_model(["b:8b", "a:8b"], rates={}) == "a:8b"
 
 
+def test_plain_size_beats_an_equal_effective_size() -> None:
+    installed = ["gemma4:e4b", "qwen3.5:9b", "qwen3.5:4b"]
+    assert suggest_installed_model(installed, rates={}) == "qwen3.5:4b"
+    assert suggest_installed_model(["gemma4:e4b", "qwen3.5:9b"], rates={}) == "gemma4:e4b"
+
+
 def test_positive_rates_restrict_the_pool() -> None:
     chosen = suggest_installed_model(
         ["gemma4:e4b", "qwen3.5:27b"],
