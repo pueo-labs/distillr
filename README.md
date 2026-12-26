@@ -120,7 +120,7 @@ On top of the same corpus:
   `--query` variants fused via RRF), leaf-section BM25 excerpts with
   cross-references for long sources, and cited answers recording
   `citation_sections`, `retrieval_queries`, and explicit source-vs-synthesis
-  origin labels.
+  origin labels. See [offline retrieval evidence](docs/performance/ask-retrieval-147.md) for per-question gains, losses and missing sources.
 - Papers: arXiv HTML capture (`source_capture: full_html`) preserving sections,
   tables, references, and `<!-- anchor: ... -->` paragraph markers, with the
   PDF pipeline as fallback.

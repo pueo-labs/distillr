@@ -34,6 +34,7 @@ from distill.pipeline.ask import (
 from distill.pipeline.search import (
     SearchResult,
     extract_section_with_xrefs,
+    read_search_result,
     search_corpus,
     search_corpus_queries,
 )
@@ -45,6 +46,7 @@ __all__ = [
     "LongReceiptProbe",
     "RetrievalCase",
     "RetrievalMetrics",
+    "RetrievalOutcome",
     "RetrievalReport",
     "build_expanded_example_corpus",
     "default_long_receipt_probes",
@@ -52,6 +54,7 @@ __all__ = [
     "evaluate_excerpt_reach_comparison",
     "evaluate_retrieval",
     "fuse_rrf",
+    "held_out_limit_cases",
     "legacy_enclosing_select_excerpt",
 ]
 
@@ -116,12 +119,23 @@ class RetrievalMetrics:
 
 
 @dataclass(frozen=True, slots=True)
+class RetrievalOutcome:
+    """One query's raw ranking and selected evidence, without document text."""
+
+    case_id: str
+    rank_at_10: int | None
+    selected_paths: tuple[str, ...]
+    evidence_visible: bool
+
+
+@dataclass(frozen=True, slots=True)
 class RetrievalReport:
     """Overall plus high-overlap control and low-overlap query metrics."""
 
     overall: RetrievalMetrics
     high_overlap: RetrievalMetrics
     low_overlap: RetrievalMetrics
+    outcomes: tuple[RetrievalOutcome, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +155,73 @@ class ExcerptReachComparison:
     total: int
     before_hits: int
     after_hits: int
+
+
+def held_out_limit_cases() -> tuple[RetrievalCase, ...]:
+    """Separate questions and target spans on the six existing public insights."""
+    pairs = (
+        (
+            "adaptation",
+            _AUTO_GDA,
+            "passage clustering/summarization",
+            "What could stand in for missing reference material during transfer?",
+            "What surrogates replace unavailable evidence passages in Auto-GDA?",
+            "grounding verification domain adaptation",
+        ),
+        (
+            "decomposition",
+            _CLAIM_DECOMP,
+            "18% recall on implied subquestions",
+            "How often can a bare assertion recover unstated lines of inquiry?",
+            "What recall on implied subquestions is possible from the claim alone?",
+            "literal implied questions generation",
+        ),
+        (
+            "numerical",
+            _QUANTEMP,
+            "over-represent refuted claims",
+            "Which verdict occurs disproportionately often in the collection of figures?",
+            "Which claims do fact-checker distributions over-represent in QuanTemp?",
+            "numerical benchmark class imbalance",
+        ),
+        (
+            "editing",
+            _SUCEA,
+            "200 + 358 instances",
+            "How big were the two pools affordable for testing corrections?",
+            "How many instances fit the SUCEA test sets under budget limits?",
+            "adversarial fact checking segmentation editing",
+        ),
+        (
+            "geometry",
+            _GEOM_TRUTH,
+            "all-MiniLM-L6-v2",
+            "Which component defines the reference space for detecting invented answers?",
+            "Which truth encoder determines the quality of the geometry analysis?",
+            "hallucination semantic alignment layer",
+        ),
+        (
+            "distillation",
+            _WEAK_DISTILL,
+            "SQuAD v2 Wikipedia passages, and greedy decoding",
+            "Where did the reading material come from and how were completions sampled?",
+            "What passages and decoding policy restrict the weakly supervised experiments?",
+            "hidden states distillation hallucination labels",
+        ),
+    )
+    return tuple(
+        RetrievalCase(
+            case_id=f"limit-{label}-{'low' if is_low else 'high'}",
+            question=low if is_low else high,
+            expected_source=source,
+            expected_section="Limits and Open Questions",
+            expected_evidence=evidence,
+            overlap="low" if is_low else "high",
+            caller_queries=(variant,),
+        )
+        for label, source, evidence, low, high, variant in pairs
+        for is_low in (True, False)
+    )
 
 
 def default_retrieval_cases() -> tuple[RetrievalCase, ...]:
@@ -814,6 +895,7 @@ def evaluate_retrieval(
     high_rows: list[tuple[float, float, float, float, float]] = []
     low_rows: list[tuple[float, float, float, float, float]] = []
 
+    outcomes: list[RetrievalOutcome] = []
     for case in items:
         if rank_fn is not None:
             raw_hits = rank_fn(cfg, topic, case)
@@ -839,14 +921,16 @@ def evaluate_retrieval(
             mrr = 1.0 / rank
             ndcg10 = 1.0 / math.log2(rank + 1)
         else:
+            rank = None
             mrr = 0.0
             ndcg10 = 0.0
 
         sec_hit = 0.0
         if case.expected_source in ask_paths:
-            target_path = cfg.library_dir / case.expected_source
-            if target_path.is_file():
-                body = strip_frontmatter(target_path.read_text(encoding="utf-8"))
+            target = ask_hits[ask_paths.index(case.expected_source)]
+            content = read_search_result(cfg, target)
+            if content is not None:
+                body = strip_frontmatter(content)
                 extras = case.caller_queries if use_caller_queries else ()
                 excerpt, _ = _select_source_excerpt_with_section(
                     body,
@@ -857,6 +941,7 @@ def evaluate_retrieval(
                 if case.expected_evidence in excerpt:
                     sec_hit = 1.0
 
+        outcomes.append(RetrievalOutcome(case.case_id, rank, tuple(ask_paths), bool(sec_hit)))
         row = (r1, r6, mrr, ndcg10, sec_hit)
         all_rows.append(row)
         if case.overlap == "high":
@@ -868,4 +953,5 @@ def evaluate_retrieval(
         overall=_summarize(all_rows),
         high_overlap=_summarize(high_rows),
         low_overlap=_summarize(low_rows),
+        outcomes=tuple(outcomes),
     )

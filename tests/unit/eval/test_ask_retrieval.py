@@ -171,3 +171,83 @@ def test_ask_retrieval_edge_branches(tmp_path: Path) -> None:
     )
     assert empty_report.overall.mrr == 0.0
     assert empty_report.overall.ndcg_at_10 == 0.0
+
+
+def test_decision_retrieval_preserves_scope_and_source_identity() -> None:
+    from distill.eval.ask_decisions import evaluate_decision_retrieval
+
+    raw, caller, missing_raw, missing_caller = evaluate_decision_retrieval()
+    for row in (raw, caller, missing_raw, missing_caller):
+        assert len(row.selected_paths) == 6
+        assert len(set(row.selected_paths)) == 6
+        assert row.overlapping_sources == ("pilot",)
+        assert row.contrary_visible
+        assert {"pilot#night-count", "pilot#briefing", "winter#weather"} <= set(row.visible_spans)
+
+    assert raw.queries == missing_raw.queries == caller.queries[:1]
+    assert caller.queries == missing_caller.queries
+    assert not raw.all_required_visible and raw.missed_by_retrieval == ("audit#boarding-count",)
+    assert not raw.absent_from_corpus
+    assert caller.all_required_visible and "audit#boarding-count" in caller.visible_spans
+    assert not caller.missed_by_retrieval and not caller.absent_from_corpus
+    for row in (missing_raw, missing_caller):
+        assert row.case_id == "audit-unavailable"
+        assert row.absent_from_corpus == ("audit#boarding-count",)
+        assert not row.all_required_visible and not row.missed_by_retrieval
+        assert "audit#boarding-count" not in row.visible_spans
+
+
+def test_limit_questions_are_separate_and_traceable(tmp_path: Path) -> None:
+    from distill.eval.ask_retrieval import held_out_limit_cases
+
+    cases = held_out_limit_cases()
+    assert len(cases) == len({case.case_id for case in cases}) == 12
+    assert {case.question for case in cases}.isdisjoint(
+        c.question for c in default_retrieval_cases()
+    )
+    assert {case.expected_evidence for case in cases}.isdisjoint(
+        c.expected_evidence for c in default_retrieval_cases()
+    )
+    for case in cases:
+        body = (EXAMPLE_LIBRARY_ROOT / case.expected_source).read_text(encoding="utf-8")
+        section, found = extract_section(body, case.expected_section)
+        assert found and case.expected_evidence in section, case.case_id
+    cfg = build_expanded_example_corpus(tmp_path / "example")
+    for caller in (False, True):
+        report = evaluate_retrieval(cases, config=cfg, use_caller_queries=caller)
+        assert report.low_overlap.case_count == report.high_overlap.case_count == 6
+        assert [row.case_id for row in report.outcomes] == [case.case_id for case in cases]
+        assert (
+            round(sum(row.evidence_visible for row in report.outcomes) / 12, 4)
+            == report.overall.section_hit_at_6
+        )
+        for case, row in zip(cases, report.outcomes, strict=True):
+            assert len(row.selected_paths) <= 6
+            if row.evidence_visible:
+                assert case.expected_source in row.selected_paths
+                assert row.rank_at_10 is not None and 1 <= row.rank_at_10 <= 10
+
+
+def test_stale_ranked_snapshot_cannot_credit_evidence() -> None:
+    case = default_retrieval_cases()[0]
+    hit = SearchResult(case.expected_source, "", 1.0, "insights", "stale", "derived")
+    report = evaluate_retrieval([case], rank_fn=lambda *_: [hit])
+    assert report.outcomes[0].rank_at_10 == 1
+    assert not report.outcomes[0].evidence_visible
+
+
+def test_excerpt_reach_counts_a_shared_hit_and_a_missing_target() -> None:
+    from distill.eval.ask_retrieval import LongReceiptProbe, legacy_enclosing_select_excerpt
+
+    body = "## Intro\n\n" + "Background. " * 130 + "\n## Winter\n\nIce delays buses."
+    excerpt = legacy_enclosing_select_excerpt(body, "Winter", max_chars=1000)
+    assert excerpt.startswith("## Intro") and "Ice delays buses." in excerpt
+    comparison = evaluate_excerpt_reach_comparison(
+        (
+            LongReceiptProbe("visible", "Winter", body, "Ice delays buses."),
+            LongReceiptProbe("absent", "Winter", body, "No winter delays."),
+        ),
+        max_chars=1000,
+    )
+    assert comparison.total == 2
+    assert comparison.before_hits == comparison.after_hits == 1
