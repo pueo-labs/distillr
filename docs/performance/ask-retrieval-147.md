@@ -69,3 +69,32 @@ for row in evaluate_decision_retrieval():
 ```
 
 Issue 147 stays open. A 100-question low-overlap set, 50 controls, 20 human checks, independent expert judgments, and the stemming and model arms remain outstanding. This run made zero model calls in both arms and did not measure provider latency.
+
+## Does order hide the exception?
+
+[Issue 177](https://github.com/pueo-labs/distillr/issues/177) separates synthesis from retrieval. The [offline order experiment](../../distill/eval/ask_order.py) asks whether all night stops should adopt timed transfers. The fictional pilot excluded icy hillside stops. A second receipt paraphrases that pilot, while a separate trial disagrees. A matched control replaces the exception with a timetable detail under the same handle. All six blocks use 96 ASCII bytes each, including padding. The harness checks their hashes and multiplicity before scoring. Equal bytes do not guarantee equal token counts.
+
+Each row below is the hand-written behavior of a scripted responder. No model, judge, external service or production prompt was involved. The screen rotates the baseline and its reverse. Every handle appears twice at every position.
+
+| Scripted error | 12 orders | All 720 orders |
+| --- | ---: | ---: |
+| Omit the exception when it appears fourth | 2 | 120 |
+| Omit it only between the pilot and the conflicting report, in that order | 0 | 24 |
+| Cite the pilot for the winter exception | 12 | 720 |
+| Drop the conflicting trial | 12 | 720 |
+| Invent the exception on the matched control | 12 | 720 |
+| Invariant control, either corpus | 0 | 0 |
+
+The three adjacent blocks form one unit with three other blocks, giving 4! = 24 orders. None appears in the small screen. A valid citation without the exception also fails. Keep the production order unchanged. These checks establish what the experiment can detect. They give no estimate of model reliability. A model comparison would need repeated identical prompts, token accounting and independent review of the actual answers.
+
+Reproduce with `uv run --frozen pytest -q tests/unit/eval/test_ask_order.py`. To print the screened orders in receipt order and the counts for both panels, run the following in the project environment.
+
+```python
+from distill.eval.ask_order import evaluate, screen
+
+for order in screen():
+    print("- " + ", ".join(order))
+for complete in (True, False):
+    for exhaustive in (False, True):
+        print(complete, exhaustive, evaluate(complete=complete, exhaustive=exhaustive))
+```
