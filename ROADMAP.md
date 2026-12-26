@@ -386,7 +386,7 @@ gate is not yet closed.
 | Covered contract snapshots and compatibility policy | Complete | [`docs/contracts/COMPATIBILITY.md`](docs/contracts/COMPATIBILITY.md) and drift-gated snapshots |
 | Combined coverage at or above 95 percent with branch measurement enabled | Complete | Blocking Linux test matrix; `0.20.11` Linux Python 3.15 CI reaches 97.19% combined |
 | Branch-only coverage at or above 95 percent | Complete | `0.20.11` Linux Python 3.15 CI reaches 95.23% branch-only (`15,506/16,282`), enforced on every PR/push via `scripts/check_branch_coverage.py --min-branch-pct 95.0` |
-| Expert-reviewed research-desk evaluation baseline | Pending | Separate retrieval and synthesis results, judge calibration, correction/disagreement episode, and explicit disposition of failures; see the [execution plan](docs/design/path-to-1.0.md#e-research-quality-baseline-next) |
+| Expert-reviewed research-desk evaluation baseline | Pending | [Offline limitation and decision checks](docs/performance/ask-retrieval-147.md) cover retrieval availability only. Separate retrieval and synthesis results, judge calibration, correction/disagreement episode, and explicit disposition of failures; see the [execution plan](docs/design/path-to-1.0.md#e-research-quality-baseline-next) |
 | Ruff, Pyright, import contracts, Bandit, pip-audit, build, and supported Python matrix | Complete | Blocking CI on `main` |
 | Cross-platform deterministic correctness | Complete | Linux, macOS, and Windows receipts with matching deterministic results |
 | Comparable hosted-runner history | Complete | Five paired Linux and macOS runs in the [`0.19.70 history`](docs/performance/comparable-history-0.19.70.md) |
