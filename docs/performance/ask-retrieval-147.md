@@ -76,25 +76,28 @@ Issue 147 stays open. A 100-question low-overlap set, 50 controls, 20 human chec
 
 Each row below is the hand-written behavior of a scripted responder. No model, judge, external service or production prompt was involved. The screen rotates the baseline and its reverse. Every handle appears twice at every position.
 
-| Scripted error | 12 orders | All 720 orders |
-| --- | ---: | ---: |
-| Omit the exception when it appears fourth | 2 | 120 |
-| Omit it only between the pilot and the conflicting report, in that order | 0 | 24 |
-| Cite the pilot for the winter exception | 12 | 720 |
-| Drop the conflicting trial | 12 | 720 |
-| Invent the exception on the matched control | 12 | 720 |
-| Invariant control, either corpus | 0 | 0 |
+| Scripted error | 12 orders | 120 orders | All 720 orders |
+| --- | ---: | ---: | ---: |
+| Omit the exception when it appears fourth | 2 | 20 | 120 |
+| Omit it only between the pilot and the conflicting report, in that order | 0 | 4 | 24 |
+| Cite the pilot for the winter exception | 12 | 120 | 720 |
+| Drop the conflicting trial | 12 | 120 | 720 |
+| Invent the exception on the matched control | 12 | 120 | 720 |
+| Invariant control, either corpus | 0 | 0 | 0 |
 
 The three adjacent blocks form one unit with three other blocks, giving 4! = 24 orders. None appears in the small screen. A valid citation without the exception also fails. Keep the production order unchanged. These checks establish what the experiment can detect. They give no estimate of model reliability. A model comparison would need repeated identical prompts, token accounting and independent review of the actual answers.
 
-Reproduce with `uv run --frozen pytest -q tests/unit/eval/test_ask_order.py`. To print the screened orders in receipt order and the counts for both panels, run the following in the project environment.
+### A larger screen for adjacent receipts
 
-```python
-from distill.eval.ask_order import evaluate, screen
+The 120-order panel includes the first 12 orders and adds nine more circular arrangements, each rotated in both directions. The ten arrangements partition all 60 triples up to reversal. The test checks the expanded orders directly. Each of the 6 x 5 x 4 possible ordered triples appears once at each of the four starting positions. Every handle appears 20 times in each slot.
 
-for order in screen():
-    print("- " + ", ".join(order))
-for complete in (True, False):
-    for exhaustive in (False, True):
-        print(complete, exhaustive, evaluate(complete=complete, exhaustive=exhaustive))
+This is the smallest possible panel for that guarantee. There are 120 triples to cover at the first position alone. It reproduces every scripted error rate above with one sixth of the exhaustive orders. It can still miss longer interactions. For example, the consecutive sequence `pilot#count, lights#lamps, winter#ice, pilot#brief` occurs in six exhaustive orders and none of the 120.
+
+Run the tests and save the paired Markdown receipt from the repository root.
+
+```sh
+uv run --frozen pytest -q tests/unit/eval/test_ask_order.py
+uv run --frozen python -m distill.eval.ask_order > .agent/ask-order.md
 ```
+
+Create the ignored `.agent` directory first if needed. Both tables start with the ranked order and use the same row order. The smallest panel column identifies membership in the nested samples. To reproduce the 120-order results, count rows labeled 12 or 120 together. SHA-256 digests include the trailing spaces used to pad each displayed block to 96 bytes. The scripted labels still need independent semantic review before any inference experiment.

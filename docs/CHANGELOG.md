@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The [offline ask order experiment](performance/ask-retrieval-147.md#does-order-hide-the-exception) records paired scripted outcomes in Markdown and checks every adjacent triple at each position in 120 orders.
+
 - Offline ask retrieval now reports per-question ranks, selected paths and visible evidence. A [separate limitation and decision evaluation](performance/ask-retrieval-147.md) distinguishes missed evidence from a missing source. Ranked content must still match its snapshot to earn excerpt credit. No change to ask defaults.
 
 ### Fixed
