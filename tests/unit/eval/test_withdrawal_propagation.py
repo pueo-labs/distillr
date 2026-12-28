@@ -66,3 +66,45 @@ def test_cycle_and_missing_target_terminate_conservatively():
     assert packet.claim_statuses["x"] == "usable"
     assert packet.claim_statuses["y"] == "usable"
     assert packet.claim_statuses["dangling"] == "unknown"
+
+
+def test_unknown_obligation_survives_recap_and_crosspost_in_either_order() -> None:
+    corpus = build_default_withdrawal_corpus(withdraw_a=True)
+    claims = (
+        *corpus.claims,
+        ClaimNode("absent", "absent_source", "Unbound", ()),
+        ClaimNode("missing", "source_b", "B", (ClaimEdge("unseen", "relies_on"),)),
+        ClaimNode("recap", "source_c", "C", (ClaimEdge("missing", "relies_on"),)),
+        ClaimNode("mirror", "source_c_dup", "Echo", (ClaimEdge("recap", "duplicate_crosspost"),)),
+        ClaimNode("uses_u", "source_b", "B2", (ClaimEdge("claim_u", "relies_on"),)),
+        ClaimNode("aside", "source_d", "D2", (ClaimEdge("recap", "mention"),)),
+        ClaimNode(
+            "both",
+            "source_c",
+            "C2",
+            (ClaimEdge("recap", "relies_on"), ClaimEdge("claim_a", "relies_on")),
+        ),
+        ClaimNode(
+            "loop1",
+            "source_b",
+            "X",
+            (ClaimEdge("loop2", "relies_on"), ClaimEdge("uses_u", "relies_on")),
+        ),
+        ClaimNode("loop2", "source_c", "Y", (ClaimEdge("loop1", "relies_on"),)),
+    )
+    for order in (claims, tuple(reversed(claims))):
+        statuses = evaluate_withdrawal(WithdrawalCorpus(corpus.sources, order)).claim_statuses
+        for claim in (
+            "claim_u",
+            "absent",
+            "missing",
+            "recap",
+            "mirror",
+            "uses_u",
+            "loop1",
+            "loop2",
+        ):
+            assert statuses[claim] == "unknown"
+        assert statuses["aside"] == "usable"
+        assert statuses["both"] == "needs_review"
+        assert statuses["claim_a"] == "withdrawn"
