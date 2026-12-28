@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `qwen3.5:4b` comes before the larger `gemma4:e4b`. `distill init` uses the same
   choice.
 
+- The offline withdrawal exercise now preserves uncertainty through dependent
+  recaps and duplicate cross-posts. An explicit withdrawal still takes
+  precedence when another required source is missing. No corpus writes.
+
 ## 0.20.30 (2026-12-22)
 
 ### Added

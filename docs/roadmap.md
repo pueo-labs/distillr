@@ -361,6 +361,11 @@ score merely to expose these capabilities.
   unresolved disagreement, and explain relevance to the reader's question.
   This is post-1.0 research-desk work; `0.20.7` remains the bounded claim
   generation and derived-origin correction.
+  The [offline withdrawal tests](../tests/unit/eval/test_withdrawal_propagation.py)
+  check that a recap or duplicate keeps an unresolved dependency unknown.
+  A known withdrawal or narrowing on another required path triggers review,
+  even through a cycle. A mention alone does not. These fixtures use supplied
+  relationships and leave the live corpus untouched.
 - [ ] **Inquiry map.** Derive revisable lines of inquiry from operator-owned
   intent, including why each matters, useful evidence roles, current support,
   and important unknowns. The model owns the semantic decomposition. Python

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import defaultdict, deque
 from dataclasses import dataclass
 from typing import Literal
 
@@ -201,55 +202,40 @@ def _count_independent_supports(
     return len(seen_sources)
 
 
-def _resolve_claim_status(
-    claim_id: str,
-    claims_by_id: dict[str, ClaimNode],
-    sources_by_id: dict[str, SourceRecord],
-    visiting: set[str],
-    memo: dict[str, EvaluationStatus],
-) -> EvaluationStatus:
-    if claim_id in memo:
-        return memo[claim_id]
-    if claim_id in visiting:
-        # Break cycles conservatively without inventing independence.
-        return "unknown"
-    visiting.add(claim_id)
-    claim = claims_by_id[claim_id]
-    source = sources_by_id[claim.source_id]
-    if source.status in {"withdrawn", "narrowed"}:
-        result: EvaluationStatus = "withdrawn"
-    else:
-        result = _status_from_edges(claim, claims_by_id, sources_by_id, visiting, memo)
-    visiting.remove(claim_id)
-    memo[claim_id] = result
-    return result
+def _claim_statuses(
+    claims: tuple[ClaimNode, ...], sources: dict[str, SourceRecord]
+) -> dict[str, EvaluationStatus]:
+    """Propagate review and uncertainty to a fixed point, even through cycles."""
+    statuses: dict[str, EvaluationStatus] = {}
+    dependents: dict[str, list[str]] = defaultdict(list)
+    ids = {claim.claim_id for claim in claims}
+    for claim in claims:
+        source = sources.get(claim.source_id)
+        if source is not None and source.status in {"withdrawn", "narrowed"}:
+            statuses[claim.claim_id] = "withdrawn"
+            continue
+        statuses[claim.claim_id] = "unknown" if source is None else "usable"
+        for edge in claim.edges:
+            if edge.kind in {"mention", "independent_support"}:
+                continue
+            if edge.kind == "unknown" or edge.target_id not in ids:
+                statuses[claim.claim_id] = "unknown"
+            else:
+                dependents[edge.target_id].append(claim.claim_id)
 
-
-def _status_from_edges(
-    claim: ClaimNode,
-    claims_by_id: dict[str, ClaimNode],
-    sources_by_id: dict[str, SourceRecord],
-    visiting: set[str],
-    memo: dict[str, EvaluationStatus],
-) -> EvaluationStatus:
-    has_unknown_edge = False
-    for edge in claim.edges:
-        if edge.kind in {"mention", "independent_support"}:
-            continue
-        if edge.kind == "unknown":
-            has_unknown_edge = True
-            continue
-        # relies_on and duplicate_crosspost propagate invalidation from upstream claims.
-        target = claims_by_id.get(edge.target_id)
-        if target is None:
-            has_unknown_edge = True
-            continue
-        upstream = _resolve_claim_status(
-            target.claim_id, claims_by_id, sources_by_id, visiting, memo
+    pending = deque(cid for cid, status in statuses.items() if status != "usable")
+    while pending:
+        upstream = pending.popleft()
+        consequence: EvaluationStatus = (
+            "unknown" if statuses[upstream] == "unknown" else "needs_review"
         )
-        if upstream in {"withdrawn", "needs_review"}:
-            return "needs_review"
-    return "unknown" if has_unknown_edge else "usable"
+        for cid in dependents[upstream]:
+            # A known withdrawal takes precedence over missing evidence.
+            if statuses[cid] in ("needs_review", consequence):
+                continue
+            statuses[cid] = consequence
+            pending.append(cid)
+    return statuses
 
 
 def evaluate_withdrawal(corpus: WithdrawalCorpus) -> PropagationPacket:
@@ -259,13 +245,9 @@ def evaluate_withdrawal(corpus: WithdrawalCorpus) -> PropagationPacket:
     changed_sources = tuple(
         source.source_id for source in corpus.sources if source.status in {"withdrawn", "narrowed"}
     )
-    memo: dict[str, EvaluationStatus] = {}
-    statuses: dict[str, EvaluationStatus] = {}
+    statuses = _claim_statuses(corpus.claims, sources_by_id)
     support_counts: dict[str, int] = {}
     for claim in corpus.claims:
-        statuses[claim.claim_id] = _resolve_claim_status(
-            claim.claim_id, claims_by_id, sources_by_id, set(), memo
-        )
         support_counts[claim.claim_id] = _count_independent_supports(
             claim, claims_by_id, sources_by_id
         )
