@@ -64,6 +64,10 @@ Complete correction handling and selective revision remain planned in the
 post-1.0 research-desk program; this requirement does not claim shipped support
 or introduce new infrastructure.
 
+On main, [MCP command history](docs/mcp.md#tools) distinguishes returned
+errors and refusals from successful calls. This checks delivery status.
+Source support still requires a separate review.
+
 ## Decision boundaries
 
 Distill uses deterministic rules for facts with ground truth: schema parsing,

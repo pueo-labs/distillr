@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- MCP command history now records returned errors and refusals instead of
+  counting them as successful calls. Specific budget outcomes and existing
+  history are preserved.
+
 - **`distill doctor` next step**: when Ollama cloud features block local routes,
   the next step now says how to turn them off. Without benchmark history, the
   suggested local model prefers a plain size over an equal effective size, so

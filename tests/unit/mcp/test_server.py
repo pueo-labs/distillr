@@ -1528,6 +1528,61 @@ def test_every_mcp_tool_call_gets_a_distinct_correlated_run(mock_config):
     assert rows[0]["run_id"] != rows[1]["run_id"]
 
 
+@pytest.mark.parametrize(
+    ("wire", "prior", "terminal"),
+    [
+        ("ok", "", "success"),
+        ("empty", "", "success"),
+        ("degraded", "", "success"),
+        ("error", "", "error"),
+        ("refused", "", "refused"),
+        ("refused", "budget_exceeded", "budget_exceeded"),
+    ],
+)
+def test_command_phase_tracks_terminal_tool_outcome(mock_config, wire, prior, terminal):
+    from distill.llm.run_context import mark_current_run_outcome
+    from distill.mcp.results import MCPToolEnvelope
+
+    server = DistillMCPServer("phase-test")
+
+    @server.tool()
+    def lookup() -> MCPToolEnvelope:
+        if prior:
+            mark_current_run_outcome(prior)
+        return MCPToolEnvelope(outcome=wire, reason="test", message="private source text")
+
+    with patch("distill.mcp.server._config", return_value=mock_config):
+        result = asyncio.run(server.call_tool("lookup", {}))
+
+    assert result.structured_content["outcome"] == wire
+    assert result.is_error is (wire in {"refused", "error"})
+    path = mock_config.library_dir / ".distill" / "phase_telemetry.jsonl"
+    text = path.read_text(encoding="utf-8")
+    row = json.loads(text)
+    assert row["command"] == "lookup"
+    assert row["outcome"] == terminal
+    assert "private source text" not in text
+
+
+def test_protocol_error_without_typed_content_is_not_a_success(mock_config):
+    from mcp.types import CallToolResult, TextContent
+
+    server = DistillMCPServer("phase-error-test")
+    failure = CallToolResult(
+        content=[TextContent(type="text", text="private detail")], is_error=True
+    )
+    with (
+        patch("distill.mcp.server._config", return_value=mock_config),
+        patch("distill.mcp.server.MCPServer.call_tool", return_value=failure),
+    ):
+        assert asyncio.run(server.call_tool("lookup", {})) is failure
+
+    path = mock_config.library_dir / ".distill" / "phase_telemetry.jsonl"
+    text = path.read_text(encoding="utf-8")
+    assert json.loads(text)["outcome"] == "error"
+    assert "private detail" not in text
+
+
 def test_mcp_telemetry_tool_name_rejects_unvalidated_content():
     assert _telemetry_tool_name("find_insights") == "find_insights"
     assert _telemetry_tool_name("https://example.test/private") == "unknown-tool"

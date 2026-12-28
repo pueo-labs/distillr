@@ -224,16 +224,21 @@ class DistillMCPServer(MCPServer):
         with run_scope(
             invocation_type="mcp",
             command=_telemetry_tool_name(name),
-        ):
+        ) as run:
             with suppress(Exception):
                 update_current_run(ops_dir=_config().library_dir / ".distill")
             result = await super().call_tool(name, arguments, context)
             if isinstance(result, CallToolResult):
                 raw_structured = cast("object", result.structured_content)
+                outcome: object = None
                 if isinstance(raw_structured, dict):
-                    structured = cast("dict[str, object]", raw_structured)
-                    if structured.get("outcome") in ERROR_OUTCOMES:
-                        return result.model_copy(update={"is_error": True})
+                    outcome = cast("dict[str, object]", raw_structured).get("outcome")
+                    if outcome in ERROR_OUTCOMES:
+                        result = result.model_copy(update={"is_error": True})
+                # A returned error does not raise out of run_scope. Preserve
+                # more specific gate outcomes such as budget_exceeded.
+                if result.is_error and not run.outcome:
+                    mark_current_run_outcome("refused" if outcome == "refused" else "error")
             return result
 
     # Listings sort on stable keys so the wire order is deterministic (a

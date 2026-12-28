@@ -65,6 +65,17 @@ Then ask Claude things like:
 surface. Every spend, ingest, or mutation tool then refuses with a clear
 message. This is the recommended agent-facing deployment posture.
 
+Read-only mode protects the corpus and blocks spending. Tool calls can still
+append local timing records under `library/.distill/phase_telemetry.jsonl`
+and create a lock file. The phase log contains operational fields only.
+Compare source files separately when checking evidence integrity.
+
+On main, `distill --json costs` reports returned MCP errors and refusals
+in the command outcome. Specific gate outcomes such as `budget_exceeded`
+take precedence. Earlier rows are unchanged. A successful command can
+still return `empty` or `degraded`. Use the tool response to judge whether
+the requested section was delivered.
+
 Every tool returns a typed subclass of `MCPToolEnvelope` (with `MCPWriteToolEnvelope`
 adding `refusal` on write-side tools) so MCP publishes a per-tool Draft 2020-12
 `outputSchema`, emits matching `structuredContent`, and mirrors the serialized
