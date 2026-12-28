@@ -60,6 +60,13 @@ class AskData(BaseModel):
     sources: list[str] = Field(default_factory=list)
     answer_path: str = ""
     queries_used: list[str] = Field(default_factory=list[str])
+    citation_sections: dict[str, str] = Field(
+        default_factory=dict[str, str],
+        description=(
+            "Selected source section for each cited handle; this is the retrieved section, "
+            "not per-claim proof."
+        ),
+    )
     cost: CostSummary | None = None
 
 

@@ -111,6 +111,7 @@ def ask(
                 sources=list(result.sources),
                 answer_path="",
                 queries_used=list(result.queries_used),
+                citation_sections=dict(result.citation_sections),
                 cost=cost_summary(tracker),
             ),
         )
@@ -126,6 +127,7 @@ def ask(
                 else ""
             ),
             queries_used=list(result.queries_used),
+            citation_sections=dict(result.citation_sections),
             cost=cost_summary(tracker),
         ),
     )

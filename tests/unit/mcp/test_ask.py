@@ -104,6 +104,7 @@ def test_ask_refused_answer_returns_status(tmp_path, monkeypatch) -> None:
             answer_text="Claim that cites a fabricated receipt [fabricated_Insights].",
             sources=[],
             answer_refused_reason="answer cites unknown source(s): fabricated_Insights",
+            citation_sections={"fabricated_Insights": "Methods"},
         ),
     )
 
@@ -114,6 +115,7 @@ def test_ask_refused_answer_returns_status(tmp_path, monkeypatch) -> None:
     assert result["answer"] == "Claim that cites a fabricated receipt [fabricated_Insights]."
     assert result["sources"] == []
     assert result["answer_path"] == ""
+    assert result["citation_sections"] == {"fabricated_Insights": "Methods"}
     assert result["cost"] == _FAKE_COST
 
 
@@ -134,6 +136,7 @@ def test_ask_happy_path_returns_answer_payload(tmp_path, monkeypatch) -> None:
             answer_path=answer_path,
             answer_text="Grounded answer [source].",
             sources=["source"],
+            citation_sections={"source": "6 Methods"},
         ),
     )
 
@@ -142,6 +145,7 @@ def test_ask_happy_path_returns_answer_payload(tmp_path, monkeypatch) -> None:
     assert result["answer"] == "Grounded answer [source]."
     assert result["sources"] == ["source"]
     assert Path(result["answer_path"]) == Path("topics/t/answers/q_Answer.md")
+    assert result["citation_sections"] == {"source": "6 Methods"}
     assert result["cost"] == _FAKE_COST
 
 
