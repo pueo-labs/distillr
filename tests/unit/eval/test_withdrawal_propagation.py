@@ -108,3 +108,32 @@ def test_unknown_obligation_survives_recap_and_crosspost_in_either_order() -> No
         assert statuses["aside"] == "usable"
         assert statuses["both"] == "needs_review"
         assert statuses["claim_a"] == "withdrawn"
+
+
+def test_recap_cannot_resolve_a_source_id_as_a_claim_id() -> None:
+    corpus = build_default_withdrawal_corpus()
+    claims = (
+        ClaimNode("report", "source_b", "B", (ClaimEdge("source_a", "relies_on"),)),
+        ClaimNode("copy", "source_c", "C", (ClaimEdge("report", "duplicate_crosspost"),)),
+        ClaimNode("note", "source_d", "D", (ClaimEdge("copy", "mention"),)),
+    )
+    packet = evaluate_withdrawal(WithdrawalCorpus(corpus.sources, claims))
+    assert packet.claim_statuses == {"report": "unknown", "copy": "unknown", "note": "usable"}
+    assert packet.affected_claim_ids == ()
+
+
+def test_narrowing_reaches_a_cycle_even_when_another_path_is_unknown() -> None:
+    sources = (
+        SourceRecord("s1", "v1", "2026-09-01", "current", "Recap"),
+        SourceRecord("s2", "v2", "2026-10-01", "narrowed", "Correction"),
+    )
+    claims = (
+        ClaimNode("x", "s1", "X", (ClaimEdge("y", "relies_on"), ClaimEdge("gap", "unknown"))),
+        ClaimNode("y", "s1", "Y", (ClaimEdge("x", "relies_on"), ClaimEdge("z", "relies_on"))),
+        ClaimNode("z", "s2", "Z", ()),
+    )
+    for order in (claims, tuple(reversed(claims))):
+        packet = evaluate_withdrawal(WithdrawalCorpus(sources, order))
+        assert packet.claim_statuses == {"x": "needs_review", "y": "needs_review", "z": "withdrawn"}
+        assert set(packet.affected_claim_ids) == {"x", "y"}
+        assert packet.changed_source_ids == ("s2",)
