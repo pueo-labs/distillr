@@ -272,6 +272,22 @@ paper-revision state. Missing values stay unknown. Whole-snapshot evidence is
 separate from the delivered section or truncated range. The envelope does not
 mark text verified or current. `ask` limits question and
 answer size before an oversized prompt or response can cross the MCP boundary.
+When `ask` returns `data`, `data.citation_sections` maps reported source handles
+to unchanged selected retrieval labels whose complete heading line fit in the
+constructed bounded excerpt (or the actual pipeline-selected `full artifact`
+or `document head` mode label). The map may be partial or empty, including on
+refusal. The exact underlying receipt and CLI behavior are unchanged. Each
+wire label is limited to 1,024 UTF-8 bytes and each map key to 512 UTF-8 bytes.
+The combined map and omission-count JSON object is limited to 4,096 bytes,
+including escaped Unicode, keys, field names, separators and the omission
+count (conservatively measured with ASCII-escaped JSON and default separators).
+An oversized, non-delivered, ambiguously handled or out-of-scope selected
+label is omitted, never shortened or replaced. `data.citation_sections_withheld_count`
+reports how many supplied map entries were omitted, distinct from a zero
+count when no selected labels were supplied. This is a metadata budget, not
+a smaller source-document limit or an overall tool-response cap. Labels
+do not prove exact delivered source bytes, per-claim support or semantic
+verification. Existing refusal, read-only scope and source handles are unchanged.
 
 `list_topic_summary` reads only bounded prefixes from confined synthesis
 candidates. Its top-level `outcome` is `ok`, `degraded`, or `error` (with

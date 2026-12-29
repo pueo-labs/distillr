@@ -516,3 +516,158 @@ def test_mcp_ask_accepts_and_echoes_optional_queries(
             assert bad["outcome"] == "error"
 
     asyncio.run(_exercise())
+
+
+@pytest.mark.parametrize("profile", ["lean", "full"])
+def test_mcp_ask_preserves_retrieval_section_mapping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile: str
+) -> None:
+    from distill.mcp.results import AskData
+    from distill.pipeline.citation_refs import artifact_citation_handles
+
+    config = _populate_fixture_corpus(tmp_path)
+    monkeypatch.setenv("DISTILL_MCP_PROFILE", profile)
+    monkeypatch.delenv("DISTILL_MCP_READ_ONLY", raising=False)
+    monkeypatch.setattr("distill.mcp.server._config", lambda: config)
+    monkeypatch.setattr("distill.mcp.tools.ask.model_available", lambda workload: True)
+    tools = asyncio.run(mcp.list_tools())
+    schemas = {tool.name: tool.output_schema for tool in tools if tool.output_schema}
+    schema = schemas["ask"]
+    data_schema = AskData.model_json_schema()
+    assert data_schema["properties"]["citation_sections"]["additionalProperties"] == {
+        "type": "string"
+    }
+    assert "citation_sections" not in data_schema.get("required", [])
+    legacy = AskData.model_validate({"answer": "legacy", "sources": ["s"]})
+    assert legacy.citation_sections == {}
+    assert legacy.citation_sections_withheld_count == 0
+    assert "citation_sections_withheld_count" not in data_schema.get("required", [])
+
+    handles = artifact_citation_handles(
+        ["topics/ai/papers/a/study.md", "topics/ai/papers/b/study.md"]
+    )
+    a, b = handles.values()
+    assert a != b
+    mapping = {a: "METHODS: Δ-rate", b: "Results / Appendix A", "short": "full artifact"}
+    cases = [
+        (
+            AskResult(
+                question="q",
+                answer_path=None,
+                answer_text=f"Answer [{a}, {b}, short, missing].",
+                sources=[a, b, "short", "missing"],
+                citation_sections=mapping,
+                citation_sections_delivered=[a, b, "short"],
+            ),
+            "ok",
+            mapping,
+            0,
+        ),
+        (
+            AskResult(
+                question="q",
+                answer_path=None,
+                answer_text=f"Answer [{a}, unknown].",
+                sources=[a],
+                citation_sections={a: mapping[a], "unknown": "OUT_OF_SCOPE_LABEL"},
+                citation_sections_delivered=[a, "unknown"],
+                answer_refused_reason="answer cites unknown source(s): unknown",
+            ),
+            "refused",
+            {a: mapping[a]},
+            1,
+        ),
+        (
+            AskResult(
+                question="q",
+                answer_path=None,
+                answer_text="Answer [unknown].",
+                answer_refused_reason="answer cites unknown source(s): unknown",
+            ),
+            "refused",
+            {},
+            0,
+        ),
+        (
+            AskResult(question="q", answer_path=None, answer_text="Legacy [s].", sources=["s"]),
+            "ok",
+            {},
+            0,
+        ),
+        (
+            AskResult(
+                question="q",
+                answer_path=None,
+                answer_text="Grounded [s, wide].",
+                sources=["s", "wide"],
+                citation_sections={"s": "UNPROVEN_LABEL", "wide": "🧪" * 35_000},
+                citation_sections_delivered=["wide"],
+            ),
+            "ok",
+            {},
+            2,
+        ),
+        (
+            AskResult(question="q", answer_path=None, answer_text="", no_coverage=True),
+            "empty",
+            None,
+            0,
+        ),
+    ]
+
+    async def _exercise() -> None:
+        async with Client(mcp) as client:
+            for pipeline_result, outcome, expected, withheld in cases:
+                with patch("distill.pipeline.ask.ask_corpus", return_value=pipeline_result):
+                    result = await client.call_tool("ask", {"topic": "ai", "question": "q"})
+                assert result.content
+                structured = result.structured_content
+                assert isinstance(structured, dict)
+                serialized = json.loads(result.content[0].text)  # type: ignore[union-attr]
+                validator = jsonschema.Draft202012Validator(schema)
+                validator.validate(structured)
+                validator.validate(serialized)
+                assert structured["outcome"] == outcome
+                assert result.is_error is (outcome in ERROR_OUTCOMES)
+                if expected is None:
+                    assert structured.get("data") is None
+                    assert serialized.get("data") is None
+                else:
+                    assert structured["data"]["citation_sections"] == expected
+                    assert serialized["data"]["citation_sections"] == expected
+                    assert structured["data"]["citation_sections_withheld_count"] == withheld
+                    assert serialized["data"]["citation_sections_withheld_count"] == withheld
+                    assert structured["data"]["sources"] == pipeline_result.sources
+                    assert structured["data"]["answer"] == pipeline_result.answer_text
+                    assert "unknown" not in structured["data"]["citation_sections"]
+                    assert "missing" not in structured["data"]["citation_sections"]
+                    assert "OUT_OF_SCOPE_LABEL" not in json.dumps(structured)
+                    assert "UNPROVEN_LABEL" not in json.dumps(structured)
+            # SDK schema validation precedes the typed application envelope.
+            # Exercise both boundaries without interpreting a tool error as JSON.
+            with patch("distill.pipeline.ask.ask_corpus") as guarded:
+                bad = await _validate_call(
+                    client,
+                    schemas,
+                    "ask",
+                    {"topic": "ai", "question": "   "},
+                    expect_error=True,
+                )
+                assert bad["outcome"] == "error"
+                assert bad.get("data") is None
+                assert bad["error"] == "Question must contain 1 to 4096 characters."
+                too_long = await client.call_tool("ask", {"topic": "ai", "question": "x" * 4097})
+                assert too_long.is_error
+                guarded.assert_not_called()
+            ro_config = config.model_copy(update={"distill_mcp_read_only": True})
+            monkeypatch.setattr("distill.mcp.server._config", lambda: ro_config)
+            with patch("distill.pipeline.ask.ask_corpus") as guarded:
+                refusal = await _validate_call(
+                    client, schemas, "ask", {"topic": "ai", "question": "q"}, expect_error=True
+                )
+                guarded.assert_not_called()
+            assert refusal["reason"] == "read_only"
+            assert refusal["requires_approval"] is True
+            assert refusal.get("data") is None
+
+    asyncio.run(_exercise())

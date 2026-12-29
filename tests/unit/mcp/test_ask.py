@@ -167,3 +167,48 @@ def test_ask_all_topics_works_without_topics_all_dir(tmp_path, monkeypatch) -> N
     result = unwrap_result(ask("all", "q"))
     assert result["answer"] == "Cross-topic answer (all) [source]."
     assert result["sources"] == ["source"]
+
+
+def test_citation_sections_projection_bounds_utf8_scope_and_escaped_metadata() -> None:
+    import json
+
+    from distill.mcp.tools.ask import _bounded_citation_sections
+
+    for label, retain in (
+        ("A" * 1_024, True),
+        ("B" * 1_025, False),
+        ("🧪" * 256, True),
+        ("🧪" * 257, False),
+    ):
+        assert _bounded_citation_sections(["s"], {"s": label}, ["s"]) == (
+            {"s": label} if retain else {},
+            0 if retain else 1,
+        )
+    short, long = "\u03b1" * 256, "\u03b2" * 257
+    assert _bounded_citation_sections(
+        [short, long], {short: "ok", long: "over key budget"}, [short, long]
+    ) == ({short: "ok"}, 1)
+    assert _bounded_citation_sections(
+        ["a", "b"], {"a": "known", "b": "no proof", "c": "outside scope"}, ["a", "c"]
+    ) == ({"a": "known"}, 2)
+
+    fields = {"a": "X" * 1_024, "b": "Y" * 1_024, "c": "Z" * 1_024}
+    provisional = {
+        "citation_sections": {**fields, "d": ""},
+        "citation_sections_withheld_count": 5,
+    }
+    fields["d"] = "T" * (4_096 - len(json.dumps(provisional, ensure_ascii=True)))
+    supplied = {**fields, "e": "E"}
+    actual, withheld = _bounded_citation_sections(list(supplied), supplied, list(supplied))
+    assert actual == fields and withheld == 1
+    metadata = {"citation_sections": actual, "citation_sections_withheld_count": withheld}
+    assert len(json.dumps(metadata, ensure_ascii=True).encode("ascii")) == 4_096
+
+    escaped = {f"key{i}": ('\x00\\"\t' * 170) + str(i) for i in range(6)}
+    actual, withheld = _bounded_citation_sections(list(escaped), escaped, list(escaped))
+    assert len(actual) == 1 and withheld == 5
+    for key, value in actual.items():
+        assert value == escaped[key]
+    metadata = {"citation_sections": actual, "citation_sections_withheld_count": withheld}
+    assert len(json.dumps(metadata, ensure_ascii=True).encode("ascii")) <= 4_096
+    assert len(json.dumps(metadata, ensure_ascii=False).encode("utf-8")) <= 4_096

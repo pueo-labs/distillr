@@ -10,6 +10,7 @@ mutation, and connected agents do not get it silently.
 
 from __future__ import annotations
 
+import json
 from typing import Annotated
 
 from pydantic import Field
@@ -33,6 +34,60 @@ from distill.pipeline.ask import (
 from distill.pipeline.search import MAX_SEARCH_QUERY_CHARS
 
 __all__: list[str] = []
+
+_MAX_CITATION_SECTION_LABEL_BYTES = 1_024
+_MAX_CITATION_SECTION_HANDLE_BYTES = 512
+_MAX_CITATION_SECTION_METADATA_JSON_BYTES = 4_096
+
+
+def _bounded_citation_sections(
+    sources: list[str],
+    sections: dict[str, str],
+    delivered_handles: list[str],
+) -> tuple[dict[str, str], int]:
+    """Project only proven, bounded labels from the reported source scope."""
+    reported = set(sources)
+    delivered = set(delivered_handles)
+    bounded: dict[str, str] = {}
+    withheld = 0
+    for handle, label in sections.items():
+        if handle not in reported or handle not in delivered:
+            withheld += 1
+            continue
+        # Cheap code-point checks precede bounded encoding work.
+        if (
+            len(handle) > _MAX_CITATION_SECTION_HANDLE_BYTES
+            or len(label) > _MAX_CITATION_SECTION_LABEL_BYTES
+        ):
+            withheld += 1
+            continue
+        try:
+            oversized = (
+                len(handle.encode("utf-8")) > _MAX_CITATION_SECTION_HANDLE_BYTES
+                or len(label.encode("utf-8")) > _MAX_CITATION_SECTION_LABEL_BYTES
+            )
+        except UnicodeEncodeError:
+            withheld += 1
+            continue
+        if oversized:
+            withheld += 1
+            continue
+        proposed = {**bounded, handle: label}
+        # Account for both field names, keys, escapes, separators, and the
+        # worst possible omission count. ASCII-escaped JSON conservatively
+        # bounds UTF-8 JSON and legacy serializers with default separators.
+        proposed_metadata = {
+            "citation_sections": proposed,
+            "citation_sections_withheld_count": len(sections),
+        }
+        if (
+            len(json.dumps(proposed_metadata, ensure_ascii=True))
+            > _MAX_CITATION_SECTION_METADATA_JSON_BYTES
+        ):
+            withheld += 1
+            continue
+        bounded = proposed
+    return bounded, withheld
 
 
 @mcp.tool(
@@ -101,6 +156,9 @@ def ask(
             reason="no_coverage",
             message=f"Topic '{topic}' has no matching artifacts for this question.",
         )
+    citation_sections, withheld_count = _bounded_citation_sections(
+        result.sources, result.citation_sections, result.citation_sections_delivered
+    )
     if result.answer_refused_reason:
         return AskResult(
             outcome="refused",
@@ -111,6 +169,8 @@ def ask(
                 sources=list(result.sources),
                 answer_path="",
                 queries_used=list(result.queries_used),
+                citation_sections=citation_sections,
+                citation_sections_withheld_count=withheld_count,
                 cost=cost_summary(tracker),
             ),
         )
@@ -126,6 +186,8 @@ def ask(
                 else ""
             ),
             queries_used=list(result.queries_used),
+            citation_sections=citation_sections,
+            citation_sections_withheld_count=withheld_count,
             cost=cost_summary(tracker),
         ),
     )

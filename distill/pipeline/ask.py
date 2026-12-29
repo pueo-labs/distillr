@@ -13,6 +13,7 @@ any unsupported load-bearing claim refuses the promotion, never silently.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -107,6 +108,12 @@ class AskResult:
     citation_sections: dict[str, str] = field(  # pyright: ignore[reportUnknownVariableType] -- default_factory=dict reads as dict[Unknown, Unknown] under strict; the annotation is the real type
         default_factory=dict
     )
+    # Handles whose selected label was fully available in the bounded prompt,
+    # or represents a pipeline-selected full-artifact/document-head sentinel.
+    # This separate list does not change the exact receipt/CLI mapping.
+    citation_sections_delivered: list[str] = field(  # pyright: ignore[reportUnknownVariableType]
+        default_factory=list
+    )
 
 
 def _stem(rel_path: str) -> str:
@@ -168,20 +175,20 @@ def _best_matching_section(body: str, query: str) -> LeafSection | None:
     return candidates[ranked[0][0]]
 
 
-def _select_source_excerpt_with_section(
+def _select_source_excerpt_details(
     body: str,
     question: str,
     *,
     max_chars: int = _MAX_SOURCE_CHARS,
     extra_queries: Sequence[str] = (),
-) -> tuple[str, str]:
-    """Return ``(excerpt, selected_section)`` using leaf-section BM25 plus cross-references."""
+) -> tuple[str, str, bool]:
+    """Return excerpt, exact selected label, and whether that label is deliverable."""
     if len(body) <= max_chars:
-        return body, _FULL_ARTIFACT_LABEL
+        return body, _FULL_ARTIFACT_LABEL, True
     combined_query = " ".join(part for part in (question, *extra_queries) if part.strip())
     winner = _best_matching_section(body, combined_query)
     if winner is None:
-        return body[:max_chars], _DOCUMENT_HEAD_LABEL
+        return body[:max_chars], _DOCUMENT_HEAD_LABEL, True
 
     lines = body.split("\n")
     primary = extract_section_span(lines, winner)
@@ -193,9 +200,31 @@ def _select_source_excerpt_with_section(
     )
 
     intro = body[:_MAX_INTRO_CHARS].strip()
-    if intro and focused not in intro and not focused.startswith(intro[:120]):
-        return f"{intro}\n\n...\n\n{focused}"[:max_chars], winner.heading
-    return focused[:max_chars], winner.heading
+    prefix = (
+        f"{intro}\n\n...\n\n"
+        if intro and focused not in intro and not focused.startswith(intro[:120])
+        else ""
+    )
+    # The first focused line is the original heading. A short normalized
+    # label can follow a very long whitespace run, so label length alone does
+    # not prove the heading survived the actual excerpt boundary.
+    heading_line_chars = len(focused.partition("\n")[0])
+    heading_delivered = len(prefix) + heading_line_chars <= max_chars
+    return (prefix + focused)[:max_chars], winner.heading, heading_delivered
+
+
+def _select_source_excerpt_with_section(
+    body: str,
+    question: str,
+    *,
+    max_chars: int = _MAX_SOURCE_CHARS,
+    extra_queries: Sequence[str] = (),
+) -> tuple[str, str]:
+    """Return ``(excerpt, selected_section)`` using leaf-section BM25 plus cross-references."""
+    excerpt, section, _delivered = _select_source_excerpt_details(
+        body, question, max_chars=max_chars, extra_queries=extra_queries
+    )
+    return excerpt, section
 
 
 def _select_source_excerpt(  # pyright: ignore[reportUnusedFunction] -- exercised directly by unit tests and #145 repro
@@ -258,6 +287,16 @@ def _run_corpus_search(
     )
 
 
+def _record_delivered_section(
+    delivered_section_handles: set[str] | None,
+    stem: str,
+    heading_delivered: bool,
+    handle_counts: Counter[str],
+) -> None:
+    if delivered_section_handles is not None and heading_delivered and handle_counts[stem] == 1:
+        delivered_section_handles.add(stem)
+
+
 def _gather_sources(
     config: DistillConfig,
     topic: str,
@@ -267,6 +306,7 @@ def _gather_sources(
     origins: dict[str, str] | None = None,
     paths: dict[str, str] | None = None,
     sections: dict[str, str] | None = None,
+    delivered_section_handles: set[str] | None = None,
     snapshots: list[SearchResult] | None = None,
     source_receipts: list[tuple[str, str]] | None = None,
 ) -> tuple[list[str], str, str]:
@@ -292,12 +332,13 @@ def _gather_sources(
     blocks: list[str] = []
     receipt_parts: list[str] = []
     handles = artifact_citation_handles(result.path for result in results)
+    handle_counts = Counter(handles.values())
     for r in results:
         content = read_search_result(config, r)
         if content is None:
             continue
         body = strip_frontmatter(content)
-        body, chosen_section = _select_source_excerpt_with_section(
+        body, chosen_section, heading_delivered = _select_source_excerpt_details(
             body, question, max_chars=_MAX_SOURCE_CHARS, extra_queries=extra_queries
         )
         stem = handles[r.path]
@@ -308,6 +349,7 @@ def _gather_sources(
             paths[stem] = r.path
         if sections is not None:
             sections[stem] = chosen_section
+        _record_delivered_section(delivered_section_handles, stem, heading_delivered, handle_counts)
         if snapshots is not None:
             snapshots.append(r)
         if source_receipts is not None:
@@ -425,6 +467,7 @@ def ask_corpus(
     origins: dict[str, str] = {}
     paths: dict[str, str] = {}
     sections: dict[str, str] = {}
+    delivered_section_handles: set[str] = set()
     snapshots: list[SearchResult] = []
     source_receipts: list[tuple[str, str]] = []
     stems, sources_block, receipt = _gather_sources(
@@ -435,6 +478,7 @@ def ask_corpus(
         origins=origins,
         paths=paths,
         sections=sections,
+        delivered_section_handles=delivered_section_handles,
         snapshots=snapshots,
         source_receipts=source_receipts,
     )
@@ -586,6 +630,7 @@ def ask_corpus(
         estimated_cost=projected_cost,
         queries_used=queries_used,
         citation_sections={s: sections[s] for s in (cited or stems) if s in sections},
+        citation_sections_delivered=[s for s in (cited or stems) if s in delivered_section_handles],
     )
 
     # Verify the artifact that will be written or promoted, including the

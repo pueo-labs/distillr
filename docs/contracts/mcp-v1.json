@@ -154,6 +154,17 @@
                 "default": "",
                 "type": "string"
               },
+              "citation_sections": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "citation_sections_withheld_count": {
+                "default": 0,
+                "minimum": 0,
+                "type": "integer"
+              },
               "cost": {
                 "anyOf": [
                   {
