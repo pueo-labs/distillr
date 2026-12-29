@@ -185,7 +185,7 @@ def test_citation_sections_projection_bounds_utf8_scope_and_escaped_metadata() -
             {"s": label} if retain else {},
             0 if retain else 1,
         )
-    short, long = "α" * 256, "β" * 257
+    short, long = "\u03b1" * 256, "\u03b2" * 257
     assert _bounded_citation_sections(
         [short, long], {short: "ok", long: "over key budget"}, [short, long]
     ) == ({short: "ok"}, 1)

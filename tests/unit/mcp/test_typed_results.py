@@ -643,15 +643,24 @@ def test_mcp_ask_preserves_retrieval_section_mapping(
                     assert "missing" not in structured["data"]["citation_sections"]
                     assert "OUT_OF_SCOPE_LABEL" not in json.dumps(structured)
                     assert "UNPROVEN_LABEL" not in json.dumps(structured)
-            bad = await _validate_call(
-                client,
-                schemas,
-                "ask",
-                {"topic": "ai", "question": "x" * 4097},
-                expect_error=True,
-            )
-            assert bad["outcome"] == "error"
-            assert bad.get("data") is None
+            # SDK schema validation precedes the typed application envelope.
+            # Exercise both boundaries without interpreting a tool error as JSON.
+            with patch("distill.pipeline.ask.ask_corpus") as guarded:
+                bad = await _validate_call(
+                    client,
+                    schemas,
+                    "ask",
+                    {"topic": "ai", "question": "   "},
+                    expect_error=True,
+                )
+                assert bad["outcome"] == "error"
+                assert bad.get("data") is None
+                assert bad["error"] == "Question must contain 1 to 4096 characters."
+                too_long = await client.call_tool(
+                    "ask", {"topic": "ai", "question": "x" * 4097}
+                )
+                assert too_long.is_error
+                guarded.assert_not_called()
             ro_config = config.model_copy(update={"distill_mcp_read_only": True})
             monkeypatch.setattr("distill.mcp.server._config", lambda: ro_config)
             with patch("distill.pipeline.ask.ask_corpus") as guarded:

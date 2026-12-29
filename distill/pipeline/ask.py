@@ -287,6 +287,20 @@ def _run_corpus_search(
     )
 
 
+def _record_delivered_section(
+    delivered_section_handles: set[str] | None,
+    stem: str,
+    heading_delivered: bool,
+    handle_counts: Counter[str],
+) -> None:
+    if (
+        delivered_section_handles is not None
+        and heading_delivered
+        and handle_counts[stem] == 1
+    ):
+        delivered_section_handles.add(stem)
+
+
 def _gather_sources(
     config: DistillConfig,
     topic: str,
@@ -339,12 +353,9 @@ def _gather_sources(
             paths[stem] = r.path
         if sections is not None:
             sections[stem] = chosen_section
-        if (
-            delivered_section_handles is not None
-            and heading_delivered
-            and handle_counts[stem] == 1
-        ):
-            delivered_section_handles.add(stem)
+        _record_delivered_section(
+            delivered_section_handles, stem, heading_delivered, handle_counts
+        )
         if snapshots is not None:
             snapshots.append(r)
         if source_receipts is not None:
