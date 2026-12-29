@@ -656,9 +656,7 @@ def test_mcp_ask_preserves_retrieval_section_mapping(
                 assert bad["outcome"] == "error"
                 assert bad.get("data") is None
                 assert bad["error"] == "Question must contain 1 to 4096 characters."
-                too_long = await client.call_tool(
-                    "ask", {"topic": "ai", "question": "x" * 4097}
-                )
+                too_long = await client.call_tool("ask", {"topic": "ai", "question": "x" * 4097})
                 assert too_long.is_error
                 guarded.assert_not_called()
             ro_config = config.model_copy(update={"distill_mcp_read_only": True})

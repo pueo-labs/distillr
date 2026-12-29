@@ -169,7 +169,6 @@ def test_ask_all_topics_works_without_topics_all_dir(tmp_path, monkeypatch) -> N
     assert result["sources"] == ["source"]
 
 
-
 def test_citation_sections_projection_bounds_utf8_scope_and_escaped_metadata() -> None:
     import json
 
@@ -205,7 +204,7 @@ def test_citation_sections_projection_bounds_utf8_scope_and_escaped_metadata() -
     metadata = {"citation_sections": actual, "citation_sections_withheld_count": withheld}
     assert len(json.dumps(metadata, ensure_ascii=True).encode("ascii")) == 4_096
 
-    escaped = {f"key{i}": ("\x00\\\"\t" * 170) + str(i) for i in range(6)}
+    escaped = {f"key{i}": ('\x00\\"\t' * 170) + str(i) for i in range(6)}
     actual, withheld = _bounded_citation_sections(list(escaped), escaped, list(escaped))
     assert len(actual) == 1 and withheld == 5
     for key, value in actual.items():

@@ -293,11 +293,7 @@ def _record_delivered_section(
     heading_delivered: bool,
     handle_counts: Counter[str],
 ) -> None:
-    if (
-        delivered_section_handles is not None
-        and heading_delivered
-        and handle_counts[stem] == 1
-    ):
+    if delivered_section_handles is not None and heading_delivered and handle_counts[stem] == 1:
         delivered_section_handles.add(stem)
 
 
@@ -353,9 +349,7 @@ def _gather_sources(
             paths[stem] = r.path
         if sections is not None:
             sections[stem] = chosen_section
-        _record_delivered_section(
-            delivered_section_handles, stem, heading_delivered, handle_counts
-        )
+        _record_delivered_section(delivered_section_handles, stem, heading_delivered, handle_counts)
         if snapshots is not None:
             snapshots.append(r)
         if source_receipts is not None:
@@ -636,9 +630,7 @@ def ask_corpus(
         estimated_cost=projected_cost,
         queries_used=queries_used,
         citation_sections={s: sections[s] for s in (cited or stems) if s in sections},
-        citation_sections_delivered=[
-            s for s in (cited or stems) if s in delivered_section_handles
-        ],
+        citation_sections_delivered=[s for s in (cited or stems) if s in delivered_section_handles],
     )
 
     # Verify the artifact that will be written or promoted, including the

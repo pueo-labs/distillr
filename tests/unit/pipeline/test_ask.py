@@ -903,7 +903,6 @@ def test_ask_corpus_all_topics_searches_library_and_refuses_save(config, monkeyp
     assert not (config.library_dir / "topics" / "all").exists()
 
 
-
 def test_ask_corpus_withholds_delivery_proof_for_heading_beyond_excerpt(config, monkeypatch):
     from types import SimpleNamespace
 
@@ -973,6 +972,7 @@ def test_excerpt_details_distinguish_hidden_repeated_heading_and_sentinel_modes(
     )
     assert selected == "full artifact" and not delivered
     assert ask_mod._select_source_excerpt_details("# Short\n\nsmall", "short")[1:] == (
-        "full artifact", True
+        "full artifact",
+        True,
     )
     assert ask_mod._select_source_excerpt_details(body, "?!")[1:] == ("document head", True)
