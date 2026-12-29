@@ -737,6 +737,8 @@ def test_ask_corpus_records_citation_sections_in_frontmatter(config, monkeypatch
     assert result.answer_path is not None
     fm = extract_frontmatter(result.answer_path.read_text(encoding="utf-8"))
     assert "Latency Budget" in fm.get("citation_sections", "")
+    assert result.citation_sections == {"s1_Insights": "Latency Budget"}
+    assert result.citation_sections_delivered == ["s1_Insights"]
 
 
 def test_ask_corpus_fuses_extra_queries_via_rrf_and_records_them(config, monkeypatch):
@@ -899,3 +901,78 @@ def test_ask_corpus_all_topics_searches_library_and_refuses_save(config, monkeyp
     assert ok.answer_path is not None
     assert ok.answer_path.parent == config.library_dir / "answers"
     assert not (config.library_dir / "topics" / "all").exists()
+
+
+
+def test_ask_corpus_withholds_delivery_proof_for_heading_beyond_excerpt(config, monkeypatch):
+    from types import SimpleNamespace
+
+    from distill.library.paths import extract_frontmatter
+
+    label = "NEVER_DELIVERED_SHORT"
+    filler = "Background filler paragraph. " * 300
+    source = config.topic_dir("hidden") / "papers" / "h" / "hidden_Insights.md"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text(
+        "# Study\n\n## Noise\n\n"
+        + filler
+        + "\n\n## "
+        + " " * 8_200
+        + label
+        + "\n\n"
+        + "chromium isotope audit " * 45,
+        encoding="utf-8",
+    )
+
+    def fake_response(*_args, **kwargs):
+        assert kwargs["prompt"]
+        assert label not in str(kwargs["prompt"])
+        return SimpleNamespace(
+            text="Chromium [hidden_Insights].",
+            model="fake/model",
+            input_tokens=10,
+            output_tokens=10,
+        )
+
+    monkeypatch.setattr(ask_mod, "llm_call", fake_response)
+    monkeypatch.setattr(ask_mod, "run_verify_hook", lambda *_a, **_k: None)
+    result = ask_mod.ask_corpus("chromium isotope audit", topic="hidden", config=config)
+    assert result.answer_path is not None
+    assert result.citation_sections == {"hidden_Insights": label}
+    assert result.citation_sections_delivered == []
+    fm = extract_frontmatter(result.answer_path.read_text(encoding="utf-8"))
+    assert label in fm.get("citation_sections", "")
+
+
+def test_excerpt_details_distinguish_hidden_repeated_heading_and_sentinel_modes():
+    filler = "Other unrelated background. " * 400
+    label = "Repeated title"
+    body = (
+        "# Study\n\n## "
+        + label
+        + "\n\nbrief.\n\n## Noise\n\n"
+        + filler
+        + "\n\n## "
+        + " " * 8_200
+        + label
+        + "\n\n"
+        + "chromium isotope audit " * 45
+    )
+    excerpt, selected, delivered = ask_mod._select_source_excerpt_details(
+        body, "chromium isotope audit"
+    )
+    assert selected == label
+    assert label in excerpt  # The earlier occurrence is not the selected heading.
+    assert not delivered
+    assert (excerpt, selected) == ask_mod._select_source_excerpt_with_section(
+        body, "chromium isotope audit"
+    )
+    actual_heading = body.replace(label, "full artifact")
+    _, selected, delivered = ask_mod._select_source_excerpt_details(
+        actual_heading, "chromium isotope audit"
+    )
+    assert selected == "full artifact" and not delivered
+    assert ask_mod._select_source_excerpt_details("# Short\n\nsmall", "short")[1:] == (
+        "full artifact", True
+    )
+    assert ask_mod._select_source_excerpt_details(body, "?!")[1:] == ("document head", True)

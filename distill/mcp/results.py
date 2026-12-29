@@ -60,6 +60,15 @@ class AskData(BaseModel):
     sources: list[str] = Field(default_factory=list)
     answer_path: str = ""
     queries_used: list[str] = Field(default_factory=list[str])
+    citation_sections: dict[str, str] = Field(
+        default_factory=dict[str, str],
+        description="Bounded selected retrieval sections by source handle; not per-claim proof.",
+    )
+    citation_sections_withheld_count: int = Field(
+        default=0,
+        ge=0,
+        description="Supplied labels omitted for source scope, delivery proof, or size.",
+    )
     cost: CostSummary | None = None
 
 
