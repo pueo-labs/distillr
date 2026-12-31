@@ -29,6 +29,7 @@ PROMPT_IDS: dict[str, str] = {
     "analysis.media": "analysis.media.v1",
     "analysis.podcast": "analysis.podcast.v1",
     "analysis.github_repo": "analysis.github_repo.v1",
+    "analysis.github_blob": "analysis.github_blob.v1",
     "analysis.newsletter": "analysis.newsletter.v1",
     "analysis.x_tweet": "analysis.x_tweet.v1",
     "analysis.paper": "analysis.paper.v4",

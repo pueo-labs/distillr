@@ -232,3 +232,248 @@ def test_ingest_command_routes_github(config, monkeypatch, tmp_path):
     assert result.exit_code == 0, result.output
     assert "Repo" in result.output
     assert "1,234 stars" in result.output
+
+
+_SHA = "0364b3e06d1c3b91010358658966a9ae79491f15"
+
+
+def test_ingest_repo_pinned_blob_captures_exact_file_without_readme_downgrade(config, monkeypatch):
+    from distill.ingestors.github import RepoBlobRecord
+
+    readme_called = False
+
+    def fail_if_root_fetch(*_args, **_kwargs):
+        nonlocal readme_called
+        readme_called = True
+        raise AssertionError("deep link must never downgrade to fetch_repo")
+
+    blob = RepoBlobRecord(
+        full_name="openai/math",
+        url=f"https://github.com/openai/math/blob/{_SHA}/papers/CAT%280%29/CONTENTS.md",
+        requested_url=f"https://github.com/openai/math/blob/{_SHA}/papers/CAT%280%29/CONTENTS.md",
+        ref=_SHA,
+        commit_sha=_SHA,
+        is_pinned_ref=True,
+        path="papers/CAT(0)/CONTENTS.md",
+        blob_sha="a" * 40,
+        byte_sha256="b" * 64,
+        size_bytes=52,
+        media_type="text/markdown",
+        license_name="MIT",
+        content="# Catalogue\n\n764 manuscripts across 382 families.\n",
+        locator=f"github:openai/math@{_SHA}:papers/CAT(0)/CONTENTS.md",
+    )
+    monkeypatch.setattr(repo_mod, "fetch_repo", fail_if_root_fetch)
+    monkeypatch.setattr(repo_mod, "fetch_repo_blob", lambda target, requested_url="": blob)
+    monkeypatch.setattr(
+        repo_mod,
+        "llm_call",
+        lambda rc, **kwargs: LLM_Response(
+            text="## Summary\nCatalogue lists 764 manuscripts across 382 families.",
+            input_tokens=15,
+            output_tokens=10,
+            model="grok-4.3",
+        ),
+    )
+
+    result = repo_mod.ingest_repo(
+        f"https://github.com/openai/math/blob/{_SHA}/papers/CAT%280%29/CONTENTS.md",
+        topic="math",
+        config=config,
+    )
+
+    assert not readme_called
+    assert result.kind == "blob"
+    assert result.blob_record == blob
+    assert result.repo_path.exists()
+    assert result.insights_path is not None and result.insights_path.exists()
+    receipt_fm = extract_frontmatter(result.repo_path.read_text(encoding="utf-8"))
+    insight_fm = extract_frontmatter(result.insights_path.read_text(encoding="utf-8"))
+    assert receipt_fm["github_kind"] == "blob"
+    assert receipt_fm["github_commit_sha"] == _SHA
+    assert receipt_fm["github_blob_sha"] == "a" * 40
+    assert receipt_fm["byte_sha256"] == "b" * 64
+    assert receipt_fm["github_path"] == "papers/CAT(0)/CONTENTS.md"
+    assert insight_fm["prompt_id"] == "analysis.github_blob.v1"
+    assert insight_fm["source_receipt_sha256"] == receipt_fm["receipt_sha256"]
+
+
+def test_ingest_repo_pdf_preserves_raw_bytes_and_binary_holds_without_llm(config, monkeypatch):
+    from distill.ingestors.github import RepoBlobRecord
+
+    pdf_bytes = b"%PDF-1.4\nexact immutable pdf bytes\n"
+    pdf_blob = RepoBlobRecord(
+        full_name="openai/math",
+        url=f"https://github.com/openai/math/blob/{_SHA}/paper.pdf",
+        requested_url=f"https://github.com/openai/math/blob/{_SHA}/paper.pdf",
+        ref=_SHA,
+        commit_sha=_SHA,
+        is_pinned_ref=True,
+        path="paper.pdf",
+        blob_sha="c" * 40,
+        byte_sha256="d" * 64,
+        size_bytes=len(pdf_bytes),
+        media_type="application/pdf",
+        license_name="MIT",
+        content="Theorem 1 holds for 382 families.",
+        raw_bytes=pdf_bytes,
+        locator=f"github:openai/math@{_SHA}:paper.pdf",
+    )
+    monkeypatch.setattr(repo_mod, "fetch_repo_blob", lambda target, requested_url="": pdf_blob)
+    pdf_res = repo_mod.ingest_repo(
+        f"https://github.com/openai/math/blob/{_SHA}/paper.pdf",
+        topic="math",
+        config=config,
+        analyze=False,
+    )
+    assert pdf_res.raw_artifact_path is not None
+    assert pdf_res.raw_artifact_path.read_bytes() == pdf_bytes
+    assert "Preserved raw bytes" in pdf_res.repo_path.read_text(encoding="utf-8")
+
+    # Binary unsupported blob holds without calling llm_call.
+    bin_blob = RepoBlobRecord(
+        full_name="openai/math",
+        url=f"https://github.com/openai/math/blob/{_SHA}/img.png",
+        requested_url=f"https://github.com/openai/math/blob/{_SHA}/img.png",
+        ref=_SHA,
+        commit_sha=_SHA,
+        is_pinned_ref=True,
+        path="img.png",
+        blob_sha="e" * 40,
+        byte_sha256="f" * 64,
+        size_bytes=12,
+        media_type="application/octet-stream",
+        license_name="MIT",
+        content="",
+        supported=False,
+        limitations=("Unsupported binary file; raw bytes were held without text decoding.",),
+        locator=f"github:openai/math@{_SHA}:img.png",
+    )
+    monkeypatch.setattr(repo_mod, "fetch_repo_blob", lambda target, requested_url="": bin_blob)
+    monkeypatch.setattr(
+        repo_mod,
+        "llm_call",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("LLM must not run on binary blob")),
+    )
+    bin_res = repo_mod.ingest_repo(
+        f"https://github.com/openai/math/blob/{_SHA}/img.png",
+        topic="math",
+        config=config,
+        analyze=True,
+    )
+    assert bin_res.insights_path is None
+    assert bin_res.skipped_reasons and "held without analysis" in bin_res.skipped_reasons[0]
+
+
+def test_ingest_repo_tree_preview_is_readonly_and_bad_deeplink_writes_nothing(config, monkeypatch):
+    from typer.testing import CliRunner
+
+    from distill import _cli_impl, cli
+    from distill.commands import ingest as ingest_cmd_mod
+    from distill.ingestors.github import GitHubFetchError, RepoTreeEntry, RepoTreeRecord
+
+    # 1. Invalid traversal deep link refuses with zero disk writes.
+    with pytest.raises(GitHubFetchError):
+        repo_mod.ingest_repo(
+            f"https://github.com/openai/math/blob/{_SHA}/../etc/passwd",
+            topic="math",
+            config=config,
+        )
+    assert not config.topic_dir("math").exists()
+
+    # 2. Tree preview writes bounded collection receipt with zero LLM calls.
+    tree = RepoTreeRecord(
+        full_name="openai/math",
+        url=f"https://github.com/openai/math/tree/{_SHA}",
+        requested_url=f"https://github.com/openai/math/tree/{_SHA}",
+        ref=_SHA,
+        commit_sha=_SHA,
+        is_pinned_ref=True,
+        path="",
+        tree_sha="",
+        license_name="MIT",
+        entries=(
+            RepoTreeEntry(
+                path="CONTENTS.md",
+                name="CONTENTS.md",
+                entry_type="file",
+                size_bytes=4200,
+                git_sha="1" * 40,
+                media_type="text/markdown",
+                supported=True,
+                binary_or_unsupported=False,
+            ),
+            RepoTreeEntry(
+                path="figure.png",
+                name="figure.png",
+                entry_type="file",
+                size_bytes=900,
+                git_sha="2" * 40,
+                media_type="application/octet-stream",
+                supported=False,
+                binary_or_unsupported=True,
+            ),
+        ),
+        total_entries=2,
+        total_bytes=5100,
+        truncated=False,
+        limitations=(
+            "Read-only single-level collection preview; child files were not downloaded.",
+        ),
+        locator=f"github:openai/math@{_SHA}:/",
+    )
+    monkeypatch.setattr(repo_mod, "fetch_repo_tree", lambda target, requested_url="": tree)
+    monkeypatch.setattr(
+        repo_mod,
+        "llm_call",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("LLM must not run on tree preview")),
+    )
+    monkeypatch.setattr(_cli_impl, "get_config", lambda: config)
+    monkeypatch.setattr(ingest_cmd_mod, "get_config", lambda: config)
+
+    cli_res = CliRunner().invoke(
+        cli.app,
+        ["ingest", f"https://github.com/openai/math/tree/{_SHA}", "--topic", "math"],
+    )
+    assert cli_res.exit_code == 0, cli_res.output
+    assert "Repo tree" in cli_res.output
+    assert "2 entries" in cli_res.output
+    receipts = list((config.topic_dir("math") / "repos").rglob("*_Repo.md"))
+    assert len(receipts) == 1
+    body = receipts[0].read_text(encoding="utf-8")
+    assert "`CONTENTS.md`" in body
+    assert "unsupported/binary" in body
+
+    # 3. CLI blob ingest displays Repo file and handles empty supported file honestly.
+    from distill.ingestors.github import RepoBlobRecord
+
+    empty_blob = RepoBlobRecord(
+        full_name="openai/math",
+        url=f"https://github.com/openai/math/blob/{_SHA}/empty.md",
+        requested_url=f"https://github.com/openai/math/blob/{_SHA}/empty.md",
+        ref=_SHA,
+        commit_sha=_SHA,
+        is_pinned_ref=True,
+        path="empty.md",
+        blob_sha="9" * 40,
+        byte_sha256="0" * 64,
+        size_bytes=0,
+        media_type="text/markdown",
+        license_name="MIT",
+        content="",
+        supported=True,
+        locator=f"github:openai/math@{_SHA}:empty.md",
+    )
+    monkeypatch.setattr(repo_mod, "fetch_repo_blob", lambda target, requested_url="": empty_blob)
+    blob_cli = CliRunner().invoke(
+        cli.app,
+        [
+            "ingest",
+            f"https://github.com/openai/math/blob/{_SHA}/empty.md",
+            "--topic",
+            "math",
+            "--no-analyze",
+        ],
+    )
+    assert blob_cli.exit_code == 0, blob_cli.output
+    assert "Repo file" in blob_cli.output
