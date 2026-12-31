@@ -340,7 +340,7 @@ def _current_route_payload() -> dict[str, object]:
 
 
 def _list_note(provider: str) -> str:
-    if provider in {"ollama", "lmstudio"}:
+    if provider in {"ollama", "lmstudio", "llamacpp"}:
         return "Use an exact model id from the local inventory (see distill doctor)."
     if provider == "agent":
         return "Host-managed deferred work; not a live cloud API route."

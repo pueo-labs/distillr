@@ -19,7 +19,7 @@ type RouteCostClass = Literal[
 ]
 
 VALID_COST_MODES: frozenset[str] = frozenset({"auto", "no-metered", "paid-ok"})
-LOCAL_PROVIDER_NAMES: frozenset[str] = frozenset({"ollama", "lmstudio"})
+LOCAL_PROVIDER_NAMES: frozenset[str] = frozenset({"ollama", "lmstudio", "llamacpp"})
 METERED_API_PROVIDER_NAMES: frozenset[str] = frozenset(
     {"xai", "gemini", "openai", "anthropic", "openrouter"}
 )
@@ -30,6 +30,7 @@ PLAN_QUOTA_PROVIDER_NAMES: frozenset[str] = frozenset(
 _LOCAL_PROVIDER_ENDPOINTS: dict[str, tuple[str, str]] = {
     "ollama": ("OLLAMA_BASE_URL", "http://localhost:11434"),
     "lmstudio": ("LMSTUDIO_BASE_URL", "http://localhost:1234/v1"),
+    "llamacpp": ("LLAMACPP_BASE_URL", "http://127.0.0.1:8080"),
 }
 
 
@@ -134,6 +135,15 @@ def classify_provider(provider: str, *, endpoint: str | None = None) -> RouteCos
     """Classify a provider by structural cost policy, not output quality."""
 
     normalized = provider.strip().lower()
+    if normalized == "llamacpp":
+        from distill.llm.llamacpp_admission import has_valid_receipt_policy
+
+        return (
+            "local"
+            if _local_endpoint_is_loopback("llamacpp", endpoint=endpoint)
+            and has_valid_receipt_policy(endpoint=endpoint)
+            else "unknown"
+        )
     if normalized in LOCAL_PROVIDER_NAMES:
         return "local" if _local_endpoint_is_loopback(normalized, endpoint=endpoint) else "unknown"
     if normalized in METERED_API_PROVIDER_NAMES:
@@ -161,6 +171,11 @@ def _recovery_hint(cost_class: RouteCostClass, provider: str) -> str:
         )
     if cost_class == "included-plan":
         return "Add adapter proof before using this provider in no-metered mode."
+    if provider == "llamacpp":
+        return (
+            "Set LLAMACPP_ADMISSION_RECEIPT to a valid non-expired owned-server admission "
+            "receipt bound to a strict loopback endpoint, or use Ollama or LM Studio."
+        )
     if provider in LOCAL_PROVIDER_NAMES:
         return (
             "Use the provider's default loopback endpoint for proven local inference, "

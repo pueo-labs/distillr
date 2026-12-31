@@ -44,7 +44,7 @@ def local_think_override(provider_name: str, workload_tag: str) -> bool | None:
     equivalent, so an explicit value there fails before provider contact.
     """
 
-    if provider_name not in {"ollama", "lmstudio"}:
+    if provider_name not in {"ollama", "lmstudio", "llamacpp"}:
         return None
     workload_key = f"DISTILL_{_env_tag(workload_tag)}_LOCAL_THINK"
     raw = os.environ.get(workload_key, "").strip().lower()
@@ -63,9 +63,10 @@ def local_think_override(provider_name: str, workload_tag: str) -> bool | None:
             f"{active_key} must be true or false. "
             "low, medium, and high are not a confirmed local thinking control."
         )
-    if provider_name == "lmstudio":
+    if provider_name in {"lmstudio", "llamacpp"}:
+        label = "LM Studio" if provider_name == "lmstudio" else "llama.cpp"
         raise LocalReasoningConfigError(
-            f"{active_key} is set, but LM Studio has no verified thinking control in this "
+            f"{active_key} is set, but {label} has no verified thinking control in this "
             "build. Unset it, or use Ollama with a model that advertises thinking."
         )
     return explicit
