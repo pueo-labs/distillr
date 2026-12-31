@@ -976,3 +976,65 @@ def test_excerpt_details_distinguish_hidden_repeated_heading_and_sentinel_modes(
         True,
     )
     assert ask_mod._select_source_excerpt_details(body, "?!")[1:] == ("document head", True)
+
+
+def test_ask_corpus_refusals_preserve_cited_sections_without_uncited_leakage(config, monkeypatch):
+    from types import SimpleNamespace
+
+    filler = "Unrelated background paragraph. " * 350
+    cited_src = config.topic_dir("refusal") / "papers" / "a" / "cited_Insights.md"
+    uncited_src = config.topic_dir("refusal") / "papers" / "b" / "uncited_Insights.md"
+    cited_src.parent.mkdir(parents=True, exist_ok=True)
+    uncited_src.parent.mkdir(parents=True, exist_ok=True)
+    cited_src.write_text(
+        "# Study A\n\n## Intro\n\n"
+        + filler
+        + "\n\n## Zephyr Intake\n\n"
+        + "zephyr intake calibration value 42. " * 25,
+        encoding="utf-8",
+    )
+    uncited_src.write_text(
+        "# Study B\n\n## Intro\n\n"
+        + filler
+        + "\n\n## Private Vault\n\n"
+        + "zephyr intake background note. " * 10,
+        encoding="utf-8",
+    )
+
+    # 1. Mixed valid + unknown citation refuses write while keeping valid cited section only.
+    monkeypatch.setattr(
+        ask_mod,
+        "llm_call",
+        lambda *_a, **_k: SimpleNamespace(
+            text="Calibration is 42 [cited_Insights, fabricated_Insights].",
+            model="fake/model",
+            input_tokens=10,
+            output_tokens=10,
+        ),
+    )
+    mixed = ask_mod.ask_corpus("zephyr intake calibration", topic="refusal", config=config)
+    assert mixed.answer_path is None
+    assert "unknown source" in mixed.answer_refused_reason
+    assert mixed.sources == ["cited_Insights"]
+    assert mixed.citation_sections == {"cited_Insights": "Zephyr Intake"}
+    assert mixed.citation_sections_delivered == ["cited_Insights"]
+    assert "uncited_Insights" not in mixed.citation_sections
+
+    # 2. No-coverage answer citing a valid source refuses write and preserves cited section.
+    monkeypatch.setattr(
+        ask_mod,
+        "llm_call",
+        lambda *_a, **_k: SimpleNamespace(
+            text="The corpus does not cover this beyond [cited_Insights].",
+            model="fake/model",
+            input_tokens=10,
+            output_tokens=10,
+        ),
+    )
+    no_cov = ask_mod.ask_corpus("zephyr intake calibration", topic="refusal", config=config)
+    assert no_cov.answer_path is None
+    assert "does not cover" in no_cov.answer_refused_reason
+    assert no_cov.sources == ["cited_Insights"]
+    assert no_cov.citation_sections == {"cited_Insights": "Zephyr Intake"}
+    assert no_cov.citation_sections_delivered == ["cited_Insights"]
+    assert not (config.topic_dir("refusal") / "answers").exists()

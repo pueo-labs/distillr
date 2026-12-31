@@ -671,3 +671,197 @@ def test_mcp_ask_preserves_retrieval_section_mapping(
             assert refusal.get("data") is None
 
     asyncio.run(_exercise())
+
+
+@pytest.mark.parametrize("profile", ["lean", "full"])
+def test_mcp_and_cli_ask_real_corpus_citation_section_parity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile: str
+) -> None:
+    """Exercise the real ask pipeline end-to-end across CLI and lean/full MCP (#181)."""
+    from types import SimpleNamespace
+
+    from typer.testing import CliRunner
+
+    from distill.cli import app as cli_app
+    from distill.library.paths import extract_frontmatter
+    from distill.pipeline import ask as ask_mod
+    from distill.pipeline.citation_refs import artifact_citation_handles
+
+    config = DistillConfig(distill_output_dir=tmp_path / "library")
+    topic_dir = config.topic_dir("parity")
+    filler = "General archival context line for spacing. " * 320
+
+    cedar_path = topic_dir / "papers" / "cedar" / "Shared_Insights.md"
+    alder_path = topic_dir / "papers" / "alder" / "Shared_Insights.md"
+    note_path = topic_dir / "papers" / "note" / "Note_Insights.md"
+    log_path = topic_dir / "papers" / "log" / "Log_Insights.md"
+    private_path = topic_dir / "papers" / "private" / "Private_Insights.md"
+    for p in (cedar_path, alder_path, note_path, log_path, private_path):
+        p.parent.mkdir(parents=True, exist_ok=True)
+
+    cedar_path.write_text(
+        "# Cedar Report\n\n## Intro\n\n"
+        + filler
+        + "\n\n## Zephyr Intake\n\n"
+        + "zephyr turbine intake calibration reached 11 units. " * 25,
+        encoding="utf-8",
+    )
+    alder_path.write_text(
+        "# Alder Report\n\n## Intro\n\n"
+        + filler
+        + "\n\n## Zephyr Exit\n\n"
+        + "zephyr turbine exit calibration reached 22 units. " * 25,
+        encoding="utf-8",
+    )
+    note_path.write_text(
+        "# Short Note\n\nBrief zephyr turbine calibration summary of 33 units.\n",
+        encoding="utf-8",
+    )
+    log_path.write_text(
+        "Telemetry log head entry for zephyr turbine calibration reached 44 units.\n\n"
+        + filler
+        + "\n",
+        encoding="utf-8",
+    )
+    private_path.write_text(
+        "# Uncited Record\n\n## Intro\n\n"
+        + filler
+        + "\n\n## Private Secret\n\n"
+        + "zephyr turbine footnote 55 units. " * 10,
+        encoding="utf-8",
+    )
+
+    rel_paths = [
+        "topics/parity/papers/cedar/Shared_Insights.md",
+        "topics/parity/papers/alder/Shared_Insights.md",
+        "topics/parity/papers/note/Note_Insights.md",
+        "topics/parity/papers/log/Log_Insights.md",
+        "topics/parity/papers/private/Private_Insights.md",
+    ]
+    handles = artifact_citation_handles(rel_paths)
+    cedar_h = handles[rel_paths[0]]
+    alder_h = handles[rel_paths[1]]
+    note_h = handles[rel_paths[2]]
+    log_h = handles[rel_paths[3]]
+    private_h = handles[rel_paths[4]]
+    assert cedar_h != alder_h
+    assert cedar_h.startswith("Shared_Insights_")
+    assert alder_h.startswith("Shared_Insights_")
+
+    expected_ok_sections = {
+        cedar_h: "Zephyr Intake",
+        alder_h: "Zephyr Exit",
+        note_h: "full artifact",
+        log_h: "document head",
+    }
+
+    monkeypatch.setenv("DISTILL_MCP_PROFILE", profile)
+    monkeypatch.delenv("DISTILL_MCP_READ_ONLY", raising=False)
+    monkeypatch.setattr("distill.mcp.server._config", lambda: config)
+    monkeypatch.setattr("distill.mcp.tools.ask.model_available", lambda workload: True)
+    monkeypatch.setattr("distill.commands.ask.get_config", lambda: config)
+    monkeypatch.setattr("distill.commands.ask._require_model", lambda workload: None)
+    monkeypatch.setattr(ask_mod, "run_verify_hook", lambda *_a, **_k: None)
+
+    ok_answer = (
+        f"Intake is 11 [{cedar_h}], exit is 22 [{alder_h}], "
+        f"note is 33 [{note_h}], and head is 44 [{log_h}]."
+    )
+    monkeypatch.setattr(
+        ask_mod,
+        "llm_call",
+        lambda *_a, **_k: SimpleNamespace(
+            text=ok_answer, model="fake/local", input_tokens=10, output_tokens=10
+        ),
+    )
+
+    # 1. CLI execution on the real corpus.
+    runner = CliRunner()
+    cli_res = runner.invoke(
+        cli_app,
+        ["ask", "zephyr turbine calibration", "--topic", "parity"],
+    )
+    assert cli_res.exit_code == 0, cli_res.output
+    cli_flat = " ".join(cli_res.output.split())
+    assert "Zephyr Intake" in cli_flat
+    assert "Zephyr Exit" in cli_flat
+    assert "document head" in cli_flat
+    assert "full artifact" not in cli_flat
+    assert "Private Secret" not in cli_flat
+
+    # 2. Native MCP v2 execution (lean & full) on the same real corpus.
+    tools = asyncio.run(mcp.list_tools())
+    schemas = {tool.name: tool.output_schema for tool in tools if tool.output_schema}
+
+    async def _exercise_real() -> None:
+        async with Client(mcp) as client:
+            ok = await _validate_call(
+                client,
+                schemas,
+                "ask",
+                {"topic": "parity", "question": "zephyr turbine calibration"},
+                expect_error=False,
+            )
+            assert ok["outcome"] == "ok"
+            assert ok["data"]["citation_sections"] == expected_ok_sections
+            assert ok["data"]["citation_sections_withheld_count"] == 0
+            assert private_h not in ok["data"]["citation_sections"]
+            assert "Private Secret" not in json.dumps(ok)
+
+            saved_answer = config.library_dir / ok["data"]["answer_path"]
+            fm = extract_frontmatter(saved_answer.read_text(encoding="utf-8"))
+            assert json.loads(fm["citation_sections"]) == expected_ok_sections
+
+            # 3. Refused mixed valid + unknown citation: keeps valid cited section, no write.
+            before_answers = set((topic_dir / "answers").glob("*.md"))
+            monkeypatch.setattr(
+                ask_mod,
+                "llm_call",
+                lambda *_a, **_k: SimpleNamespace(
+                    text=f"Claim [{cedar_h}, unknown_handle].",
+                    model="fake/local",
+                    input_tokens=10,
+                    output_tokens=10,
+                ),
+            )
+            refused_mixed = await _validate_call(
+                client,
+                schemas,
+                "ask",
+                {"topic": "parity", "question": "zephyr turbine calibration mixed"},
+                expect_error=True,
+            )
+            assert refused_mixed["outcome"] == "refused"
+            assert refused_mixed["data"]["sources"] == [cedar_h]
+            assert refused_mixed["data"]["citation_sections"] == {cedar_h: "Zephyr Intake"}
+            assert refused_mixed["data"]["citation_sections_withheld_count"] == 0
+            assert refused_mixed["data"]["answer_path"] == ""
+            assert "unknown_handle" not in refused_mixed["data"]["citation_sections"]
+            assert "Private Secret" not in json.dumps(refused_mixed)
+            assert set((topic_dir / "answers").glob("*.md")) == before_answers
+
+            # 4. Refused bare ambiguous duplicate handle: empty section map, no write.
+            monkeypatch.setattr(
+                ask_mod,
+                "llm_call",
+                lambda *_a, **_k: SimpleNamespace(
+                    text="Ambiguous claim [Shared_Insights].",
+                    model="fake/local",
+                    input_tokens=10,
+                    output_tokens=10,
+                ),
+            )
+            refused_ambig = await _validate_call(
+                client,
+                schemas,
+                "ask",
+                {"topic": "parity", "question": "zephyr turbine calibration ambig"},
+                expect_error=True,
+            )
+            assert refused_ambig["outcome"] == "refused"
+            assert refused_ambig["data"]["sources"] == []
+            assert refused_ambig["data"]["citation_sections"] == {}
+            assert refused_ambig["data"]["citation_sections_withheld_count"] == 0
+            assert set((topic_dir / "answers").glob("*.md")) == before_answers
+
+    asyncio.run(_exercise_real())

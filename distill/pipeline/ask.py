@@ -542,6 +542,8 @@ def ask_corpus(
         )
     answer_citations = extract_source_citations(answer)
     cited = [citation for citation in answer_citations if citation in stems]
+    cited_sections = {s: sections[s] for s in cited if s in sections}
+    cited_delivered = [s for s in cited if s in delivered_section_handles]
     if _looks_like_no_coverage(answer):
         refusal = "answer states the corpus does not cover the question; nothing to write"
         return AskResult(
@@ -552,6 +554,9 @@ def ask_corpus(
             answer_refused_reason=refusal,
             save_refused_reason=refusal if save else "",
             estimated_cost=projected_cost,
+            queries_used=queries_used,
+            citation_sections=cited_sections,
+            citation_sections_delivered=cited_delivered,
         )
     citation_refusal = citation_refusal_reason(
         answer_citations,
@@ -569,6 +574,9 @@ def ask_corpus(
             answer_refused_reason=citation_refusal,
             save_refused_reason=citation_refusal if save else "",
             estimated_cost=projected_cost,
+            queries_used=queries_used,
+            citation_sections=cited_sections,
+            citation_sections_delivered=cited_delivered,
         )
 
     slug = slugify_title(question, source_id="ask")
