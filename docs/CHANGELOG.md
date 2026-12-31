@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.20.31 (2026-12-31)
+
 ### Added
 
 - **Immutable GitHub file (`blob`) and bounded tree evidence (`#186`)**:
