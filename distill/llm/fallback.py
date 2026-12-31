@@ -30,6 +30,8 @@ def fallback_target(
     """Return the configured fallback for a credit or auth failure, if eligible."""
     if not config.fallback_provider or not config.fallback_model:
         return None
+    if failed_provider == "llamacpp":
+        return None
     if config.fallback_provider == failed_provider:
         return None
     if not is_credit_or_auth_error(exc):

@@ -504,11 +504,23 @@ def _ingest_github(
             limit={"kind": "github_fetch"},
         )
     console.print("")
-    console.print(
-        f"  [green]Repo[/green]      "
-        f"{result.repo_path.relative_to(config.library_dir)} "
-        f"[dim]({result.record.stars:,} stars)[/dim]"
-    )
+    rel_receipt = result.repo_path.relative_to(config.library_dir)
+    if result.kind == "blob" and result.blob_record is not None:
+        blob = result.blob_record
+        console.print(
+            f"  [green]Repo file[/green] {rel_receipt} "
+            f"[dim]({blob.commit_sha[:12]}:{blob.path}, {blob.size_bytes:,} bytes)[/dim]"
+        )
+    elif result.kind == "tree" and result.tree_record is not None:
+        tree = result.tree_record
+        console.print(
+            f"  [green]Repo tree[/green] {rel_receipt} "
+            f"[dim]({len(tree.entries):,} entries, {tree.total_bytes:,} bytes)[/dim]"
+        )
+    elif result.record is not None:
+        console.print(
+            f"  [green]Repo[/green]      {rel_receipt} [dim]({result.record.stars:,} stars)[/dim]"
+        )
     if result.insights_path:
         console.print(
             f"  [green]Insights[/green]  {result.insights_path.relative_to(config.library_dir)}"

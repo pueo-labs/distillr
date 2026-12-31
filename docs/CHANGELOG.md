@@ -9,11 +9,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Immutable GitHub file (`blob`) and bounded tree evidence (`#186`)**:
+  `distill/ingestors/github/fetch.py` and `distill/pipeline/analysis/repo.py`
+  now preserve exact `repo` vs `blob` vs `tree` URL intent instead of silently
+  downgrading deep links to a repository README. Pinned and unambiguously
+  resolved `blob` URLs capture exact file content (literal UTF-8 Markdown,
+  TeX, Lean, or source text, or bounded PDF text extraction alongside preserved
+  exact raw PDF bytes) with commit SHA, Git blob OID, acquired byte SHA-256,
+  media type, license, locator, and limitations; unsupported binary files hold
+  without analysis. `tree` URLs emit a read-only single-level collection
+  preview with entry counts, sizes, and unsupported/binary flags without
+  recursive downloads or LLM calls. Root-repository overview behavior remains
+  separate and unchanged.
+- **Opt-in owned local `llama.cpp` provider (`#187`)**: added separate native
+  `llamacpp` provider identity (`distill/llm/llamacpp_admission.py`,
+  `distill/llm/providers/llamacpp.py`) gated on an explicit, non-expired
+  `llamacpp-admission.v1` receipt (`LLAMACPP_ADMISSION_RECEIPT`) binding
+  strict loopback endpoint, exact resident model ID, local executable and all
+  GGUF shard SHA-256 digests, local process PID/epoch, single physical slot
+  (`max_slots=1`), context/output bounds, and native `/props` + `/v1/models`
+  probes with `trust_env=False` and `follow_redirects=False`. Wired through
+  `cost_policy`, `router`, runtime-bound `provider_cache`, `doctor`, and
+  text-only enforcement (`call_execution` refuses image-bearing requests without
+  dropping frames or falling back). Offline fixture gate tests pass; live
+  held-out proof on physical hardware remains a separate authorized gate.
+
 - The [offline ask order experiment](performance/ask-retrieval-147.md#does-order-hide-the-exception) records paired scripted outcomes in Markdown and checks every adjacent triple at each position in 120 orders.
 
 - Offline ask retrieval now reports per-question ranks, selected paths and visible evidence. A [separate limitation and decision evaluation](performance/ask-retrieval-147.md) distinguishes missed evidence from a missing source. Ranked content must still match its snapshot to earn excerpt credit. No change to ask defaults.
 
 ### Fixed
+
+- **MCP and CLI `ask` refusal citation-section parity (`#181`)**: `ask_corpus`
+  in `distill/pipeline/ask.py` now preserves cited-only `citation_sections`,
+  `citation_sections_delivered`, and `queries_used` on citation and no-coverage
+  refusals without leaking uncited or unknown handles, completing end-to-end
+  real-corpus parity across CLI and lean/full MCP v2 alongside `#185`.
 
 - MCP command history now records returned errors and refusals instead of
   counting them as successful calls. Specific budget outcomes and existing

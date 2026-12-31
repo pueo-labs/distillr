@@ -26,6 +26,7 @@ from distill._version import get_version as _get_version
 from distill.commands._diagnostics import print_diagnostic
 from distill.commands._doctor_data import corpus_library_stats as _corpus_library_stats
 from distill.commands._doctor_report import (
+    _cost_mode_warnings,
     _doctor_adapter_report,
     _doctor_catalog_freshness_warnings,
     _doctor_local_inference_section,
@@ -39,6 +40,7 @@ from distill.commands._doctor_report import (
 from distill.commands._helpers import _complete_topics, get_config
 from distill.config import DistillConfig
 from distill.doctor.checks import (
+    check_llamacpp_readiness,
     check_lmstudio_models,
     check_ollama_model_readiness,
     check_ollama_status,
@@ -72,34 +74,6 @@ __all__ = [
 _check_lmstudio_models = check_lmstudio_models
 _check_ollama_status = check_ollama_status
 _doctor_validate_key = doctor_validate_key
-
-
-def _configured_metered_api_keys(config: DistillConfig) -> list[str]:
-    keys: list[str] = []
-    if config.xai_api_key.get_secret_value().strip():
-        keys.append("XAI_API_KEY")
-    if config.gemini_api_key.get_secret_value().strip():
-        keys.append("GEMINI_API_KEY")
-    if config.anthropic_api_key.get_secret_value().strip():
-        keys.append("ANTHROPIC_API_KEY")
-    if config.openai_api_key.get_secret_value().strip():
-        keys.append("OPENAI_API_KEY")
-    if config.openrouter_api_key.get_secret_value().strip():
-        keys.append("OPENROUTER_API_KEY")
-    return keys
-
-
-def _cost_mode_warnings(config: DistillConfig) -> list[str]:
-    if config.distill_cost_mode != "auto":
-        return []
-    keys = _configured_metered_api_keys(config)
-    if not keys:
-        return []
-    return [
-        "Cost mode is auto and metered API keys are configured: "
-        f"{', '.join(keys)}. Commands may use API-billed routes; pass "
-        "`--cost-mode no-metered` or set `DISTILL_COST_MODE=no-metered` to fail closed."
-    ]
 
 
 def _router_config(config: DistillConfig) -> RouterConfig:
@@ -154,7 +128,9 @@ def _configured_analysis_readiness(
         return (provider, "", False)
     try:
         router.validate_config("analysis")
-    except (ConfigurationError, CostPolicyError):
+    except (ConfigurationError, CostPolicyError) as exc:
+        if provider == "llamacpp" and readiness_warnings is not None:
+            readiness_warnings.append(str(exc))
         return (provider, model, False)
     if provider == "ollama":
         if ollama_status != "running" or model not in ollama_models:
@@ -165,6 +141,11 @@ def _configured_analysis_readiness(
         return (provider, model, proof_status == "ready")
     if provider == "lmstudio":
         return (provider, model, lmstudio_status == "running" and model in lmstudio_models)
+    if provider == "llamacpp":
+        status, models, detail = check_llamacpp_readiness(expected_model=model)
+        if status != "running" and readiness_warnings is not None and detail:
+            readiness_warnings.append(detail)
+        return (provider, model, status == "running" and model in models)
     return (
         provider,
         model,
@@ -177,6 +158,9 @@ def _local_model_inventory(
     provider: str,
 ) -> tuple[str, list[str]]:
     """Probe only endpoints whose topology is proven loopback."""
+    if provider == "llamacpp":
+        status, models, _detail = check_llamacpp_readiness()
+        return (status, models)
     if classify_provider(provider) != "local":
         status = "blocked" if config.distill_cost_mode == "no-metered" else "untrusted"
         return (status, [])
@@ -438,6 +422,7 @@ def doctor(  # noqa: C901 - legacy, will refactor
         profile = detect_hardware()
         ollama_status, ollama_models = _local_model_inventory(config, "ollama")
         lmstudio_status, lmstudio_models = _local_model_inventory(config, "lmstudio")
+        llamacpp_status, llamacpp_models = _local_model_inventory(config, "llamacpp")
         configured_provider, configured_model, configured_route_ready = (
             _configured_analysis_readiness(
                 config,
@@ -487,6 +472,8 @@ def doctor(  # noqa: C901 - legacy, will refactor
             "ollama_models": ollama_models,
             "lmstudio_status": lmstudio_status,
             "lmstudio_models": lmstudio_models,
+            "llamacpp_status": llamacpp_status,
+            "llamacpp_models": llamacpp_models,
             "configured_provider": local_provider,
             "configured_model": local_model,
             "configured_model_ready": local_model_ready,

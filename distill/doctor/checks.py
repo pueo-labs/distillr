@@ -764,3 +764,29 @@ def check_lmstudio_models() -> tuple[str, list[str]]:
         return ("running", _parse_lmstudio_models(bytes(raw)))
     except Exception:
         return ("unavailable", [])
+
+
+def check_llamacpp_readiness(expected_model: str = "") -> tuple[str, list[str], str]:
+    """Verify opt-in owned llama.cpp readiness without probing unconfigured hosts."""
+    import os
+
+    from distill.llm.llamacpp_admission import (
+        LLAMACPP_ENDPOINT_ENV,
+        LLAMACPP_RECEIPT_ENV,
+        LlamaCppAdmissionError,
+        verify_llamacpp_admission,
+    )
+
+    has_receipt = bool(os.environ.get(LLAMACPP_RECEIPT_ENV, "").strip())
+    has_endpoint = bool(os.environ.get(LLAMACPP_ENDPOINT_ENV, "").strip())
+    if not has_receipt and not has_endpoint and not expected_model:
+        return ("not_configured", [], "")
+    try:
+        verified = verify_llamacpp_admission(expected_model=expected_model)
+    except LlamaCppAdmissionError as exc:
+        return ("unverified", [], str(exc))
+    detail = (
+        f"ctx={verified.context_window}, slots={verified.total_slots}, "
+        f"receipt={verified.receipt.receipt_sha256[:12]}"
+    )
+    return ("running", [verified.model_id], detail)

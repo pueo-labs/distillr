@@ -119,6 +119,7 @@ ROUTABLE_PROVIDERS: tuple[str, ...] = (
     "openrouter",
     "ollama",
     "lmstudio",
+    "llamacpp",
     "agent",
 )
 
@@ -129,6 +130,7 @@ PROVIDER_HELP: dict[str, str] = {
     "openrouter": "OpenRouter multi-model API (metered opt-in)",
     "ollama": "Local Ollama server (loopback)",
     "lmstudio": "Local LM Studio server (loopback)",
+    "llamacpp": "Owned local llama.cpp server (loopback, admission receipt required)",
     "agent": "Deferred host-session worker (host-managed billing)",
 }
 
@@ -140,6 +142,7 @@ PROVIDER_KEY_REQUIREMENTS: dict[str, tuple[str | None, str | None]] = {
     "agent": (None, None),
     "ollama": (None, None),
     "lmstudio": (None, None),
+    "llamacpp": (None, None),
 }
 
 DEFAULT_MODEL_FOR_PROVIDER: dict[str, str] = {

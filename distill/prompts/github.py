@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from distill.prompts.shared import UNTRUSTED_CONTENT_RULES
 
-__all__ = ["repo_insight_prompt"]
+__all__ = ["repo_blob_insight_prompt", "repo_insight_prompt"]
 
 
 def repo_insight_prompt(
@@ -82,3 +82,49 @@ versus the project's self-description.
 
 Ground every claim in the provided material. Do not browse, do not infer
 beyond it, and do not import outside knowledge about this project."""
+
+
+def repo_blob_insight_prompt(
+    *,
+    full_name: str,
+    url: str,
+    metadata_block: str,
+    content: str,
+) -> str:
+    """Single-pass extraction prompt for one pinned GitHub repository file."""
+    return f"""You are extracting research evidence from one exact file inside a
+GitHub repository. Ground every statement strictly in the captured file and
+provenance block below. Never substitute repository-wide claims, uncaptured
+files, or outside knowledge.
+
+SECURITY: {UNTRUSTED_CONTENT_RULES}
+
+REPOSITORY: {full_name}
+URL: {url}
+
+PROVENANCE:
+{metadata_block}
+
+CAPTURED FILE CONTENT:
+{content}
+
+Generate a structured insight document with these sections:
+
+## Summary
+2-3 sentences describing what this specific file contains and its stated scope.
+
+## Key Claims & Structure
+Preserve exact identifiers, paths, theorem or section names, counts, versions,
+and stated qualifications from the file. Keep catalogue assertions, manuscript
+claims, formalization links, and independent verification clearly distinct.
+
+## Limitations & Scope
+State any recorded capture limitations (mutable ref, truncation, missing
+referenced artifacts) and any explicit scope boundaries stated in the file.
+
+## Confidence
+One short paragraph noting what is directly supported by this exact file versus
+what would require inspecting additional cited files or external verification.
+
+Ground every claim in the provided material. Do not browse, do not execute code
+or macros, and do not invent omitted content."""

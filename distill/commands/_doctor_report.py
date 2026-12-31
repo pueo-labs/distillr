@@ -20,6 +20,7 @@ from distill.llm.cost_policy import LOCAL_PROVIDER_NAMES, metered_api_spend_noti
 from distill.llm.provider_catalog import stale_provider_catalogs, upcoming_catalog_notices
 
 __all__ = [
+    "_cost_mode_warnings",
     "_doctor_adapter_report",
     "_doctor_adapter_support_statement",
     "_doctor_catalog_freshness_warnings",
@@ -27,6 +28,30 @@ __all__ = [
     "_local_route_availability_report",
     "_render_catalog_freshness_section",
 ]
+
+
+def _configured_metered_api_keys(config: DistillConfig) -> list[str]:
+    pairs = (
+        ("XAI_API_KEY", config.xai_api_key),
+        ("GEMINI_API_KEY", config.gemini_api_key),
+        ("ANTHROPIC_API_KEY", config.anthropic_api_key),
+        ("OPENAI_API_KEY", config.openai_api_key),
+        ("OPENROUTER_API_KEY", config.openrouter_api_key),
+    )
+    return [name for name, secret in pairs if secret.get_secret_value().strip()]
+
+
+def _cost_mode_warnings(config: DistillConfig) -> list[str]:
+    if config.distill_cost_mode != "auto":
+        return []
+    keys = _configured_metered_api_keys(config)
+    if not keys:
+        return []
+    return [
+        "Cost mode is auto and metered API keys are configured: "
+        f"{', '.join(keys)}. Commands may use API-billed routes; pass "
+        "`--cost-mode no-metered` or set `DISTILL_COST_MODE=no-metered` to fail closed."
+    ]
 
 
 def _doctor_catalog_freshness_warnings(*, as_of: date | None = None) -> list[str]:
@@ -319,6 +344,16 @@ def _doctor_local_inference_section(  # noqa: C901
         console.print("  LM Studio:  [yellow]not probed (non-loopback endpoint)[/yellow]")
     else:
         console.print("  LM Studio:  [dim]not running[/dim]")
+
+    llamacpp_status, llamacpp_models = _local_model_inventory(config, "llamacpp")
+    if llamacpp_status == "running":
+        console.print(
+            f"  llama.cpp:  [green]running[/green]  [dim]({len(llamacpp_models)} model(s), admitted)[/dim]"
+        )
+        for model in llamacpp_models[:5]:
+            console.print(f"              [dim]  {escape(model)}[/dim]")
+    elif llamacpp_status == "unverified":
+        console.print("  llama.cpp:  [yellow]unverified (admission receipt required)[/yellow]")
 
     readiness_warnings: list[str] = []
     route_provider, route_model, route_ready = _configured_analysis_readiness(

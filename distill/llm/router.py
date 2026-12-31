@@ -29,7 +29,12 @@ from distill.llm.model_policy import (
     model_lifecycle_refusal,
     xai_media_generation_refusal,
 )
-from distill.llm.provider_cache import build_openrouter, provider_cache_key
+from distill.llm.provider_cache import (
+    build_provider_instance,
+    llamacpp_runtime_binding,
+    provider_cache_key,
+    validate_llamacpp_route,
+)
 from distill.llm.provider_catalog import PROVIDER_KEY_REQUIREMENTS
 from distill.llm.run_context import current_run_id
 from distill.llm.types import LLM_Response, UsageTracker
@@ -249,19 +254,13 @@ class RouterConfig(BaseSettings):
         ):
             raise ConfigurationError("The configured model identifier is invalid.")
 
-        if provider_name in {"ollama", "lmstudio"} and not self.has_explicit_local_model(
-            workload_tag
-        ):
-            raise ConfigurationError(
-                f"Provider '{provider_name}' requires an explicit local model. "
-                "Set DISTILL_MODEL to the exact installed model identifier, or configure "
-                "the matching workload or tier model."
-            )
+        if provider_name in LOCAL_PROVIDER_NAMES:
+            self._validate_local_route(provider_name, model_id, workload_tag)
 
         if provider_name == "openai":
             raise ConfigurationError(
                 f"Provider '{provider_name}' is not implemented yet. "
-                "Use xai, gemini, anthropic, openrouter, agent, ollama, or lmstudio."
+                "Use xai, gemini, anthropic, openrouter, agent, ollama, lmstudio, or llamacpp."
             )
 
         if provider_name == "openrouter":
@@ -299,6 +298,16 @@ class RouterConfig(BaseSettings):
         if provider_name == "xai" and is_xai_media_generation_model(model_id):
             raise ConfigurationError(xai_media_generation_refusal(model_id))
 
+    def _validate_local_route(self, provider_name: str, model_id: str, workload_tag: str) -> None:
+        if not self.has_explicit_local_model(workload_tag):
+            raise ConfigurationError(
+                f"Provider '{provider_name}' requires an explicit local model. "
+                "Set DISTILL_MODEL to the exact installed model identifier, or configure "
+                "the matching workload or tier model."
+            )
+        if provider_name == "llamacpp":
+            _validate_llamacpp_route(model_id)
+
     def has_explicit_local_model(self, workload_tag: str) -> bool:
         """Return whether local routing selected a model supplied by the operator."""
         if self.model.strip():
@@ -334,6 +343,13 @@ _provider_cache: dict[str, Any] = {}
 _provider_cache_lock = threading.RLock()
 
 
+def _validate_llamacpp_route(model_id: str) -> None:
+    try:
+        validate_llamacpp_route(model_id, local_provider_endpoint("llamacpp"))
+    except RuntimeError as exc:
+        raise ConfigurationError(str(exc)) from exc
+
+
 def _validated_local_endpoint(provider_name: str, config: RouterConfig) -> str:
     """Snapshot and validate one local-provider endpoint before construction."""
 
@@ -357,6 +373,12 @@ def _validated_local_endpoint(provider_name: str, config: RouterConfig) -> str:
 def _get_provider(provider_name: str, config: RouterConfig) -> Any:
     """Map *provider_name* to a Provider instance, caching per route identity."""
     local_endpoint = _validated_local_endpoint(provider_name, config)
+    runtime_binding = ""
+    if provider_name == "llamacpp":
+        try:
+            runtime_binding = llamacpp_runtime_binding()
+        except RuntimeError as exc:
+            raise ConfigurationError(str(exc)) from exc
     cache_key = provider_cache_key(
         provider_name,
         ops_dir=config.ops_dir,
@@ -366,49 +388,22 @@ def _get_provider(provider_name: str, config: RouterConfig) -> Any:
         openrouter_api_key=config.openrouter_api_key,
         openrouter_zdr=config.openrouter_zdr,
         local_endpoint=local_endpoint,
+        runtime_binding=runtime_binding,
     )
     with _provider_cache_lock:
         if cache_key in _provider_cache:
             return _provider_cache[cache_key]
-
-        provider: Any
-        if provider_name == "xai":
-            from distill.llm.providers.grok import GrokProvider
-
-            provider = GrokProvider(config.xai_api_key)
-        elif provider_name == "gemini":
-            from distill.llm.providers.gemini import GeminiProvider
-
-            provider = GeminiProvider(config.gemini_api_key)
-        elif provider_name == "anthropic":
-            from distill.llm.providers.anthropic import AnthropicProvider
-
-            provider = AnthropicProvider(config.anthropic_api_key)
-        elif provider_name == "openrouter":
-            provider = build_openrouter(config.openrouter_api_key, zdr=config.openrouter_zdr)
-        elif provider_name == "agent":
-            from distill.llm.providers.agent import AgentProvider
-
-            provider = AgentProvider(config.ops_dir)
-        elif provider_name == "openai":
-            raise ConfigurationError(
-                f"Provider '{provider_name}' is not implemented yet. "
-                "Use xai, gemini, anthropic, openrouter, agent, ollama, or lmstudio."
-            )
-        elif provider_name == "ollama":
-            from distill.llm.providers.ollama import OllamaProvider
-
-            provider = OllamaProvider(base_url=local_endpoint)
-        elif provider_name == "lmstudio":
-            from distill.llm.providers.lmstudio import LMStudioProvider
-
-            provider = LMStudioProvider(base_url=local_endpoint)
-        else:
-            valid = "xai, gemini, anthropic, openrouter, agent, ollama, lmstudio"
-            raise ConfigurationError(
-                f"Unknown provider '{provider_name}'. Valid providers: {valid}"
-            )
-
+        provider = build_provider_instance(
+            provider_name,
+            ops_dir=config.ops_dir,
+            xai_api_key=config.xai_api_key,
+            gemini_api_key=config.gemini_api_key,
+            anthropic_api_key=config.anthropic_api_key,
+            openrouter_api_key=config.openrouter_api_key,
+            openrouter_zdr=config.openrouter_zdr,
+            local_endpoint=local_endpoint,
+            config_error_cls=ConfigurationError,
+        )
         _provider_cache[cache_key] = provider
         return provider
 

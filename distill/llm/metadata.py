@@ -94,7 +94,7 @@ CLOUD_CONTEXT_WINDOWS: dict[str, int] = {
     "qwen3.8-omni-flash": 1_000_000,
 }
 
-LOCAL_PROVIDERS: frozenset[str] = frozenset({"ollama", "lmstudio"})
+LOCAL_PROVIDERS: frozenset[str] = frozenset({"ollama", "lmstudio", "llamacpp"})
 
 # Default when cloud model is unknown
 DEFAULT_CONTEXT_WINDOW: int = 4096
