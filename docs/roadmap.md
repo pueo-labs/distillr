@@ -68,6 +68,13 @@ does not independently schedule releases.
   pricing/retirement notices (`#78`), refreshed `uv.lock` dependencies, and an
   offline Linux scale and workflow replay receipt
   ([`performance/linux-scale-0.20.30.md`](performance/linux-scale-0.20.30.md)).
+- `0.20.31` shipped MCP and CLI `ask` citation-section parity (`#181` closed),
+  immutable GitHub `blob` and bounded `tree` evidence preservation (`#186`),
+  the opt-in owned local `llama.cpp` backend with admission receipt and offline
+  fixture gate (`#187`), offline ask retrieval and 120-order position checks
+  (`#176`, `#178`, `#179`, `#180`), MCP error/refusal history recording,
+  offline withdrawal uncertainty preservation, and the `doctor` local next-step
+  fix (`#174`).
 - The expert-reviewed research-quality baseline and live multi-OS reference
   journeys remain open release gates ahead of `1.0.0rc1`.
 - The explicitly requested editorial consumer also has a standalone
