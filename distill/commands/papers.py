@@ -38,20 +38,20 @@ from distill.commands._learning import (
 )
 from distill.commands._paper_artifacts import PaperPublicationRefusedError
 from distill.commands._paper_artifacts import write_paper_artifacts as _write_paper_artifacts
-from distill.commands._paper_preview import _analysis_model_label as _analysis_model_label
 from distill.commands._paper_preview import (
-    _explicit_paid_override,
-    _finalize_preview,
-    _load_saved_shortlist,
-    _paper_route_preflight,
-    _preview_budget_boundary,
-    _render_converged_preview,
-    _render_saved_preview,
-    _save_preview_shortlist,
-    _shortlist_refusal,
+    analysis_model_label,
+    preview_cost_receipt,
+    print_replay_command,
 )
-from distill.commands._paper_preview import _preview_cost_receipt as _preview_cost_receipt
-from distill.commands._paper_preview import _print_replay_command as _print_replay_command
+from distill.commands._paper_preview import explicit_paid_override as _explicit_paid_override
+from distill.commands._paper_preview import finalize_preview as _finalize_preview
+from distill.commands._paper_preview import load_saved_shortlist as _load_saved_shortlist
+from distill.commands._paper_preview import paper_route_preflight as _paper_route_preflight
+from distill.commands._paper_preview import preview_budget_boundary as _preview_budget_boundary
+from distill.commands._paper_preview import render_converged_preview as _render_converged_preview
+from distill.commands._paper_preview import render_saved_preview as _render_saved_preview
+from distill.commands._paper_preview import save_preview_shortlist as _save_preview_shortlist
+from distill.commands._paper_preview import shortlist_refusal as _shortlist_refusal
 from distill.commands._paper_search import report_revision_candidates, report_search_coverage
 from distill.config import DistillConfig
 from distill.ingestors.net import NetworkError
@@ -96,6 +96,11 @@ if TYPE_CHECKING:
     from distill.pipeline.paper_shortlist import ShortlistStorageAdmission
 
 __all__ = ["paper", "papers", "register"]
+
+# Historical command-module names remain available to existing callers and tests.
+_analysis_model_label = analysis_model_label
+_preview_cost_receipt = preview_cost_receipt
+_print_replay_command = print_replay_command
 
 _apply_source_rigor = apply_source_rigor
 _display_ranked_papers = display_ranked_papers

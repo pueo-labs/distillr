@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from distill.pipeline.summary import RunSummary
 
 
-def _preview_cost_receipt(tracker: CostTracker) -> dict[str, object]:
+def preview_cost_receipt(tracker: CostTracker) -> dict[str, object]:
     """Report the recorded direct ledger without calling missing external prices zero."""
     host = sum(entry.provider_type == "host-managed" for entry in tracker.entries)
     unavailable = (
@@ -65,7 +65,7 @@ def _preview_cost_receipt(tracker: CostTracker) -> dict[str, object]:
     }
 
 
-def _finalize_preview(
+def finalize_preview(
     summary: RunSummary,
     tracker: CostTracker,
     admission: ShortlistStorageAdmission | None,
@@ -75,7 +75,7 @@ def _finalize_preview(
     """Record only through anchored storage, never the generic path-writing summary."""
     from distill.pipeline.paper_shortlist import PaperShortlistError, append_preview_cost_log
 
-    receipt = _preview_cost_receipt(tracker)
+    receipt = preview_cost_receipt(tracker)
     summary.set_metadata(preview_outcome=outcome)
     if getattr(tracker, "preview_budget_log_attempted", False):
         receipt["ledger_status"] = (
@@ -116,7 +116,7 @@ def _finalize_preview(
 
 
 @contextmanager
-def _preview_budget_boundary(
+def preview_budget_boundary(
     preview: bool,
     summary: RunSummary,
     tracker: CostTracker,
@@ -129,7 +129,7 @@ def _preview_budget_boundary(
         if not preview:
             raise
         summary.set_metadata(terminal="budget_exceeded")
-        actual = _finalize_preview(summary, tracker, admission, outcome="budget_exceeded")
+        actual = finalize_preview(summary, tracker, admission, outcome="budget_exceeded")
         if json_mode_active():
             emit_json_refusal(
                 reason="budget_exceeded",
@@ -143,7 +143,7 @@ def _preview_budget_boundary(
         raise typer.Exit(int(ExitCode.BUDGET_EXCEEDED)) from exc
 
 
-def _paper_route_preflight(
+def paper_route_preflight(
     router_config: RouterConfig, *, concepts_flag: bool
 ) -> tuple[bool, list[dict[str, object]]]:
     """Configuration-only preflight of possible ingest workloads; no generation."""
@@ -173,12 +173,12 @@ def _paper_route_preflight(
     return all(row["state"] == "configuration_passed" for row in routes), routes
 
 
-def _print_replay_command(argv: list[str]) -> None:
+def print_replay_command(argv: list[str]) -> None:
     """Keep exact copyable shell arguments on one physical output line."""
     console.print(shlex.join(argv), markup=False, highlight=False, soft_wrap=True)
 
 
-def _shortlist_refusal(message: str) -> None:
+def shortlist_refusal(message: str) -> None:
     if json_mode_active():
         emit_json_refusal(
             reason="config_error", error=message, phase="gate.config", action="papers"
@@ -188,7 +188,7 @@ def _shortlist_refusal(message: str) -> None:
     raise typer.Exit(int(ExitCode.CONFIG_ERROR))
 
 
-def _explicit_paid_override(ctx: typer.Context) -> bool:
+def explicit_paid_override(ctx: typer.Context) -> bool:
     root = ctx.find_root()
     source = root.get_parameter_source("cost_mode")
     value = root.params.get("cost_mode")
@@ -200,7 +200,7 @@ def _explicit_paid_override(ctx: typer.Context) -> bool:
     )
 
 
-def _analysis_model_label(router_config: RouterConfig) -> str:
+def analysis_model_label(router_config: RouterConfig) -> str:
     try:
         provider, model = router_config.resolve("analysis")
     except ConfigurationError:
@@ -208,7 +208,7 @@ def _analysis_model_label(router_config: RouterConfig) -> str:
     return f"{provider}/{model}"
 
 
-def _save_preview_shortlist(
+def save_preview_shortlist(
     config: DistillConfig,
     *,
     topic: str,
@@ -226,7 +226,7 @@ def _save_preview_shortlist(
         topic=topic,
         query=query,
         expansion_queries=expansion_queries,
-        model=_analysis_model_label(router_config),
+        model=analysis_model_label(router_config),
         ranked=ranked,
         search_receipts=search_receipts,
         cost_mode=router_config.cost_mode,
@@ -234,7 +234,7 @@ def _save_preview_shortlist(
     )
 
 
-def _load_saved_shortlist(config: DistillConfig, topic: str, shortlist_id: str):
+def load_saved_shortlist(config: DistillConfig, topic: str, shortlist_id: str):
     from distill.pipeline.paper_shortlist import (
         PaperShortlistError,
         load_library_last,
@@ -269,7 +269,7 @@ def _load_saved_shortlist(config: DistillConfig, topic: str, shortlist_id: str):
         raise typer.Exit(1) from exc
 
 
-def _render_saved_preview(
+def render_saved_preview(
     *,
     saved: PaperShortlist,
     ranked: list[RankedPaper],
@@ -316,7 +316,7 @@ def _render_saved_preview(
         if verify:
             command.extend(["--verify", verify])
     summary.set_metadata(shortlist_id=saved.id, shortlist_cost_policy=saved.cost_mode)
-    actual = _finalize_preview(summary, tracker, saved.storage_admission, outcome="selection_saved")
+    actual = finalize_preview(summary, tracker, saved.storage_admission, outcome="selection_saved")
     if actual["ledger_status"] != "persisted":
         message = "Preview selection saved, but current storage/accounting could not be confirmed; review before replay."
         if json_mode_active():
@@ -333,9 +333,9 @@ def _render_saved_preview(
     console.print(
         f"[dim]Saved shortlist {saved.id}. Recheck route readiness and replay the exact set:[/dim]"
     )
-    _print_replay_command(exact_argv)
+    print_replay_command(exact_argv)
     console.print("[dim]Or use the mutable latest pointer:[/dim]")
-    _print_replay_command(latest_argv)
+    print_replay_command(latest_argv)
     if json_mode_active():
         emit_json(
             {
@@ -369,7 +369,7 @@ def _render_saved_preview(
         )
 
 
-def _render_converged_preview(
+def render_converged_preview(
     summary: RunSummary,
     tracker: CostTracker,
     admission: ShortlistStorageAdmission | None,
@@ -377,7 +377,7 @@ def _render_converged_preview(
     search_receipts: tuple[SearchReceipt, ...],
 ) -> None:
     """Record a preview which found no new papers, without asserting currency."""
-    actual = _finalize_preview(summary, tracker, admission, outcome="no_new_papers")
+    actual = finalize_preview(summary, tracker, admission, outcome="no_new_papers")
     if json_mode_active():
         emit_json(
             {

@@ -16,7 +16,7 @@ class PaperShortlistError(Exception):
     """A saved paper shortlist is missing, stale, or unreadable."""
 
 
-def _revision(info: os.stat_result) -> tuple[int, int, int, int, int, int, int]:
+def revision(info: os.stat_result) -> tuple[int, int, int, int, int, int, int]:
     return (
         info.st_dev,
         info.st_ino,
@@ -28,12 +28,12 @@ def _revision(info: os.stat_result) -> tuple[int, int, int, int, int, int, int]:
     )
 
 
-def _node(info: os.stat_result) -> tuple[int, int]:
+def node(info: os.stat_result) -> tuple[int, int]:
     return info.st_dev, info.st_ino
 
 
 @dataclass
-class _DirectoryAnchor:
+class DirectoryAnchor:
     descriptors: list[int]
     names: list[str]
     identities: list[tuple[int, int]]
@@ -45,22 +45,22 @@ class _DirectoryAnchor:
 
     def verify(self) -> None:
         root = self.filesystem_root.lstat()
-        if not stat.S_ISDIR(root.st_mode) or _node(root) != self.identities[0]:
+        if not stat.S_ISDIR(root.st_mode) or node(root) != self.identities[0]:
             raise PaperShortlistError("Shortlist filesystem root changed")
         for index, descriptor in enumerate(self.descriptors):
             opened = os.fstat(descriptor)
-            if not stat.S_ISDIR(opened.st_mode) or _node(opened) != self.identities[index]:
+            if not stat.S_ISDIR(opened.st_mode) or node(opened) != self.identities[index]:
                 raise PaperShortlistError("Shortlist directory descriptor changed")
             if index:
                 current = os.stat(
                     self.names[index - 1], dir_fd=self.descriptors[index - 1], follow_symlinks=False
                 )
-                if not stat.S_ISDIR(current.st_mode) or _node(current) != self.identities[index]:
+                if not stat.S_ISDIR(current.st_mode) or node(current) != self.identities[index]:
                     raise PaperShortlistError("Shortlist ancestor changed during I/O")
 
 
-def _directory_entry_stat(
-    anchor: _DirectoryAnchor,
+def directory_entry_stat(
+    anchor: DirectoryAnchor,
     name: str,
     *,
     create: bool,
@@ -90,7 +90,7 @@ def _directory_entry_stat(
     return initial
 
 
-def _read_at(path: Path, parent: _DirectoryAnchor, max_bytes: int) -> bytes:
+def read_at(path: Path, parent: DirectoryAnchor, max_bytes: int) -> bytes:
     """Bounded regular-file read anchored to the observed ancestor chain."""
     parent.verify()
     initial = os.stat(path.name, dir_fd=parent.fd, follow_symlinks=False)
@@ -105,7 +105,7 @@ def _read_at(path: Path, parent: _DirectoryAnchor, max_bytes: int) -> bytes:
     )
     try:
         opened = os.fstat(descriptor)
-        if not stat.S_ISREG(opened.st_mode) or _revision(opened) != _revision(initial):
+        if not stat.S_ISREG(opened.st_mode) or revision(opened) != revision(initial):
             raise PaperShortlistError("Shortlist file changed during open")
         parent.verify()
         raw = bytearray()
@@ -120,9 +120,9 @@ def _read_at(path: Path, parent: _DirectoryAnchor, max_bytes: int) -> bytes:
         if (
             not stat.S_ISREG(final.st_mode)
             or len(raw) != initial.st_size
-            or _revision(final) != _revision(initial)
-            or _revision(os.stat(path.name, dir_fd=parent.fd, follow_symlinks=False))
-            != _revision(initial)
+            or revision(final) != revision(initial)
+            or revision(os.stat(path.name, dir_fd=parent.fd, follow_symlinks=False))
+            != revision(initial)
         ):
             raise PaperShortlistError("Shortlist file changed during read")
         parent.verify()
@@ -132,8 +132,8 @@ def _read_at(path: Path, parent: _DirectoryAnchor, max_bytes: int) -> bytes:
 
 
 @contextlib.contextmanager
-def _staged_file(
-    parent: _DirectoryAnchor,
+def staged_file(
+    parent: DirectoryAnchor,
     content: bytes,
     *,
     allow_consumed: bool = False,
@@ -154,7 +154,7 @@ def _staged_file(
     )
     identity: tuple[int, int] | None = None
     try:
-        identity = _node(os.fstat(descriptor))
+        identity = node(os.fstat(descriptor))
         remaining = memoryview(content)
         while remaining:
             written = os.write(descriptor, remaining)
@@ -167,9 +167,9 @@ def _staged_file(
             not stat.S_ISREG(complete.st_mode)
             or complete.st_nlink != 1
             or complete.st_size != len(content)
-            or _node(complete) != identity
-            or _revision(os.stat(temporary, dir_fd=parent.fd, follow_symlinks=False))
-            != _revision(complete)
+            or node(complete) != identity
+            or revision(os.stat(temporary, dir_fd=parent.fd, follow_symlinks=False))
+            != revision(complete)
         ):
             raise PaperShortlistError("Shortlist staging file changed")
         parent.verify()
@@ -187,6 +187,6 @@ def _staged_file(
                         "Immutable shortlist staging path disappeared"
                     ) from exc
             else:
-                if _node(current) != identity:
+                if node(current) != identity:
                     raise PaperShortlistError("Shortlist staging path was replaced")
                 os.unlink(temporary, dir_fd=parent.fd)

@@ -240,15 +240,29 @@ def test_profile_run_with_okf_export_writes_bundle(tmp_path, monkeypatch):
     assert (tmp_path / "output" / "okf-agent-loops" / "index.md").exists()
 
 
-def test_global_no_metered_cannot_be_weakened_by_paid_profile(tmp_path, monkeypatch):
-    old_cost_mode = os.environ.get("DISTILL_COST_MODE")
-    monkeypatch.delenv("DISTILL_COST_MODE", raising=False)
+@pytest.mark.parametrize("ambient_cost_mode", [None, "paid-ok"])
+def test_global_no_metered_cannot_be_weakened_by_paid_profile(
+    tmp_path, monkeypatch, ambient_cost_mode
+):
+    if ambient_cost_mode is None:
+        monkeypatch.delenv("DISTILL_COST_MODE", raising=False)
+    else:
+        monkeypatch.setenv("DISTILL_COST_MODE", ambient_cost_mode)
     config = DistillConfig(
         xai_api_key="test-key",
         gemini_api_key="test-gemini",
         distill_output_dir=tmp_path / "library",
     )
     monkeypatch.setattr(_profile, "get_config", lambda: config)
+    original_policy = _profile._apply_profile_cost_policy
+    observed: list[tuple[str, str | None]] = []
+
+    def observe_policy(profile, configured):
+        observed.append((configured, os.environ.get("DISTILL_COST_MODE")))
+        assert profile.cost_mode == "paid-ok"
+        return original_policy(profile, configured)
+
+    monkeypatch.setattr(_profile, "_apply_profile_cost_policy", observe_policy)
     profile_path = tmp_path / "profile.yaml"
     profile_path.write_text(
         "\n".join(
@@ -265,34 +279,29 @@ def test_global_no_metered_cannot_be_weakened_by_paid_profile(tmp_path, monkeypa
         encoding="utf-8",
     )
 
-    try:
-        result = runner.invoke(
-            cli.app,
-            [
-                "--cost-mode",
-                "no-metered",
-                "--json",
-                "profile",
-                "preview",
-                str(profile_path),
-                "--no-fetch",
-            ],
-        )
+    result = runner.invoke(
+        cli.app,
+        [
+            "--cost-mode",
+            "no-metered",
+            "--json",
+            "profile",
+            "preview",
+            str(profile_path),
+            "--no-fetch",
+        ],
+    )
 
-        assert result.exit_code == 0
-        assert os.environ["DISTILL_COST_MODE"] == "no-metered"
-        data = json.loads(result.stdout)["data"]
-        assert data["cost_mode"] == "no-metered"
-        assert data["max_metered_usd"] == 0.0
-        assert data["candidates"]
-        for candidate in data["candidates"]:
-            assert candidate["command"][1:3] == ["--cost-mode", "no-metered"]
-            assert "paid-ok" not in candidate["command"]
-    finally:
-        if old_cost_mode is None:
-            os.environ.pop("DISTILL_COST_MODE", None)
-        else:
-            os.environ["DISTILL_COST_MODE"] = old_cost_mode
+    assert result.exit_code == 0
+    assert observed == [("no-metered", "no-metered")]
+    assert os.environ.get("DISTILL_COST_MODE") == ambient_cost_mode
+    data = json.loads(result.stdout)["data"]
+    assert data["cost_mode"] == "no-metered"
+    assert data["max_metered_usd"] == 0.0
+    assert data["candidates"]
+    for candidate in data["candidates"]:
+        assert candidate["command"][1:3] == ["--cost-mode", "no-metered"]
+        assert "paid-ok" not in candidate["command"]
 
 
 def _config(tmp_path) -> DistillConfig:

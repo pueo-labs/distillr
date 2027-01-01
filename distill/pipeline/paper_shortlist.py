@@ -22,15 +22,12 @@ from distill.library.locking import exclusive_file_lock
 from distill.library.paper_revisions import parse_revision_status
 from distill.llm.cost_policy import CostMode
 from distill.parsing import strict_json_loads
-from distill.pipeline._paper_shortlist_storage import (
-    PaperShortlistError,
-    _directory_entry_stat,
-    _DirectoryAnchor,
-    _node,
-    _read_at,
-    _staged_file,
-)
-from distill.pipeline._paper_shortlist_storage import _revision as _revision
+from distill.pipeline._paper_shortlist_storage import DirectoryAnchor as _DirectoryAnchor
+from distill.pipeline._paper_shortlist_storage import PaperShortlistError, revision
+from distill.pipeline._paper_shortlist_storage import directory_entry_stat as _directory_entry_stat
+from distill.pipeline._paper_shortlist_storage import node as _node
+from distill.pipeline._paper_shortlist_storage import read_at as _read_at
+from distill.pipeline._paper_shortlist_storage import staged_file as _staged_file
 from distill.pipeline.ranking import RankedPaper
 
 __all__ = [
@@ -46,6 +43,8 @@ __all__ = [
     "require_shortlist_storage",
     "save_paper_shortlist",
 ]
+
+_revision = revision
 
 DEFAULT_SHORTLIST_MAX_AGE_HOURS = 168.0
 _SCHEMA = 2
