@@ -38,12 +38,11 @@ from distill.llm.provider_cache import (
 from distill.llm.provider_catalog import PROVIDER_KEY_REQUIREMENTS
 from distill.llm.run_context import current_run_id, generic_ops_suppressed
 from distill.llm.types import LLM_Response, UsageTracker
-from distill.llm.usage import (
-    LLMUsageAttempt,
-    UsageAttemptBatchSink,
-    UsageAttemptSink,
-)
+from distill.llm.usage import LLMUsageAttempt as LLMUsageAttempt
+from distill.llm.usage import UsageAttemptBatchSink as UsageAttemptBatchSink
+from distill.llm.usage import UsageAttemptSink as UsageAttemptSink
 from distill.llm.usage_admission import usage_admission
+from distill.llm.usage_admission import usage_sinks as _usage_sinks
 
 logger = logging.getLogger(__name__)
 
@@ -418,38 +417,6 @@ def _get_provider(provider_name: str, config: RouterConfig) -> Any:
 
 get_provider = _get_provider
 _fallback_target = fallback_target  # pyright: ignore[reportUnusedVariable] "legacy monkeypatch seam retained for compatibility"
-
-
-def _usage_sinks(
-    usage_tracker: UsageTracker | None,
-    *,
-    call_type: str,
-) -> tuple[UsageAttemptSink | None, UsageAttemptBatchSink | None]:
-    """Build one-call sinks that deliver each identified attempt once."""
-
-    if usage_tracker is None:
-        return None, None
-    emitted_attempt_ids: set[str] = set()
-
-    def record_one(attempt: LLMUsageAttempt) -> None:
-        if attempt.attempt_id and attempt.attempt_id in emitted_attempt_ids:
-            return
-        if attempt.attempt_id:
-            emitted_attempt_ids.add(attempt.attempt_id)
-        usage_tracker.record_attempt(attempt, call_type=call_type)
-
-    def record_batch(attempts: tuple[LLMUsageAttempt, ...]) -> None:
-        pending: list[LLMUsageAttempt] = []
-        for attempt in attempts:
-            if attempt.attempt_id and attempt.attempt_id in emitted_attempt_ids:
-                continue
-            if attempt.attempt_id:
-                emitted_attempt_ids.add(attempt.attempt_id)
-            pending.append(attempt)
-        if pending:
-            usage_tracker.record_attempts(tuple(pending), call_type=call_type)
-
-    return record_one, record_batch
 
 
 def call(

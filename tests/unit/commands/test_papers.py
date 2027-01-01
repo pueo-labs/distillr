@@ -1872,5 +1872,5 @@ def test_wrong_owner_preview_refuses_before_scan_or_root_logging(paper_config, m
         result = _invoke_papers("--preview")
     assert result.exit_code != 0
     assert "owner differs from current user" in result.output
-    assert "new, nonexistent library directory" in result.output
+    assert "new, nonexistent library directory" in " ".join(result.output.split())
     assert list(paper_config.library_dir.rglob("*")) == before == []

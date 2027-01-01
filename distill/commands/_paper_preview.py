@@ -6,7 +6,8 @@ from __future__ import annotations
 import shlex
 from collections.abc import Generator
 from contextlib import contextmanager
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 import typer
 
@@ -22,6 +23,39 @@ if TYPE_CHECKING:
     from distill.pipeline.paper_shortlist import PaperShortlist, ShortlistStorageAdmission
     from distill.pipeline.ranking import RankedPaper
     from distill.pipeline.summary import RunSummary
+
+
+def configure_papers_ops(ctx: typer.Context, *, preview: bool) -> None:
+    from distill._logging import configure_logging
+    from distill.llm.run_context import suppress_generic_ops, update_current_run
+
+    if preview:
+        # The root has installed console-only logging. Keep all ordinary phase
+        # and provider telemetry out of the library; the anchored cost receipt
+        # is the only operational write authorized by preview.
+        update_current_run(clear_ops_dir=True)
+        ctx.with_resource(suppress_generic_ops())
+        return
+    root_obj: object = ctx.find_root().obj
+    if not isinstance(root_obj, dict):
+        return
+    # Context shape is checked, keys and values remain untrusted objects.
+    options = cast("dict[object, object]", root_obj)
+    if "papers_logging_debug" in options:
+        target = options.get("papers_logging_ops_dir")
+        ops_dir = target if isinstance(target, Path) else None
+        update_current_run(ops_dir=ops_dir)
+        configure_logging(debug=bool(options["papers_logging_debug"]), ops_dir=ops_dir)
+
+
+def preview_storage_refusal_message(message: str) -> str:
+    if message.startswith("Windows shortlist ACL held:"):
+        message += (
+            ". Select a new, nonexistent library directory under a trusted location "
+            "or ask its owner to review the existing Windows owner/DACL. "
+            "Distill will not change existing ownership or permissions."
+        )
+    return message
 
 
 def preview_cost_receipt(tracker: CostTracker) -> dict[str, object]:

@@ -43,11 +43,15 @@ from distill.commands._paper_preview import (
     preview_cost_receipt,
     print_replay_command,
 )
+from distill.commands._paper_preview import configure_papers_ops as _configure_papers_ops
 from distill.commands._paper_preview import explicit_paid_override as _explicit_paid_override
 from distill.commands._paper_preview import finalize_preview as _finalize_preview
 from distill.commands._paper_preview import load_saved_shortlist as _load_saved_shortlist
 from distill.commands._paper_preview import paper_route_preflight as _paper_route_preflight
 from distill.commands._paper_preview import preview_budget_boundary as _preview_budget_boundary
+from distill.commands._paper_preview import (
+    preview_storage_refusal_message as _preview_storage_refusal_message,
+)
 from distill.commands._paper_preview import render_converged_preview as _render_converged_preview
 from distill.commands._paper_preview import render_saved_preview as _render_saved_preview
 from distill.commands._paper_preview import save_preview_shortlist as _save_preview_shortlist
@@ -610,25 +614,6 @@ def _ingest_saved_shortlist(
     )
 
 
-def _configure_papers_ops(ctx: typer.Context, *, preview: bool) -> None:
-    from distill._logging import configure_logging
-    from distill.llm.run_context import suppress_generic_ops, update_current_run
-
-    if preview:
-        # The root has installed console-only logging. Keep all ordinary phase
-        # and provider telemetry out of the library; the anchored cost receipt
-        # is the only operational write authorized by preview.
-        update_current_run(clear_ops_dir=True)
-        ctx.with_resource(suppress_generic_ops())
-        return
-    root = ctx.find_root()
-    if isinstance(root.obj, dict) and "papers_logging_debug" in root.obj:
-        target = root.obj.get("papers_logging_ops_dir")
-        ops_dir = target if isinstance(target, Path) else None
-        update_current_run(ops_dir=ops_dir)
-        configure_logging(debug=bool(root.obj["papers_logging_debug"]), ops_dir=ops_dir)
-
-
 def papers(  # noqa: C901 — legacy, will refactor
     ctx: typer.Context,
     query: str | None = typer.Argument(
@@ -744,14 +729,7 @@ def papers(  # noqa: C901 — legacy, will refactor
         try:
             storage_admission = preflight_shortlist_storage(config, topic_name)
         except PaperShortlistError as exc:
-            message = str(exc)
-            if message.startswith("Windows shortlist ACL held:"):
-                message += (
-                    ". Select a new, nonexistent library directory under a trusted location "
-                    "or ask its owner to review the existing Windows owner/DACL. "
-                    "Distill will not change existing ownership or permissions."
-                )
-            _shortlist_refusal(message)
+            _shortlist_refusal(_preview_storage_refusal_message(str(exc)))
     router_config = RouterConfig()
     if preview and (expand or rerank) and router_config.resolve("rerank")[0] == "agent":
         _shortlist_refusal(
