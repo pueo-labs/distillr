@@ -641,6 +641,7 @@ class TestFetchRepoBlobAndTree:
         assert fetch_mod._extract_ref_object_sha(None) == ("", "")
         assert fetch_mod._extract_ref_object_sha({"object": "bad"}) == ("", "")
 
+
 class TestBlobIdentityBinding:
     @pytest.mark.parametrize(
         ("overlay", "reason"),
@@ -714,8 +715,11 @@ class TestBlobIdentityBinding:
                 {
                     "/repos/o/r": _META,
                     path: {
-                        "type": "file", "sha": empty_oid, "size": 0,
-                        "encoding": encoding, "content": "",
+                        "type": "file",
+                        "sha": empty_oid,
+                        "size": 0,
+                        "encoding": encoding,
+                        "content": "",
                     },
                     f"/repos/o/r/git/blobs/{empty_oid}": {"content": ""},
                 },

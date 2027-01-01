@@ -699,7 +699,9 @@ def fetch_repo_blob(target: GitHubTarget, *, requested_url: str = "") -> RepoBlo
         max_bytes=max_bytes,
     )
     if len(raw_bytes) != size:
-        raise GitHubFetchError(f"GitHub file {target.path!r} does not match its declared byte size.")
+        raise GitHubFetchError(
+            f"GitHub file {target.path!r} does not match its declared byte size."
+        )
     # GitHub currently supplies SHA-1 Git object IDs, not raw-file SHA-1.
     # Verify the Git object framing separately from the acquired-byte SHA-256.
     # This is a consistency check, not authentication of the remote source.
