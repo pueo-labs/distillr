@@ -213,6 +213,11 @@ class WindowsLibrary:
         self._verify()
         return self._root.ids[-1]
 
+    def observation(self) -> WindowsObservation:
+        """Freeze the verified current chain while all its handles are retained."""
+        self._verify()
+        return WindowsObservation(self._root.drive, tuple(self._root.names), tuple(self._root.ids))
+
     def _verify(self) -> None:
         if self._closed:
             raise _hold("library context closed")

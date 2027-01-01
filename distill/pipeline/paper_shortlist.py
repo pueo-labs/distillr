@@ -22,12 +22,14 @@ from distill.library.locking import exclusive_file_lock
 from distill.library.paper_revisions import parse_revision_status
 from distill.llm.cost_policy import CostMode
 from distill.parsing import strict_json_loads
+from distill.pipeline import _paper_shortlist_windows_facade as _windows
 from distill.pipeline._paper_shortlist_storage import DirectoryAnchor as _DirectoryAnchor
 from distill.pipeline._paper_shortlist_storage import PaperShortlistError, revision
 from distill.pipeline._paper_shortlist_storage import directory_entry_stat as _directory_entry_stat
 from distill.pipeline._paper_shortlist_storage import node as _node
 from distill.pipeline._paper_shortlist_storage import read_at as _read_at
 from distill.pipeline._paper_shortlist_storage import staged_file as _staged_file
+from distill.pipeline._paper_shortlist_windows_storage import WindowsObservation
 from distill.pipeline.ranking import RankedPaper
 
 __all__ = [
@@ -54,6 +56,8 @@ _VERSION_RE = re.compile(r"v(\d+)$")
 _MAX_FILE_BYTES = 8_000_000
 _MAX_PAPERS = 200
 _MAX_POINTER_BYTES = 4096
+_SAFE_WINDOWS = os.name == "nt"
+LibraryIdentity = tuple[int, int] | WindowsObservation
 _SAFE_READ = (
     os.name == "posix"
     and all(hasattr(os, name) for name in ("O_NOFOLLOW", "O_NONBLOCK", "O_DIRECTORY"))
@@ -97,7 +101,7 @@ class ShortlistStorageAdmission:
 
     library: Path
     topic_name: str
-    library_identity: tuple[int, int] | None
+    library_identity: LibraryIdentity | None
 
 
 def _absolute_direct_path(path: Path) -> Path:
@@ -254,6 +258,13 @@ def _paper_row(item: RankedPaper) -> dict[str, object]:
 
 
 def require_shortlist_storage(*, publish: bool = False) -> None:
+    if _SAFE_WINDOWS:
+        _windows.require_native()
+        return
+    _require_posix_storage(publish=publish)
+
+
+def _require_posix_storage(*, publish: bool = False) -> None:
     if not (_SAFE_PUBLISH if publish else _SAFE_READ):
         raise PaperShortlistError(
             "Safe shortlist descriptor/no-replace I/O is unavailable on this platform; "
@@ -280,7 +291,7 @@ def _directory_anchor(
     exclusive_final: bool = False,
 ) -> Generator[_DirectoryAnchor, None, None]:
     """Traverse each absolute component through a directory fd, never a link."""
-    require_shortlist_storage(publish=create)
+    _require_posix_storage(publish=create)
     absolute = _absolute_direct_path(path)
     filesystem_root = Path(absolute.anchor)
     library_index = len(library.parts) - 1 if library is not None else None
@@ -354,8 +365,14 @@ def _read_regular(
     max_bytes: int,
     *,
     library: Path | None = None,
-    library_identity: tuple[int, int] | None = None,
+    library_identity: LibraryIdentity | None = None,
 ) -> bytes:
+    if _SAFE_WINDOWS:
+        if library is None or not isinstance(library_identity, WindowsObservation):
+            raise PaperShortlistError("Windows shortlist read requires exact library admission")
+        return _windows.read(library, library_identity, path, max_bytes)
+    if isinstance(library_identity, WindowsObservation):
+        raise PaperShortlistError("Shortlist admission platform changed")
     try:
         with _parent_descriptor(path, library=library, library_identity=library_identity) as parent:
             return _read_at(path, parent, max_bytes)
@@ -379,7 +396,7 @@ def _read_json(
     *,
     max_bytes: int | None = None,
     library: Path | None = None,
-    library_identity: tuple[int, int] | None = None,
+    library_identity: LibraryIdentity | None = None,
 ) -> dict[str, object]:
     try:
         raw = _read_regular(
@@ -410,7 +427,7 @@ def _publish_immutable(
     library_identity: tuple[int, int] | None = None,
 ) -> None:
     """Publish complete bytes with atomic no-replace semantics; no path-based lock."""
-    require_shortlist_storage(publish=True)
+    _require_posix_storage(publish=True)
     if len(content) > _MAX_FILE_BYTES:
         raise PaperShortlistError("Shortlist is too large")
     try:
@@ -460,6 +477,10 @@ def preflight_shortlist_storage(config: DistillConfig, topic: str) -> ShortlistS
     require_shortlist_storage(publish=True)
     library = _library_path(config)
     topic_name = _topic_name(config, topic)
+    if _SAFE_WINDOWS:
+        return ShortlistStorageAdmission(
+            library, topic_name, _windows.preflight(library, topic_name)
+        )
     try:
         identity = _library_node(library)
     except FileNotFoundError:
@@ -612,6 +633,21 @@ def append_preview_cost_log(admission: ShortlistStorageAdmission, serialized: st
     """Append an existing cost-log-format row via the originally admitted root."""
     if admission.library_identity is None:
         raise PaperShortlistError("No admitted library root for the preview cost ledger")
+    if _SAFE_WINDOWS:
+        if not isinstance(admission.library_identity, WindowsObservation):
+            raise PaperShortlistError(
+                "Windows shortlist cost ledger requires exact library admission"
+            )
+        _windows.append_cost_row(admission.library, admission.library_identity, serialized)
+        return
+    if isinstance(admission.library_identity, WindowsObservation):
+        raise PaperShortlistError("Shortlist admission platform changed")
+    _append_posix_cost_log(admission.library, admission.library_identity, serialized)
+
+
+def _append_posix_cost_log(
+    library_path: Path, library_identity: tuple[int, int], serialized: str
+) -> None:
     if not hasattr(os, "pread"):
         raise PaperShortlistError("Safe preview cost ledger tail inspection is unavailable")
     payload = (serialized + "\n").encode("utf-8")
@@ -624,14 +660,14 @@ def append_preview_cost_log(admission: ShortlistStorageAdmission, serialized: st
         raise PaperShortlistError("Preview cost ledger row must be valid JSON") from exc
     if not isinstance(value, dict):
         raise PaperShortlistError("Preview cost ledger row must be a JSON object")
-    library = _absolute_direct_path(admission.library)
+    library = _absolute_direct_path(library_path)
     path = library / ".distill" / "cost_log.jsonl"
     try:
         with _parent_descriptor(
             path,
             create=True,
             library=library,
-            library_identity=admission.library_identity,
+            library_identity=library_identity,
         ) as parent:
             # Same lock basename and locking protocol as jsonl_append_lock.
             lock_name = ".cost_log.jsonl.lock"
@@ -656,7 +692,7 @@ def append_preview_cost_log(admission: ShortlistStorageAdmission, serialized: st
                     raise PaperShortlistError("Preview cost ledger lock changed")
                 # Legacy migration is a separate standard operation. Never
                 # create a parallel ledger while a legacy-only history exists.
-                _refuse_parallel_legacy_log(path, parent, library, admission.library_identity)
+                _refuse_parallel_legacy_log(path, parent, library, library_identity)
                 _append_anchored_cost_row(path, parent, payload)
     except (OSError, TimeoutError) as exc:
         raise PaperShortlistError("Could not safely record preview cost ledger") from exc
@@ -770,8 +806,32 @@ def save_paper_shortlist(
     result = _from_payload(payload, expected_id=shortlist_id)
     directory = _shortlist_dir(library, topic_name)
     text = json.dumps(payload, indent=2, sort_keys=True, allow_nan=False) + "\n"
-    if len(text.encode("utf-8")) > _MAX_FILE_BYTES:
+    raw = text.encode("utf-8")
+    if len(raw) > _MAX_FILE_BYTES:
         raise PaperShortlistError("Shortlist is too large")
+    topic_pointer = (shortlist_id + "\n").encode("ascii")
+    last_pointer = (
+        json.dumps({"id": shortlist_id, "topic": topic_name}, sort_keys=True) + "\n"
+    ).encode("utf-8")
+    if _SAFE_WINDOWS:
+        if not isinstance(admission.library_identity, WindowsObservation):
+            raise PaperShortlistError(
+                "Windows shortlist publication requires exact library admission"
+            )
+        observed = _windows.publish(
+            library,
+            admission.library_identity,
+            topic_name,
+            shortlist_id,
+            raw,
+            topic_pointer,
+            last_pointer,
+        )
+        return replace(
+            result, storage_admission=ShortlistStorageAdmission(library, topic_name, observed)
+        )
+    if isinstance(admission.library_identity, WindowsObservation):
+        raise PaperShortlistError("Shortlist admission platform changed")
     if admission.library_identity is None:
         library_identity = _library_node(library, create=True, exclusive_final=True)
     else:
@@ -784,12 +844,10 @@ def save_paper_shortlist(
                 "Shortlist library root disappeared after preview preflight"
             ) from exc
     path = directory / f"{shortlist_id}.json"
-    _publish_immutable(
-        path, text.encode("utf-8"), library=library, library_identity=library_identity
-    )
+    _publish_immutable(path, raw, library=library, library_identity=library_identity)
     _publish_pointer(
         directory / "latest",
-        (shortlist_id + "\n").encode("ascii"),
+        topic_pointer,
         max_bytes=65,
         library=library,
         library_identity=library_identity,
@@ -797,9 +855,7 @@ def save_paper_shortlist(
     pointer = _pointer_path(library)
     _publish_pointer(
         pointer,
-        (json.dumps({"id": shortlist_id, "topic": topic_name}, sort_keys=True) + "\n").encode(
-            "utf-8"
-        ),
+        last_pointer,
         max_bytes=_MAX_POINTER_BYTES,
         library=library,
         library_identity=library_identity,
@@ -809,9 +865,13 @@ def save_paper_shortlist(
     )
 
 
+def _load_library_identity(library: Path) -> LibraryIdentity:
+    return _windows.read_observation(library) if _SAFE_WINDOWS else _library_node(library)
+
+
 def _load_topic_shortlist(
     library: Path,
-    library_identity: tuple[int, int],
+    library_identity: LibraryIdentity,
     topic_name: str,
     shortlist_id: str,
 ) -> PaperShortlist:
@@ -839,7 +899,7 @@ def load_topic_shortlist(config: DistillConfig, topic: str, shortlist_id: str) -
     library = _library_path(config)
     try:
         return _load_topic_shortlist(
-            library, _library_node(library), _topic_name(config, topic), shortlist_id
+            library, _load_library_identity(library), _topic_name(config, topic), shortlist_id
         )
     except FileNotFoundError as exc:
         raise PaperShortlistError("No shortlist library exists. Preview a query first.") from exc
@@ -851,7 +911,7 @@ def load_topic_latest(config: DistillConfig, topic: str) -> PaperShortlist:
     topic_name = _topic_name(config, topic)
     pointer = _shortlist_dir(library, topic_name) / "latest"
     try:
-        identity = _library_node(library)
+        identity = _load_library_identity(library)
         raw = _read_regular(pointer, 65, library=library, library_identity=identity)
     except FileNotFoundError as exc:
         raise PaperShortlistError("This topic has no saved paper preview.") from exc
@@ -865,7 +925,7 @@ def load_library_last(config: DistillConfig) -> PaperShortlist:
     library = _library_path(config)
     path = _pointer_path(library)
     try:
-        identity = _library_node(library)
+        identity = _load_library_identity(library)
         payload = _read_json(
             path, max_bytes=_MAX_POINTER_BYTES, library=library, library_identity=identity
         )

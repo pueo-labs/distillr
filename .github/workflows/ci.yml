@@ -75,6 +75,10 @@ jobs:
       - name: Sync (frozen, from uv.lock)
         run: uv sync --frozen
 
+      - name: Report native Windows shortlist qualification
+        if: matrix.os == 'windows-latest'
+        run: uv run --frozen pytest -q -s -rs tests/unit/pipeline/test_paper_shortlist_windows_storage.py::test_native_windows_storage_subprocess
+
       - name: Run unit suite
         run: uv run --frozen pytest -q
 

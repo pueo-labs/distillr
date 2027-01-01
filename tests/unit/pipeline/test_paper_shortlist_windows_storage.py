@@ -1,4 +1,4 @@
-"""Direct tests for held production Windows backend; never enable CLI."""
+"""Native Windows storage and draft facade qualification on generated files."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import errno
 import json
 import os
 import platform
+import struct
 import subprocess
 import sys
 import uuid
@@ -226,6 +227,166 @@ def _native_link_negatives(tmp_path: Path, holds: list[str]) -> None:
     assert sentinel.read_bytes() == b"unchanged synthetic sentinel"
 
 
+def _native_facade_roundtrip(tmp_path: Path, *, precreated: bool = False) -> None:
+    from distill.config import DistillConfig
+    from distill.ingestors.papers.arxiv import PaperRecord
+    from distill.pipeline.paper_shortlist import (
+        ShortlistStorageAdmission,
+        append_preview_cost_log,
+        load_library_last,
+        load_topic_latest,
+        load_topic_shortlist,
+        preflight_shortlist_storage,
+        save_paper_shortlist,
+    )
+    from distill.pipeline.ranking import RankedPaper
+
+    config = DistillConfig(
+        distill_output_dir=tmp_path / ("precreated-library" if precreated else "facade-library")
+    )
+    if precreated:
+        from distill.pipeline._paper_shortlist_windows_acl import (
+            WindowsAclApi,
+            make_private_descriptor,
+        )
+
+        descriptor = make_private_descriptor(WindowsAclApi().current_user(), directory=True)
+        for relative in (
+            (),
+            ("topics",),
+            ("topics", "tkg"),
+            ("topics", "tkg", ".distill"),
+            ("topics", "tkg", ".distill", "shortlists"),
+            (".distill",),
+        ):
+            _create_independent_directory(config.library_dir.joinpath(*relative), descriptor)
+        before = sorted(config.library_dir.rglob("*"))
+        admission = preflight_shortlist_storage(config, "tkg")
+        assert sorted(config.library_dir.rglob("*")) == before
+    else:
+        admission = preflight_shortlist_storage(config, "tkg")
+        assert not config.library_dir.exists()
+        with pytest.raises(PaperShortlistError, match="No admitted library"):
+            append_preview_cost_log(admission, '{"actual_cost":0}')
+        assert not config.library_dir.exists()
+    paper = PaperRecord(paper_id="2607.00001v1", title="First", abstract="Synthetic paper")
+    ranked = RankedPaper(
+        paper=paper,
+        final_score=0.9,
+        relevance_score=0.9,
+        depth_score=0.1,
+        novelty_score=0.1,
+        credibility_score=0.1,
+        rationale="fixture",
+        selected_by="llm",
+    )
+
+    def save(observed: ShortlistStorageAdmission):
+        return save_paper_shortlist(
+            config,
+            topic="tkg",
+            query="temporal",
+            expansion_queries=["temporal"],
+            model="local-fixture",
+            ranked=[ranked],
+            cost_mode="no-metered",
+            storage_admission=observed,
+        )
+
+    saved = save(admission)
+    assert saved.storage_admission is not None
+    append_preview_cost_log(saved.storage_admission, '{"actual_cost":0}')
+    loaded = (
+        load_topic_shortlist(config, "tkg", saved.id),
+        load_topic_latest(config, "tkg"),
+        load_library_last(config),
+    )
+    assert all(item.id == saved.id and item.cost_mode == "no-metered" for item in loaded)
+    assert all(item.papers[0].paper_id == paper.paper_id for item in loaded)
+    assert (
+        config.library_dir / ".distill" / "cost_log.jsonl"
+    ).read_bytes() == b'{"actual_cost":0}\n'
+
+    stale = preflight_shortlist_storage(config, "tkg")
+    config.library_dir.rename(tmp_path / ("prior-precreated" if precreated else "prior-facade"))
+    backend = WindowsShortlistBackend()
+    with backend.open_library(backend.observe(str(config.library_dir)), create=True):
+        pass
+    with pytest.raises(PaperShortlistError):
+        save(stale)
+    assert not list(config.library_dir.iterdir())
+
+
+def _create_independent_directory(path: Path, descriptor: bytes) -> None:
+    """Create a generated fixture via Win32, independent of the storage backend."""
+
+    class SecurityAttributes(ctypes.Structure):
+        _fields_ = [
+            ("nLength", ctypes.c_ulong),
+            ("lpSecurityDescriptor", ctypes.c_void_p),
+            ("bInheritHandle", ctypes.c_int),
+        ]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateDirectoryW
+    create.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(SecurityAttributes)]
+    create.restype = ctypes.c_int
+    buffer = ctypes.create_string_buffer(descriptor)
+    attributes = SecurityAttributes(ctypes.sizeof(SecurityAttributes), ctypes.addressof(buffer), 0)
+    if not create(str(path), ctypes.byref(attributes)):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _native_ordinary_and_inherited_preflight(tmp_path: Path) -> str:
+    from distill.config import DistillConfig
+    from distill.pipeline._paper_shortlist_windows_acl import (
+        WindowsAclApi,
+        make_private_descriptor,
+    )
+    from distill.pipeline.paper_shortlist import preflight_shortlist_storage
+
+    ordinary = DistillConfig(distill_output_dir=tmp_path / "ordinary-library")
+    (ordinary.library_dir / "topics" / "tkg" / ".distill" / "shortlists").mkdir(parents=True)
+    (ordinary.library_dir / ".distill").mkdir()
+    before = sorted(ordinary.library_dir.rglob("*"))
+    try:
+        preflight_shortlist_storage(ordinary, "tkg")
+    except PaperShortlistError as exc:
+        # The runner's default token owner and inherited ACL are not controlled.
+        # Record a precise policy hold, not a successful existing-library admission.
+        assert str(exc).startswith("Windows shortlist ACL held:"), str(exc)
+        ordinary_outcome = str(exc)
+    else:
+        ordinary_outcome = "admitted"
+    assert sorted(ordinary.library_dir.rglob("*")) == before
+
+    # Supply the current owner explicitly, so a default elevated owner cannot
+    # mask this negative. Only the generated parent grants inheritable Everyone
+    # rights; its child's DACL is intentionally not protected.
+    owner = WindowsAclApi().current_user()
+    private = make_private_descriptor(owner, directory=True)
+    parent = tmp_path / "unsafe-inherited-parent"
+    unsafe = bytearray(private)
+    dacl = struct.unpack_from("<L", unsafe, 16)[0]
+    everyone = bytes.fromhex("010100000000000100000000")  # S-1-1-0
+    ace = struct.pack("<BBHL", 0, 0x03, 8 + len(everyone), 0x00120089) + everyone
+    acl_size, count = struct.unpack_from("<HH", unsafe, dacl + 2)
+    assert dacl + acl_size == len(unsafe)
+    struct.pack_into("<HH", unsafe, dacl + 2, acl_size + len(ace), count + 1)
+    unsafe.extend(ace)
+    _create_independent_directory(parent, bytes(unsafe))
+    config = DistillConfig(distill_output_dir=parent / "library")
+    child = bytearray(private)
+    control = struct.unpack_from("<H", child, 2)[0]
+    struct.pack_into("<H", child, 2, control & ~0x1000)
+    _create_independent_directory(config.library_dir, bytes(child))
+    assert not list(config.library_dir.iterdir())
+    with pytest.raises(PaperShortlistError, match="DACL contains principal outside private policy"):
+        preflight_shortlist_storage(config, "tkg")
+    assert not list(config.library_dir.iterdir())
+    return ordinary_outcome
+
+
 def _native_probe(tmp_path: Path, mode: str) -> subprocess.CompletedProcess[bytes]:
     token = (tmp_path / ".generated-fixture").read_text(encoding="ascii")
     return subprocess.run(
@@ -349,12 +510,15 @@ def test_native_windows_storage_subprocess(tmp_path: Path) -> None:
     lines = proc.stdout.splitlines()
     assert lines, diagnostic
     receipt = json.loads(lines[-1])
-    assert receipt["native_x64"] is True and receipt["production_enabled"] is False, diagnostic
+    assert receipt["native_x64"] is True and receipt["facade_enabled"] is True, diagnostic
     if proc.returncode == 77:
         assert receipt["holds"], diagnostic
         pytest.skip("Windows storage fixture incomplete: " + "; ".join(receipt["holds"]))
     assert proc.returncode == 0 and receipt["holds"] == [], diagnostic
-    assert receipt["groups"] == 4, diagnostic
+    assert receipt["groups"] == 7, diagnostic
+    ordinary = receipt["ordinary_precreated_library"]
+    assert ordinary == "admitted" or ordinary.startswith("Windows shortlist ACL held:"), diagnostic
+    print(f"Windows ordinary precreated library: {ordinary}")
 
 
 if __name__ == "__main__":
@@ -384,16 +548,22 @@ if __name__ == "__main__":
     assert list(target.iterdir()) == [marker]
     _native_first_run_publish_replay_no_replace_and_cost(target)
     _native_preflight_parent_replacement_and_legacy_hold(target)
+    _native_facade_roundtrip(target)
+    _native_facade_roundtrip(target, precreated=True)
+    ordinary_outcome = _native_ordinary_and_inherited_preflight(target)
     holds: list[str] = []
     _native_link_negatives(target, holds)
     _native_lock_contention(target)
+    from distill.pipeline.paper_shortlist import _SAFE_WINDOWS
+
     print(
         json.dumps(
             {
                 "native_x64": True,
-                "groups": 4,
+                "groups": 7,
+                "ordinary_precreated_library": ordinary_outcome,
                 "holds": holds,
-                "production_enabled": False,
+                "facade_enabled": _SAFE_WINDOWS,
             }
         ),
         flush=True,

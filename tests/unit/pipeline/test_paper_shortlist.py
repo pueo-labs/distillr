@@ -279,6 +279,7 @@ def test_unsupported_descriptor_controls_hold_without_writes(tmp_path, monkeypat
     config = _config(tmp_path)
     monkeypatch.setattr(shortlist_io, "_SAFE_READ", False)
     monkeypatch.setattr(shortlist_io, "_SAFE_PUBLISH", False)
+    monkeypatch.setattr(shortlist_io, "_SAFE_WINDOWS", False)
     with pytest.raises(PaperShortlistError, match="unavailable on this platform"):
         save_paper_shortlist(
             config,

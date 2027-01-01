@@ -411,3 +411,74 @@ def test_storage_lock_identity_size_and_named_ledger_readback(backend) -> None:
         with pytest.raises(PaperShortlistError, match="named ledger changed"):
             library.append_cost_row('{"actual_cost":2}')
         assert not fake.locked
+
+
+def test_windows_facade_uses_native_admission_and_shared_replay(backend, tmp_path) -> None:
+    from pathlib import PureWindowsPath
+
+    from distill.config import DistillConfig
+    from distill.ingestors.papers.arxiv import PaperRecord
+    from distill.pipeline import _paper_shortlist_windows_facade as facade
+    from distill.pipeline import paper_shortlist as shortlist
+    from distill.pipeline.ranking import RankedPaper
+
+    actual, fake = backend
+    config = DistillConfig(distill_output_dir=tmp_path / "unused")
+    library = PureWindowsPath(r"C:\home\library")
+    paper = PaperRecord(paper_id="2607.00001v1", title="First", abstract="Synthetic paper")
+    ranked = RankedPaper(
+        paper=paper,
+        final_score=0.9,
+        relevance_score=0.9,
+        depth_score=0.1,
+        novelty_score=0.1,
+        credibility_score=0.1,
+        rationale="fixture",
+        selected_by="llm",
+    )
+    with (
+        patch.object(facade, "_backend", return_value=actual),
+        patch.object(shortlist, "_SAFE_WINDOWS", True),
+        patch.object(shortlist, "_library_path", return_value=library),
+    ):
+        with pytest.raises(PaperShortlistError, match="No shortlist library"):
+            shortlist.load_topic_shortlist(config, "tkg", "a" * 64)
+        admission = shortlist.preflight_shortlist_storage(config, "tkg")
+        assert fake.created == []
+        with pytest.raises(PaperShortlistError, match="No admitted library"):
+            shortlist.append_preview_cost_log(admission, '{"actual_cost":0}')
+        assert fake.created == []
+        saved = shortlist.save_paper_shortlist(
+            config,
+            topic="tkg",
+            query="temporal",
+            expansion_queries=["temporal"],
+            model="local",
+            ranked=[ranked],
+            cost_mode="no-metered",
+            storage_admission=admission,
+        )
+        assert saved.storage_admission is not None
+        shortlist.append_preview_cost_log(saved.storage_admission, '{"actual_cost":0}')
+        for replay in (
+            shortlist.load_topic_shortlist(config, "tkg", saved.id),
+            shortlist.load_topic_latest(config, "tkg"),
+            shortlist.load_library_last(config),
+        ):
+            assert replay.id == saved.id and replay.cost_mode == "no-metered"
+            assert replay.papers[0].paper_id == paper.paper_id
+        identity = saved.storage_admission.library_identity
+        assert isinstance(identity, storage.WindowsObservation)
+        with pytest.raises(PaperShortlistError, match="configured library"):
+            facade.read(PureWindowsPath(r"C:\home\other"), identity, library / "x", 1)
+        with pytest.raises(PaperShortlistError, match="escapes"):
+            facade.read(library, identity, library.parent / "x", 1)
+        with pytest.raises(PaperShortlistError, match="library root"):
+            facade.read(library, identity, library, 1)
+        root_id = int.from_bytes(identity.prefix[-1].file_id, "little")
+        ledger = fake.resolve(root_id, _LEDGER)
+        assert fake.objects[ledger].raw == b'{"actual_cost":0}\n'
+        pointer = fake.resolve(root_id, _LAST)
+        fake.objects[pointer].raw = b'{"id":"one","id":"two","topic":"tkg"}'
+        with pytest.raises(PaperShortlistError, match="duplicate"):
+            shortlist.load_library_last(config)
