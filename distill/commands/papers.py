@@ -610,6 +610,25 @@ def _ingest_saved_shortlist(
     )
 
 
+def _configure_papers_ops(ctx: typer.Context, *, preview: bool) -> None:
+    from distill._logging import configure_logging
+    from distill.llm.run_context import suppress_generic_ops, update_current_run
+
+    if preview:
+        # The root has installed console-only logging. Keep all ordinary phase
+        # and provider telemetry out of the library; the anchored cost receipt
+        # is the only operational write authorized by preview.
+        update_current_run(clear_ops_dir=True)
+        ctx.with_resource(suppress_generic_ops())
+        return
+    root = ctx.find_root()
+    if isinstance(root.obj, dict) and "papers_logging_debug" in root.obj:
+        target = root.obj.get("papers_logging_ops_dir")
+        ops_dir = target if isinstance(target, Path) else None
+        update_current_run(ops_dir=ops_dir)
+        configure_logging(debug=bool(root.obj["papers_logging_debug"]), ops_dir=ops_dir)
+
+
 def papers(  # noqa: C901 — legacy, will refactor
     ctx: typer.Context,
     query: str | None = typer.Argument(
@@ -700,6 +719,7 @@ def papers(  # noqa: C901 — legacy, will refactor
     _apply_verify_override(verify)
 
     config = get_config()
+    _configure_papers_ops(ctx, preview=preview)
     if from_shortlist or run_last_preview:
         _ingest_saved_shortlist(
             config,
@@ -724,8 +744,20 @@ def papers(  # noqa: C901 — legacy, will refactor
         try:
             storage_admission = preflight_shortlist_storage(config, topic_name)
         except PaperShortlistError as exc:
-            _shortlist_refusal(str(exc))
+            message = str(exc)
+            if message.startswith("Windows shortlist ACL held:"):
+                message += (
+                    ". Select a new, nonexistent library directory under a trusted location "
+                    "or ask its owner to review the existing Windows owner/DACL. "
+                    "Distill will not change existing ownership or permissions."
+                )
+            _shortlist_refusal(message)
     router_config = RouterConfig()
+    if preview and (expand or rerank) and router_config.resolve("rerank")[0] == "agent":
+        _shortlist_refusal(
+            "Filesystem-backed agent preview is held: task files cannot use unanchored storage. "
+            "Use --no-expand --no-rerank or choose an explicitly configured non-filesystem route."
+        )
     if not preview:
         projected_limit_cost = estimate_paper_workflow_cost(
             max(0, limit),

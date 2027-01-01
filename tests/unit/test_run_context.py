@@ -237,3 +237,25 @@ def test_command_phase_provider_and_cost_rows_share_run_id(tmp_path: Path) -> No
     assert cost_row["run_id"] == context.run_id
     assert {row["run_id"] for row in phase_rows} == {context.run_id}
     assert "not persisted" not in json.dumps([provider_row, cost_row, *phase_rows])
+
+
+def test_suppressed_ops_refuses_agent_router_before_dispatch(tmp_path, monkeypatch):
+    from distill.llm import router
+    from distill.llm.run_context import generic_ops_suppressed, suppress_generic_ops
+
+    config = router.RouterConfig(
+        provider="agent", rerank_provider="agent", cost_mode="auto", ops_dir=str(tmp_path / "ops")
+    )
+    monkeypatch.setattr(router, "execute_call", lambda *a, **k: pytest.fail("must not dispatch"))
+    with suppress_generic_ops():
+        assert generic_ops_suppressed()
+        with pytest.raises(
+            router.ConfigurationError, match="task files cannot use unanchored storage"
+        ):
+            router.call(config, "rerank", "synthetic")
+        with pytest.raises(
+            router.ConfigurationError, match="task files cannot use unanchored storage"
+        ):
+            router.get_provider("agent", config)
+    assert not generic_ops_suppressed()
+    assert not (tmp_path / "ops").exists()

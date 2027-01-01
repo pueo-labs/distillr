@@ -2438,6 +2438,7 @@ class TestWatchCommands:
         analyze_calls: list = []
 
         def fake_search(query, limit=10, **kwargs):
+            assert not mock_config.library_dir.exists()
             return [
                 PaperRecord(
                     paper_id="2601.11111v1",
@@ -2479,7 +2480,7 @@ class TestWatchCommands:
             ],
         )
 
-        assert result.exit_code == 0
+        assert result.exit_code == 0, result.output
         assert "Paper Best-Pick Learning Set" in result.stdout
         assert "Alice" in result.stdout  # author rendered
         assert "cs.CL" in result.stdout  # category rendered
@@ -2492,6 +2493,7 @@ class TestWatchCommands:
         multi_calls: list = []
 
         def fake_multi(queries, limit_per_query=10, sort="relevance"):
+            assert not mock_config.library_dir.exists()
             multi_calls.append(list(queries))
             return [
                 PaperRecord(
@@ -2527,7 +2529,7 @@ class TestWatchCommands:
             ],
         )
 
-        assert result.exit_code == 0
+        assert result.exit_code == 0, result.output
         assert len(multi_calls) == 1
         # --limit 1 keeps the original query and one expansion, at most two searches.
         queries_sent = multi_calls[0]

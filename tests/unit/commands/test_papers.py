@@ -1478,6 +1478,7 @@ def test_preview_cost_receipt_records_verified_local_ledger_zero():
 
 def test_preview_without_safe_storage_refuses_before_search(paper_config, monkeypatch):
     monkeypatch.setattr(shortlist_io, "_SAFE_PUBLISH", False)
+    monkeypatch.setattr(shortlist_io, "_SAFE_WINDOWS", False)
     monkeypatch.setattr(
         papers_cmd, "search_arxiv_papers", lambda *a, **k: pytest.fail("must not search")
     )
@@ -1763,3 +1764,113 @@ def test_preview_actual_budget_crossing_uses_admitted_ledger_once(
         assert rows[0]["command"] == "papers_preview"
         assert rows[0]["actual_cost"] == 0.04
         assert rows[0]["metadata"]["terminal"] == "budget_exceeded"
+
+
+def test_preview_generic_ops_do_not_create_root_before_or_during_search(paper_config, monkeypatch):
+    from distill.commands import root
+    from distill.llm._call_telemetry import emit_telemetry
+    from distill.llm.router import RouterConfig
+    from distill.llm.run_context import generic_ops_suppressed, run_scope
+
+    monkeypatch.setattr(root, "get_config", lambda: paper_config)
+    ops_dir = paper_config.library_dir / ".distill"
+    monkeypatch.setenv("DISTILL_OPS_DIR", str(ops_dir))
+    monkeypatch.setenv("DISTILL_RERANK_PROVIDER", "xai")
+
+    def search(*args, **kwargs):
+        assert generic_ops_suppressed()
+        assert not paper_config.library_dir.exists()
+        config = RouterConfig()
+        assert config.ops_dir == str(ops_dir)
+        emit_telemetry(
+            ops_dir=config.ops_dir,
+            model="fixture",
+            workload_tag="rerank",
+            input_tokens=1,
+            output_tokens=1,
+            elapsed_seconds=0.01,
+            outcome="success",
+            error_type="",
+            call_type="fixture",
+            run_id="fixture",
+            provider_type="local",
+            provider_name="fixture",
+            tokens_per_second=1.0,
+            usage_source="fixture",
+        )
+        assert not paper_config.library_dir.exists()
+        return []
+
+    monkeypatch.setattr(papers_cmd, "search_arxiv_papers", search)
+    with run_scope(invocation_type="cli", command="papers", ops_dir=ops_dir):
+        result = _invoke_papers("--preview", "--no-rerank")
+    assert result.exit_code != 0, result.output  # intentionally no candidates
+    assert not generic_ops_suppressed()
+    assert not paper_config.library_dir.exists()
+
+
+def test_nonpreview_papers_retains_ordinary_root_logging(paper_config, monkeypatch):
+    from distill.commands import root
+    from distill.llm.run_context import generic_ops_suppressed
+
+    monkeypatch.setattr(root, "get_config", lambda: paper_config)
+
+    def search(*args, **kwargs):
+        assert not generic_ops_suppressed()
+        assert (paper_config.library_dir / ".distill" / "distill.log").is_file()
+        return []
+
+    monkeypatch.setattr(papers_cmd, "search_arxiv_papers", search)
+    result = _invoke_papers("--no-rerank")
+    assert result.exit_code != 0
+    assert (paper_config.library_dir / ".distill" / "distill.log").is_file()
+
+
+def test_agent_preview_holds_before_search_or_provider_calls(paper_config, monkeypatch):
+    from distill.commands import root
+
+    monkeypatch.setattr(root, "get_config", lambda: paper_config)
+    monkeypatch.setenv("DISTILL_RERANK_PROVIDER", "agent")
+    monkeypatch.setattr(
+        papers_cmd, "search_arxiv_papers", lambda *a, **k: pytest.fail("must not search")
+    )
+    monkeypatch.setattr(
+        papers_cmd, "_expand_paper_queries", lambda *a, **k: pytest.fail("must not expand")
+    )
+    result = _invoke_papers("--preview")
+    assert result.exit_code != 0
+    assert "Filesystem-backed agent preview is held" in result.output
+    assert not paper_config.library_dir.exists()
+
+
+@pytest.mark.skipif(not shortlist_io._SAFE_WINDOWS, reason="Native Windows owner fixture")
+def test_wrong_owner_preview_refuses_before_scan_or_root_logging(paper_config, monkeypatch):
+    from distill.commands import root
+    from distill.llm.run_context import run_scope
+
+    monkeypatch.setattr(root, "get_config", lambda: paper_config)
+    paper_config.library_dir.mkdir()
+    # The host's ordinary default owner may be the current user's SID. Require
+    # a real mismatched owner before claiming this specific negative is tested.
+    try:
+        shortlist_io.preflight_shortlist_storage(paper_config, "research")
+    except shortlist_io.PaperShortlistError as exc:
+        if "owner differs from current user" not in str(exc):
+            pytest.skip(f"Default-owner negative unavailable: {exc}")
+    else:
+        pytest.skip("Ordinary generated directory has an admitted owner")
+    monkeypatch.setattr(
+        papers_cmd, "search_arxiv_papers", lambda *a, **k: pytest.fail("must not search")
+    )
+    monkeypatch.setattr(
+        papers_cmd, "_expand_paper_queries", lambda *a, **k: pytest.fail("must not expand")
+    )
+    before = list(paper_config.library_dir.rglob("*"))
+    with run_scope(
+        invocation_type="cli", command="papers", ops_dir=paper_config.library_dir / ".distill"
+    ):
+        result = _invoke_papers("--preview")
+    assert result.exit_code != 0
+    assert "owner differs from current user" in result.output
+    assert "new, nonexistent library directory" in result.output
+    assert list(paper_config.library_dir.rglob("*")) == before == []

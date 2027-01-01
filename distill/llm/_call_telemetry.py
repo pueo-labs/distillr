@@ -6,6 +6,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from distill.llm.local_reasoning import lmstudio_effort_receipt, requested_effort_token
+from distill.llm.run_context import generic_ops_suppressed
 from distill.llm.types import LLM_Response
 from distill.llm.usage import LLMUsageAttempt
 
@@ -33,7 +34,7 @@ def emit_telemetry(
     reasoning_support: str = "",
     reasoning_effective: str = "",
 ) -> None:
-    if not ops_dir:
+    if not ops_dir or generic_ops_suppressed():
         return
     from distill.llm.telemetry import Telemetry_Record, write_record
 

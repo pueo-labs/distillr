@@ -36,7 +36,7 @@ from distill.llm.provider_cache import (
     validate_llamacpp_route,
 )
 from distill.llm.provider_catalog import PROVIDER_KEY_REQUIREMENTS
-from distill.llm.run_context import current_run_id
+from distill.llm.run_context import current_run_id, generic_ops_suppressed
 from distill.llm.types import LLM_Response, UsageTracker
 from distill.llm.usage import (
     LLMUsageAttempt,
@@ -370,8 +370,16 @@ def _validated_local_endpoint(provider_name: str, config: RouterConfig) -> str:
     return endpoint
 
 
+def _require_agent_storage(provider_name: str) -> None:
+    if provider_name == "agent" and generic_ops_suppressed():
+        raise ConfigurationError(
+            "Filesystem-backed agent preview is held: task files cannot use unanchored storage."
+        )
+
+
 def _get_provider(provider_name: str, config: RouterConfig) -> Any:
     """Map *provider_name* to a Provider instance, caching per route identity."""
+    _require_agent_storage(provider_name)
     local_endpoint = _validated_local_endpoint(provider_name, config)
     runtime_binding = ""
     if provider_name == "llamacpp":
@@ -468,6 +476,7 @@ def call(
         )
 
     provider_name, model_id = config.resolve(workload_tag)
+    _require_agent_storage(provider_name)
     sink, batch_sink = _usage_sinks(usage_tracker, call_type=call_type)
     authorizer, reservation = usage_admission(usage_tracker, call_type=call_type)
 

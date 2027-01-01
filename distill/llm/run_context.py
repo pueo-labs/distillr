@@ -14,6 +14,7 @@ import logging
 import sys
 import time
 import uuid
+from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import asdict, dataclass, field
@@ -71,6 +72,23 @@ class PhaseTelemetryRecord:
 
 
 _current_run: ContextVar[RunContext | None] = ContextVar("distill_current_run", default=None)
+_generic_ops_suppressed: ContextVar[bool] = ContextVar(
+    "distill_generic_ops_suppressed", default=False
+)
+
+
+def generic_ops_suppressed() -> bool:
+    """Unanchored operational writes are not admitted for this preview."""
+    return _generic_ops_suppressed.get()
+
+
+@contextmanager
+def suppress_generic_ops() -> Generator[None, None, None]:
+    token = _generic_ops_suppressed.set(True)
+    try:
+        yield
+    finally:
+        _generic_ops_suppressed.reset(token)
 
 
 def current_run() -> RunContext | None:
@@ -92,14 +110,18 @@ def current_run_elapsed_seconds() -> float:
     return max(0.0, time.monotonic() - context.started_monotonic)
 
 
-def update_current_run(*, command: str = "", ops_dir: str | Path | None = None) -> None:
+def update_current_run(
+    *, command: str = "", ops_dir: str | Path | None = None, clear_ops_dir: bool = False
+) -> None:
     """Add details discovered after the CLI root callback loads configuration."""
     context = current_run()
     if context is None:
         return
     if command:
         context.command = command
-    if ops_dir is not None:
+    if clear_ops_dir:
+        context.ops_dir = None
+    elif ops_dir is not None:
         context.ops_dir = Path(ops_dir)
 
 
@@ -242,6 +264,8 @@ def record_completed_phase(
 
 def write_phase_record(ops_dir: str | Path, record: PhaseTelemetryRecord) -> None:
     """Append one phase row without allowing telemetry failure to break a run."""
+    if generic_ops_suppressed():
+        return
     try:
         path = Path(ops_dir)
         path.mkdir(parents=True, exist_ok=True)
@@ -316,11 +340,13 @@ __all__ = [
     "current_run",
     "current_run_elapsed_seconds",
     "current_run_id",
+    "generic_ops_suppressed",
     "mark_current_run_outcome",
     "mark_profile_receipt_written",
     "phase_scope",
     "record_completed_phase",
     "run_scope",
+    "suppress_generic_ops",
     "update_current_run",
     "write_phase_record",
 ]

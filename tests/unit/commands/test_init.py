@@ -1268,7 +1268,9 @@ def test_unsupported_os_without_a_browser_still_attempts_download(in_tmp, monkey
     assert "Installing Chromium" in result.output
 
 
-def test_readme_no_metered_preview_does_not_call_a_metered_route(in_tmp, monkeypatch):
+def test_readme_no_metered_preview_does_not_call_a_metered_route(
+    in_tmp, monkeypatch, private_shortlist_tree
+):
     from distill.commands import papers as papers_cmd
     from distill.config import DistillConfig
     from distill.ingestors.papers.arxiv import PaperRecord
@@ -1287,6 +1289,9 @@ def test_readme_no_metered_preview_does_not_call_a_metered_route(in_tmp, monkeyp
     monkeypatch.setattr(init_mod, "chromium_status", lambda: "installed")
     monkeypatch.setattr("distill.commands.bench.stored_decode_rates", lambda: {})
 
+    # The test supplies an already private library independent of the backend;
+    # the native missing-library preview has separate first-run CLI tests.
+    private_shortlist_tree(in_tmp / "library", (".distill",))
     setup = runner.invoke(app, ["--cost-mode", "no-metered", "init", "--yes"])
     assert setup.exit_code == 0, setup.output
     env_text = (in_tmp / ".env").read_text(encoding="utf-8")
@@ -1303,7 +1308,7 @@ def test_readme_no_metered_preview_does_not_call_a_metered_route(in_tmp, monkeyp
         distill_output_dir=in_tmp / "library",
         distill_cost_mode="no-metered",
     )
-    library.library_dir.mkdir(parents=True, exist_ok=True)
+    assert library.library_dir.is_dir()
     monkeypatch.setattr(papers_cmd, "get_config", lambda: library)
 
     def expand(*args, **kwargs):

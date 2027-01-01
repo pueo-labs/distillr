@@ -118,9 +118,12 @@ def test_discover_all_duplicates_is_a_converged_noop_not_an_error(mock_config, m
     assert rerank_called["yes"] is False  # no rerank spend on a converged corpus
 
 
-def test_papers_drops_already_ingested_before_rerank(mock_config, monkeypatch):
+def test_papers_drops_already_ingested_before_rerank(
+    mock_config, monkeypatch, private_shortlist_tree
+):
     from distill.pipeline.ranking import RankedPaper
 
+    private_shortlist_tree(mock_config.library_dir, ("topics",), ("topics", "t"))
     _seed_ingested(mock_config, "t", paper_id="2601.00001v1")
     p_old = PaperRecord(paper_id="2601.00001v1", title="Old", abstract="a")
     p_new = PaperRecord(paper_id="2601.00002v1", title="New", abstract="a")
