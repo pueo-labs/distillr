@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Callable
 from typing import Any
 
 from distill.config import DistillConfig
@@ -35,12 +36,16 @@ class _CommandCostTracker(CostTracker):
         config: DistillConfig,
         command: str,
         budget: float | None,
+        *,
+        preview_append_entry: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__(budget=budget)
         self._config = config
         self._command = command
         self._terminal_metadata: dict[str, str] = {}
         self.budget_failure_logged = False
+        self.preview_budget_log_attempted = False
+        self._preview_append_entry = preview_append_entry
 
     def update_terminal_metadata(self, metadata: dict[str, str]) -> None:
         self._terminal_metadata.update({key: value for key, value in metadata.items() if value})
@@ -52,18 +57,29 @@ class _CommandCostTracker(CostTracker):
         try:
             super()._check_budget()
         except BudgetExceededError:
-            if not self.budget_failure_logged:
+            if not self.budget_failure_logged and not self.preview_budget_log_attempted:
+                # A failed anchored append may already have written bytes. Never
+                # retry it or fall back to the generic path writer.
+                self.preview_budget_log_attempted = self._preview_append_entry is not None
                 try:
-                    save_run_log(
-                        self._config.library_dir,
-                        self._command,
-                        self,
-                        metadata={
-                            "workflow": self._command,
-                            "terminal": "budget_exceeded",
-                            **self._terminal_metadata,
-                        },
-                    )
+                    metadata = {
+                        "workflow": self._command,
+                        "terminal": "budget_exceeded",
+                        **self._terminal_metadata,
+                    }
+                    if self._preview_append_entry is None:
+                        save_run_log(
+                            self._config.library_dir, self._command, self, metadata=metadata
+                        )
+                    else:
+                        save_run_log(
+                            self._config.library_dir,
+                            self._command,
+                            self,
+                            metadata=metadata,
+                            preview=True,
+                            append_entry=self._preview_append_entry,
+                        )
                 except Exception:
                     logger.debug("Failed to persist budget-exceeded cost row", exc_info=True)
                 else:
@@ -76,13 +92,19 @@ def budgeted_cost_tracker(
     command: str,
     *,
     max_budget_usd: float | None = None,
+    preview_append_entry: Callable[[str], None] | None = None,
 ) -> CostTracker:
     """Create a run tracker with the configured workflow cap, if any."""
     budget = _workflow_budget_usd(config, command)
     if max_budget_usd is not None:
         budget = max_budget_usd if budget is None else min(budget, max_budget_usd)
     normalized_command = " ".join(command.split()).strip().lower()
-    return _CommandCostTracker(config, normalized_command, budget)
+    return _CommandCostTracker(
+        config,
+        normalized_command,
+        budget,
+        preview_append_entry=preview_append_entry,
+    )
 
 
 def set_command_cost_metadata(tracker: CostTracker, **metadata: str) -> None:

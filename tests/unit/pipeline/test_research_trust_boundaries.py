@@ -1,6 +1,7 @@
 import json
 from io import StringIO
 
+import pytest
 from rich.console import Console
 
 from distill.commands import _paper_search
@@ -9,6 +10,7 @@ from distill.ingestors.papers.arxiv import PaperRecord
 from distill.ingestors.papers.search_receipts import SearchReceipt
 from distill.llm.router import LLM_Response
 from distill.pipeline import ask, summary_query
+from distill.pipeline import paper_shortlist as shortlist_io
 from distill.pipeline.citation_refs import artifact_citation_handles, extract_source_citations
 from distill.pipeline.paper_shortlist import load_topic_shortlist, save_paper_shortlist
 from distill.pipeline.ranking import RankedPaper
@@ -115,8 +117,9 @@ def test_changed_receipt_during_summary_refuses_cache_publication(tmp_path, monk
     assert not list(config.library_dir.rglob("summary_cache/*.json"))
 
 
+@pytest.mark.skipif(not shortlist_io._SAFE_PUBLISH, reason="Safe shortlist storage unavailable")
 def test_partial_discovery_survives_shortlist_and_summary_replay(tmp_path, monkeypatch):
-    config = DistillConfig(distill_output_dir=tmp_path / "library")
+    config = DistillConfig(distill_output_dir=tmp_path.resolve() / "library")
     config.library_dir.mkdir()
     receipts = (
         SearchReceipt.capture("failed", 0, error="DNS unavailable"),

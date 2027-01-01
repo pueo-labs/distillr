@@ -16,7 +16,7 @@ import re
 import secrets
 import shutil
 import threading
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -726,6 +726,23 @@ class _ConcurrentCostTracker(CostTracker):
         self._parent.record_transcription(provider, duration_s, model=model, outcome=outcome)
 
 
+def _append_run_log_path(log_dir: Path, serialized: str) -> bool:
+    """Normal path-based ledger writer, returning whether legacy migration occurred."""
+    ops_dir = log_dir / ".distill"
+    ops_dir.mkdir(parents=True, exist_ok=True)
+    # Migration and append share one lock below so concurrent first writers
+    # cannot both enter the migration path.
+    old_log = log_dir / "cost_log.jsonl"
+    new_log = ops_dir / "cost_log.jsonl"
+    migrated = False
+    with jsonl_append_lock(new_log):
+        if old_log.exists() and not new_log.exists():
+            shutil.move(str(old_log), str(new_log))
+            migrated = True
+        append_jsonl_line_locked(new_log, serialized, durable=True)
+    return migrated
+
+
 def save_run_log(
     log_dir: Path,
     command: str,
@@ -736,8 +753,14 @@ def save_run_log(
     elapsed_seconds: float = 0,
     metadata: dict[str, Any] | None = None,
     preview: bool = False,
+    *,
+    append_entry: Callable[[str], None] | None = None,
 ):
     """Append a run cost entry to the cost log for estimate calibration.
+
+    A caller with a separately verified storage admission may supply a durable,
+    anchored append_entry; in that case this function performs no path I/O or
+    legacy migration and uses exactly the same serialized ledger row.
 
     The log is written to ``<log_dir>/.distill/cost_log.jsonl`` (the ops_dir).
     If a ``cost_log.jsonl`` exists at the old location (``<log_dir>/cost_log.jsonl``),
@@ -757,15 +780,6 @@ def save_run_log(
         elapsed_seconds or current_run_elapsed_seconds(),
         label="elapsed seconds",
     )
-
-    ops_dir = log_dir / ".distill"
-    ops_dir.mkdir(parents=True, exist_ok=True)
-
-    # Migration and append share one lock below so concurrent first writers
-    # cannot both enter the migration path.
-    old_log = log_dir / "cost_log.jsonl"
-    new_log = ops_dir / "cost_log.jsonl"
-    log_file = new_log
 
     recorded_command = f"{command}_preview" if preview else command
     host_managed_calls = sum(1 for row in tracker.entries if row.provider_type == "host-managed")
@@ -893,11 +907,10 @@ def save_run_log(
 
     serialized = json.dumps(entry, allow_nan=False)
     migrated = False
-    with jsonl_append_lock(log_file):
-        if old_log.exists() and not new_log.exists():
-            shutil.move(str(old_log), str(new_log))
-            migrated = True
-        append_jsonl_line_locked(log_file, serialized, durable=True)
+    if append_entry is not None:
+        append_entry(serialized)
+    else:
+        migrated = _append_run_log_path(log_dir, serialized)
     if has_profile_receipt:
         mark_profile_receipt_written()
     if migrated:

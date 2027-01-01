@@ -16,7 +16,8 @@ from distill import cli
 from distill.commands import papers as papers_cmd
 from distill.config import DistillConfig
 from distill.ingestors.papers.arxiv import PaperRecord
-from distill.pipeline.costs import BudgetExceededError
+from distill.pipeline import paper_shortlist as shortlist_io
+from distill.pipeline.costs import BudgetExceededError, CostTracker, TokenUsage
 from distill.pipeline.ranking import RankedPaper
 from distill.pipeline.summary import RunSummary
 
@@ -57,7 +58,7 @@ def paper_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> DistillConf
     """Isolate all default external seams before invoking either command."""
     config = DistillConfig(
         xai_api_key=SecretStr("test-key"),
-        distill_output_dir=tmp_path / "library",
+        distill_output_dir=tmp_path.resolve() / "library",
     )
     expected_config = config
 
@@ -585,6 +586,7 @@ def test_papers_rejects_invalid_rigor_before_configuration(monkeypatch):
     assert "Unknown --rigor 'absolute'" in result.output
 
 
+@pytest.mark.skipif(not shortlist_io._SAFE_PUBLISH, reason="Safe shortlist storage unavailable")
 def test_papers_query_fallback_persists_lens_and_warns_on_model_fallback(paper_config, monkeypatch):
     record = _paper()
     observed: dict[str, object] = {}
@@ -626,6 +628,7 @@ def test_papers_query_fallback_persists_lens_and_warns_on_model_fallback(paper_c
     assert "deterministic ranking fallback" in result.output
 
 
+@pytest.mark.skipif(not shortlist_io._SAFE_PUBLISH, reason="Safe shortlist storage unavailable")
 def test_papers_multi_query_uses_bounded_multi_search(paper_config, monkeypatch):
     record = _paper()
     observed: dict[str, object] = {}
@@ -723,6 +726,7 @@ def test_papers_empty_search_refuses(paper_config, monkeypatch):
     assert "No papers found for query" in result.output
 
 
+@pytest.mark.skipif(not shortlist_io._SAFE_PUBLISH, reason="Safe shortlist storage unavailable")
 def test_papers_converged_corpus_is_a_clean_no_op(paper_config, monkeypatch):
     from distill.library import ingested as ingested_module
     from distill.pipeline import discovery as discovery_module
@@ -1113,6 +1117,7 @@ def test_unpreviewed_search_still_requests_llm_rerank(paper_config, monkeypatch)
     assert "deterministic ranking fallback" in result.output
 
 
+@pytest.mark.skipif(not shortlist_io._SAFE_PUBLISH, reason="Safe shortlist storage unavailable")
 def test_preview_falls_back_when_the_route_is_blocked(paper_config, monkeypatch) -> None:
     from distill.llm.cost_policy import CostPolicyError
 
@@ -1145,6 +1150,7 @@ def test_preview_falls_back_when_the_route_is_blocked(paper_config, monkeypatch)
     assert "--from-shortlist" in preview.output
 
 
+@pytest.mark.skipif(not shortlist_io._SAFE_PUBLISH, reason="Safe shortlist storage unavailable")
 def test_preview_shortlist_replays_the_same_papers_without_search(
     paper_config, monkeypatch
 ) -> None:
@@ -1205,7 +1211,7 @@ def test_preview_shortlist_replays_the_same_papers_without_search(
     assert reranks == ["temporal knowledge graph"]
     directory = paper_config.topic_dir("tkg") / ".distill" / "shortlists"
     shortlist_id = next(path.stem for path in directory.glob("*.json"))
-    assert len(shortlist_id) == 12
+    assert len(shortlist_id) == 64
     assert f"--from-shortlist {shortlist_id}" in preview.output
 
     searches.clear()
@@ -1239,6 +1245,7 @@ def test_preview_shortlist_replays_the_same_papers_without_search(
     assert analyzed == [first.paper_id, first.paper_id]
 
 
+@pytest.mark.skipif(not shortlist_io._SAFE_PUBLISH, reason="Safe shortlist storage unavailable")
 def test_small_limit_keeps_two_expanded_queries(paper_config, monkeypatch) -> None:
     record = _paper()
     observed: dict[str, object] = {}
@@ -1270,6 +1277,7 @@ def test_small_limit_keeps_two_expanded_queries(paper_config, monkeypatch) -> No
     assert "3 second minimum" in result.output
 
 
+@pytest.mark.skipif(not shortlist_io._SAFE_PUBLISH, reason="Safe shortlist storage unavailable")
 def test_saved_shortlist_can_be_refused_as_stale(paper_config, monkeypatch) -> None:
     record = _paper()
     monkeypatch.setattr(papers_cmd, "search_arxiv_papers", lambda query, *, limit, sort: [record])
@@ -1296,6 +1304,7 @@ def test_saved_shortlist_can_be_refused_as_stale(paper_config, monkeypatch) -> N
 
 
 @pytest.mark.parametrize("captured", ["2607.00001v1", "2607.00001v3"])
+@pytest.mark.skipif(not shortlist_io._SAFE_PUBLISH, reason="Safe shortlist storage unavailable")
 def test_saved_preview_rechecks_library_without_substituting_latest(
     paper_config, monkeypatch, captured
 ):
@@ -1330,3 +1339,427 @@ def test_saved_preview_rechecks_library_without_substituting_latest(
         assert "Revision publication requires" in result.output
     else:
         assert "Saved shortlist is empty" in result.output
+
+
+@pytest.mark.skipif(not shortlist_io._SAFE_PUBLISH, reason="Safe shortlist storage unavailable")
+def test_no_metered_preview_json_and_replay_policy(paper_config, monkeypatch):
+    record = _paper("2607.00001v1", title="Reviewed Paper")
+    monkeypatch.setenv("DISTILL_PROVIDER", "xai")
+    monkeypatch.setenv("DISTILL_MODEL", "grok-4.6")
+    monkeypatch.setenv("XAI_API_KEY", "test-only-key")
+    monkeypatch.setenv("DISTILL_COST_MODE", "auto")
+    monkeypatch.setattr(papers_cmd, "search_arxiv_papers", lambda query, *, limit, sort: [record])
+    monkeypatch.setattr(
+        papers_cmd,
+        "rerank_papers",
+        lambda query, candidates, config, *, tracker, top_n, use_llm: [_ranked(record)],
+    )
+    monkeypatch.setattr(papers_cmd, "_display_ranked_papers", lambda ranked, *, title: None)
+    observed = []
+    monkeypatch.setattr(
+        papers_cmd, "_run_paper_ingest", lambda **kwargs: observed.extend(kwargs["ranked"])
+    )
+    result = runner.invoke(
+        cli.app,
+        [
+            "--cost-mode",
+            "no-metered",
+            "--json",
+            "papers",
+            "quality",
+            "--topic",
+            "quality",
+            "--limit",
+            "1",
+            "--no-expand",
+            "--no-rerank",
+            "--preview",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    envelope = json.loads(result.stdout)
+    assert envelope["status"] == "ok"
+    data = envelope["data"]
+    assert data["cost_mode"] == "no-metered"
+    assert data["preview_actual"]["cost_usd"] == 0.0
+    assert data["preview_actual"]["direct_recorded_cost_usd"] == 0.0
+    assert data["preview_actual"]["external_cost_status"] == "not_used"
+    assert data["preview_actual"]["model_calls"] == 0
+    assert data["preview_actual"]["ledger_status"] == "persisted"
+    ledger = paper_config.library_dir / ".distill" / "cost_log.jsonl"
+    row = json.loads(ledger.read_text().splitlines()[-1])
+    assert row["command"] == "papers_preview"
+    assert row["metadata"]["shortlist_id"] == data["shortlist_id"]
+    assert row["actual_cost"] == 0
+    assert data["preview_actual"]["input_tokens"] == data["preview_actual"]["output_tokens"] == 0
+    assert data["ingestion_projection"]["state"] == "held"
+    assert data["ingestion_projection"]["cost_usd"] is None
+    assert not data["ingestion_projection"]["live_readiness_verified"]
+    assert data["selection"][0]["paper_id"] == record.paper_id
+    assert data["replay_argv"][:3] == ["distill", "--cost-mode", "no-metered"]
+    assert data["latest_replay_argv"][:3] == ["distill", "--cost-mode", "no-metered"]
+    assert len(data["shortlist_id"]) == 64
+    assert observed == []
+    replay = [
+        "papers",
+        "--from-shortlist",
+        data["shortlist_id"],
+        "--topic",
+        "quality",
+        "--limit",
+        "1",
+    ]
+    monkeypatch.setenv("DISTILL_COST_MODE", "paid-ok")
+    bare = runner.invoke(cli.app, ["--json", *replay])
+    assert bare.exit_code != 0
+    assert "Saved shortlist requires no-metered" in json.loads(bare.stdout)["error"]
+    explicit = runner.invoke(cli.app, ["--cost-mode", "no-metered", *replay])
+    assert explicit.exit_code != 0
+    assert observed == []
+    paid = runner.invoke(cli.app, ["--cost-mode", "paid-ok", *replay])
+    assert paid.exit_code == 0, paid.output
+    assert [item.paper.paper_id for item in observed] == [record.paper_id]
+
+
+def test_no_metered_projection_checks_each_possible_route(monkeypatch):
+    from distill.llm.router import RouterConfig
+    from distill.pipeline.costs import estimate_paper_workflow_cost
+
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
+    local = RouterConfig(
+        provider="ollama",
+        model="fixture:1",
+        cost_mode="no-metered",
+        site_provider="ollama",
+        analysis_provider="ollama",
+        synthesis_provider="ollama",
+        concepts_provider="ollama",
+        fallback_provider="",
+        fallback_model="",
+    )
+    allowed, routes = papers_cmd._paper_route_preflight(local, concepts_flag=True)
+    assert allowed
+    assert {row["workload"] for row in routes} == {"site", "analysis", "synthesis", "concepts"}
+    assert all(row["state"] == "configuration_passed" for row in routes)
+    assert estimate_paper_workflow_cost(1, synthesis_calls=1, router_config=local) == 0
+    mixed = local.model_copy(update={"site_provider": "xai"})
+    allowed, routes = papers_cmd._paper_route_preflight(mixed, concepts_flag=False)
+    assert not allowed
+    assert next(row["state"] for row in routes if row["workload"] == "site") == "policy_blocked"
+
+
+@pytest.mark.parametrize("kind", ["host-managed", "unknown"])
+def test_preview_cost_receipt_never_calls_missing_external_price_zero(kind):
+    tracker = CostTracker()
+    tracker.entries.append(
+        TokenUsage(prompt_tokens=7, completion_tokens=4, model="fixture", provider_type=kind)
+    )
+    receipt = papers_cmd._preview_cost_receipt(tracker)
+    assert receipt["cost_usd"] is None
+    assert receipt["direct_recorded_cost_usd"] == 0
+    assert receipt["external_cost_status"] == "unavailable"
+    assert receipt["coverage"] == "direct_ledger_only"
+    assert receipt["model_calls"] == 1
+    assert receipt["input_tokens"] == 7 and receipt["output_tokens"] == 4
+    assert receipt["host_managed_calls"] == int(kind == "host-managed")
+    assert receipt["unknown_external_cost_calls"] == int(kind == "unknown")
+
+
+def test_preview_cost_receipt_records_verified_local_ledger_zero():
+    tracker = CostTracker()
+    tracker.entries.append(
+        TokenUsage(prompt_tokens=7, completion_tokens=4, model="fixture", provider_type="local")
+    )
+    receipt = papers_cmd._preview_cost_receipt(tracker)
+    assert receipt["cost_usd"] == receipt["direct_recorded_cost_usd"] == 0.0
+    assert receipt["external_cost_status"] == "no_gap_recorded"
+    assert receipt["model_calls"] == 1
+
+
+def test_preview_without_safe_storage_refuses_before_search(paper_config, monkeypatch):
+    monkeypatch.setattr(shortlist_io, "_SAFE_PUBLISH", False)
+    monkeypatch.setattr(
+        papers_cmd, "search_arxiv_papers", lambda *a, **k: pytest.fail("must not search")
+    )
+    result = _invoke_papers("--preview")
+    assert result.exit_code != 0
+    assert "Safe shortlist descriptor/no-replace I/O is unavailable" in result.output
+
+
+@pytest.mark.skipif(not shortlist_io._SAFE_PUBLISH, reason="Safe shortlist storage unavailable")
+def test_preview_with_unsafe_ancestor_refuses_before_search(paper_config, monkeypatch, tmp_path):
+    outside = tmp_path.resolve() / "outside"
+    outside.mkdir()
+    topic = paper_config.topic_dir("research")
+    topic.mkdir(parents=True, exist_ok=True)
+    (topic / ".distill").symlink_to(outside, target_is_directory=True)
+    monkeypatch.setattr(
+        papers_cmd, "search_arxiv_papers", lambda *a, **k: pytest.fail("must not search")
+    )
+    result = _invoke_papers("--preview")
+    assert result.exit_code != 0
+    assert "ancestor must be a real directory" in result.output
+    assert list(outside.iterdir()) == []
+
+
+@pytest.mark.skipif(not shortlist_io._SAFE_PUBLISH, reason="Safe shortlist storage unavailable")
+def test_preview_refuses_library_replacement_during_search(paper_config, monkeypatch):
+    library = paper_config.library_dir
+    library.mkdir(parents=True, exist_ok=True)
+    record = _paper("2607.00001v1", title="Reviewed Paper")
+
+    def search_then_replace(query, *, limit, sort):
+        library.rename(library.with_name("prior-library"))
+        library.mkdir()
+        return [record]
+
+    monkeypatch.setattr(papers_cmd, "search_arxiv_papers", search_then_replace)
+    monkeypatch.setattr(
+        papers_cmd,
+        "rerank_papers",
+        lambda query, candidates, config, *, tracker, top_n, use_llm: [_ranked(record)],
+    )
+    monkeypatch.setattr(papers_cmd, "_display_ranked_papers", lambda ranked, *, title: None)
+    result = runner.invoke(
+        cli.app,
+        [
+            "--json",
+            "papers",
+            "quality",
+            "--topic",
+            "quality",
+            "--limit",
+            "1",
+            "--no-expand",
+            "--no-rerank",
+            "--preview",
+        ],
+    )
+    assert result.exit_code != 0
+    envelope = json.loads(result.stdout)
+    assert envelope["status"] == "error"
+    assert "root changed after preview preflight" in envelope["error"]
+    assert envelope["data"]["preview_actual"]["cost_usd"] == 0.0
+    assert envelope["data"]["preview_actual"]["ledger_status"] == "held"
+    assert not (library / ".distill" / "cost_log.jsonl").exists()
+    assert not (library / ".distill" / "last-paper-shortlist.json").exists()
+    assert not (library / "topics" / "quality" / ".distill" / "shortlists").exists()
+
+
+@pytest.mark.skipif(not shortlist_io._SAFE_PUBLISH, reason="Safe shortlist storage unavailable")
+@pytest.mark.parametrize("search_outcome", ["exception", "empty"])
+def test_failed_preview_never_redirects_summary_or_cost_log_after_root_swap(
+    paper_config, monkeypatch, search_outcome
+):
+    library = paper_config.library_dir
+    library.mkdir(parents=True, exist_ok=True)
+
+    def fake_expand(query, *, config, tracker, expand):
+        tracker.record(TokenUsage(model="fixture", provider_type="cloud", billed_cost_usd=0.04))
+        return [query]
+
+    def search_then_replace(query, *, limit, sort):
+        library.rename(library.with_name("prior-library"))
+        library.mkdir()
+        if search_outcome == "exception":
+            raise RuntimeError("fixture failure")
+        return []
+
+    monkeypatch.setattr(papers_cmd, "_expand_paper_queries", fake_expand)
+    monkeypatch.setattr(papers_cmd, "search_arxiv_papers", search_then_replace)
+    monkeypatch.setattr(
+        papers_cmd, "display_summary", lambda *a, **k: pytest.fail("preview path writer")
+    )
+    result = runner.invoke(
+        cli.app,
+        [
+            "--json",
+            "--cost-mode",
+            "paid-ok",
+            "papers",
+            "quality",
+            "--topic",
+            "quality",
+            "--limit",
+            "1",
+            "--preview",
+        ],
+    )
+    assert result.exit_code != 0
+    envelope = json.loads(result.stdout)
+    assert envelope["status"] == "error"
+    assert envelope["data"]["preview_actual"]["direct_recorded_cost_usd"] == 0.04
+    assert envelope["data"]["preview_actual"]["ledger_status"] == "held"
+    assert list(library.iterdir()) == []
+
+
+@pytest.mark.skipif(not shortlist_io._SAFE_PUBLISH, reason="Safe shortlist storage unavailable")
+def test_saved_preview_never_redirects_summary_or_cost_log_after_root_swap(
+    paper_config, monkeypatch
+):
+    library = paper_config.library_dir
+    library.mkdir(parents=True, exist_ok=True)
+    record = _paper("2607.00001v1", title="Reviewed Paper")
+    monkeypatch.setattr(papers_cmd, "search_arxiv_papers", lambda query, *, limit, sort: [record])
+    monkeypatch.setattr(
+        papers_cmd,
+        "rerank_papers",
+        lambda query, candidates, config, *, tracker, top_n, use_llm: [_ranked(record)],
+    )
+    monkeypatch.setattr(papers_cmd, "_display_ranked_papers", lambda ranked, *, title: None)
+    monkeypatch.setattr(
+        papers_cmd, "display_summary", lambda *a, **k: pytest.fail("preview path writer")
+    )
+
+    def replace_after_save(router_config, *, concepts_flag):
+        library.rename(library.with_name("prior-library"))
+        library.mkdir()
+        return False, []
+
+    monkeypatch.setattr(papers_cmd, "_paper_route_preflight", replace_after_save)
+    result = runner.invoke(
+        cli.app,
+        [
+            "--json",
+            "papers",
+            "quality",
+            "--topic",
+            "quality",
+            "--limit",
+            "1",
+            "--no-expand",
+            "--no-rerank",
+            "--preview",
+        ],
+    )
+    assert result.exit_code != 0
+    envelope = json.loads(result.stdout)
+    assert envelope["status"] == "error"
+    assert envelope["data"]["preview_actual"]["ledger_status"] == "held"
+    assert "replay_argv" not in envelope["data"]
+    assert list(library.iterdir()) == []
+    prior = library.with_name("prior-library") / "topics" / "quality" / ".distill" / "shortlists"
+    assert (prior / (envelope["data"]["shortlist_id"] + ".json")).is_file()
+
+
+@pytest.mark.parametrize("width", [24, 120])
+def test_human_replay_command_is_one_copyable_line(paper_config, monkeypatch, capsys, width):
+    import shlex
+
+    monkeypatch.setattr(papers_cmd.console, "_width", width)
+    monkeypatch.setattr(papers_cmd.console, "stderr", False)
+    monkeypatch.setattr(papers_cmd.console, "quiet", False)
+    argv = [
+        "distill",
+        "--cost-mode",
+        "no-metered",
+        "papers",
+        "--from-shortlist",
+        "a" * 64,
+        "--topic",
+        "tkg",
+    ]
+    papers_cmd._print_replay_command(argv)
+    assert capsys.readouterr().out.splitlines() == [shlex.join(argv)]
+
+
+@pytest.mark.skipif(not shortlist_io._SAFE_PUBLISH, reason="Safe shortlist storage unavailable")
+@pytest.mark.parametrize("width", [24, 120])
+def test_empty_replay_refusal_is_clear_at_narrow_or_wide_terminal(paper_config, monkeypatch, width):
+    monkeypatch.setattr(papers_cmd.console, "_width", width)
+    saved = shortlist_io.save_paper_shortlist(
+        paper_config,
+        topic="tkg",
+        query="q",
+        expansion_queries=[],
+        model="local",
+        ranked=[_ranked(_paper("2607.00001v1"))],
+        cost_mode="auto",
+    )
+    result = runner.invoke(
+        cli.app,
+        [
+            "--cost-mode",
+            "auto",
+            "papers",
+            "--from-shortlist",
+            saved.id,
+            "--topic",
+            "tkg",
+            "--limit",
+            "0",
+        ],
+    )
+    assert result.exit_code == 1
+    assert "Saved shortlist is empty at this limit" in result.output.splitlines()
+
+
+@pytest.mark.skipif(not shortlist_io._SAFE_PUBLISH, reason="Safe shortlist storage unavailable")
+@pytest.mark.parametrize("stage", ["expand", "rank"])
+@pytest.mark.parametrize("replace_root", [False, True])
+def test_preview_actual_budget_crossing_uses_admitted_ledger_once(
+    paper_config,
+    monkeypatch,
+    stage,
+    replace_root,
+):
+    library = paper_config.library_dir
+    library.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(DistillConfig, "workflow_budget_usd", lambda self, command: 0.01)
+    record = _paper()
+    monkeypatch.setattr(papers_cmd, "search_arxiv_papers", lambda *a, **k: [record])
+    monkeypatch.setattr(
+        papers_cmd, "display_summary", lambda *a, **k: pytest.fail("preview path writer")
+    )
+
+    def exceed(tracker):
+        if replace_root:
+            library.rename(library.with_name("prior-library"))
+            library.mkdir()
+        tracker.record(TokenUsage(model="fixture", provider_type="cloud", billed_cost_usd=0.04))
+        pytest.fail("post-record budget guard did not stop")
+
+    def expand(query, *, config, tracker, expand):
+        if stage == "expand":
+            exceed(tracker)
+        return [query]
+
+    def rank(query, candidates, config, *, tracker, top_n, use_llm):
+        assert stage == "rank"
+        exceed(tracker)
+
+    monkeypatch.setattr(papers_cmd, "_expand_paper_queries", expand)
+    monkeypatch.setattr(papers_cmd, "rerank_papers", rank)
+    result = runner.invoke(
+        cli.app,
+        [
+            "--json",
+            "--cost-mode",
+            "paid-ok",
+            "papers",
+            "quality",
+            "--topic",
+            "quality",
+            "--limit",
+            "1",
+            "--preview",
+        ],
+    )
+    assert result.exit_code == 6
+    envelope = json.loads(result.stdout)
+    assert envelope["status"] == "error"
+    actual = envelope["data"]["preview_actual"]
+    assert actual["direct_recorded_cost_usd"] == 0.04
+    assert actual["ledger_status"] == ("held" if replace_root else "persisted")
+    assert envelope["data"]["shortlist_id"] is None
+    assert "replay_argv" not in envelope["data"]
+    if replace_root:
+        assert list(library.iterdir()) == []
+        assert not (library.with_name("prior-library") / ".distill" / "cost_log.jsonl").exists()
+    else:
+        ledger = library / ".distill" / "cost_log.jsonl"
+        rows = [json.loads(line) for line in ledger.read_text().splitlines()]
+        assert len(rows) == 1
+        assert rows[0]["command"] == "papers_preview"
+        assert rows[0]["actual_cost"] == 0.04
+        assert rows[0]["metadata"]["terminal"] == "budget_exceeded"
