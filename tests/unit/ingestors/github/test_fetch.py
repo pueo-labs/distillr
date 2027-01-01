@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
 
@@ -165,6 +166,11 @@ _PINNED_SHA = "0364b3e06d1c3b91010358658966a9ae79491f15"
 _ALT_SHA = "1111111111111111111111111111111111111111"
 
 
+def _git_blob_oid(raw: bytes) -> str:
+    framed = b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw
+    return hashlib.sha1(framed, usedforsecurity=False).hexdigest()
+
+
 class TestParseGitHubTarget:
     def test_preserves_repo_blob_and_tree_intent(self):
         root = fetch_mod.parse_github_target("https://github.com/openai/math")
@@ -251,7 +257,7 @@ class TestFetchRepoBlobAndTree:
         import hashlib
 
         raw = b"# Catalogue\n\n764 manuscripts across 382 families.\n"
-        blob_oid = "a" * 40
+        blob_oid = _git_blob_oid(raw)
         _fake_api(
             monkeypatch,
             {
@@ -308,7 +314,7 @@ class TestFetchRepoBlobAndTree:
                 "/repos/o/r": _META,
                 f"/repos/o/r/contents/doc.md?ref={_PINNED_SHA}": {
                     "type": "file",
-                    "sha": "b" * 40,
+                    "sha": _git_blob_oid(raw),
                     "size": len(raw),
                     "encoding": "base64",
                     "content": encoded,
@@ -330,7 +336,7 @@ class TestFetchRepoBlobAndTree:
                 "/repos/o/r": _META,
                 f"/repos/o/r/contents/doc.md?ref={_ALT_SHA}": {
                     "type": "file",
-                    "sha": "b" * 40,
+                    "sha": _git_blob_oid(raw),
                     "size": len(raw),
                     "encoding": "base64",
                     "content": encoded,
@@ -348,7 +354,7 @@ class TestFetchRepoBlobAndTree:
                 "/repos/o/r": _META,
                 f"/repos/o/r/contents/doc.md?ref={_ALT_SHA}": {
                     "type": "file",
-                    "sha": "b" * 40,
+                    "sha": _git_blob_oid(raw),
                     "size": len(raw),
                     "encoding": "base64",
                     "content": encoded,
@@ -371,7 +377,7 @@ class TestFetchRepoBlobAndTree:
 
     def test_fetch_blob_pdf_binary_git_blob_fallback_and_errors(self, monkeypatch):
         pdf_bytes = b"%PDF-1.4\nfake pdf payload\n"
-        blob_oid = "d" * 40
+        blob_oid = _git_blob_oid(pdf_bytes)
         _fake_api(
             monkeypatch,
             {
@@ -423,7 +429,7 @@ class TestFetchRepoBlobAndTree:
                 "/repos/o/r": _META,
                 f"/repos/o/r/contents/img.png?ref={_PINNED_SHA}": {
                     "type": "file",
-                    "sha": blob_oid,
+                    "sha": _git_blob_oid(bin_bytes),
                     "size": len(bin_bytes),
                     "encoding": "base64",
                     "content": base64.b64encode(bin_bytes).decode("ascii"),
@@ -634,3 +640,87 @@ class TestFetchRepoBlobAndTree:
         assert any("capped" in note for note in tree.limitations)
         assert fetch_mod._extract_ref_object_sha(None) == ("", "")
         assert fetch_mod._extract_ref_object_sha({"object": "bad"}) == ("", "")
+
+class TestBlobIdentityBinding:
+    @pytest.mark.parametrize(
+        ("overlay", "reason"),
+        [
+            ({"sha": "../elsewhere"}, "valid Git blob OID"),
+            ({"sha": "a" * 40}, "does not match its Git blob OID"),
+            ({"size": True}, "valid declared byte size"),
+            ({"size": "12"}, "valid declared byte size"),
+            ({"size": -1}, "valid declared byte size"),
+            ({"size": None}, "valid declared byte size"),
+            ({"size": 1}, "does not match its declared byte size"),
+        ],
+    )
+    def test_invalid_inline_identity_is_refused(self, monkeypatch, overlay, reason):
+        raw = b"exact source\n"
+        payload = {
+            "type": "file",
+            "sha": _git_blob_oid(raw),
+            "size": len(raw),
+            "encoding": "base64",
+            "content": base64.b64encode(raw).decode("ascii"),
+        }
+        payload.update(overlay)
+        _fake_api(
+            monkeypatch,
+            {
+                "/repos/o/r": _META,
+                f"/repos/o/r/contents/source.md?ref={_PINNED_SHA}": payload,
+            },
+        )
+        target = fetch_mod.parse_github_target(
+            f"https://github.com/o/r/blob/{_PINNED_SHA}/source.md"
+        )
+        with pytest.raises(fetch_mod.GitHubFetchError, match=reason):
+            fetch_mod.fetch_repo_blob(target)
+
+    def test_fallback_identity_and_empty_blob(self, monkeypatch):
+        raw = b"exact source\n"
+        oid = _git_blob_oid(raw)
+        path = f"/repos/o/r/contents/source.md?ref={_PINNED_SHA}"
+        fallback = f"/repos/o/r/git/blobs/{oid}"
+        payload = {"type": "file", "sha": oid, "size": len(raw), "encoding": "none"}
+        _fake_api(
+            monkeypatch,
+            {
+                "/repos/o/r": _META,
+                path: payload,
+                fallback: {"content": base64.b64encode(b"wrong source\n").decode("ascii")},
+            },
+        )
+        target = fetch_mod.parse_github_target(
+            f"https://github.com/o/r/blob/{_PINNED_SHA}/source.md"
+        )
+        with pytest.raises(fetch_mod.GitHubFetchError, match="does not match its Git blob OID"):
+            fetch_mod.fetch_repo_blob(target)
+
+        _fake_api(
+            monkeypatch,
+            {
+                "/repos/o/r": _META,
+                path: payload,
+                fallback: {"content": base64.b64encode(raw).decode("ascii")},
+            },
+        )
+        assert fetch_mod.fetch_repo_blob(target).content == raw.decode("ascii")
+
+        for encoding in ("base64", "none"):
+            empty_oid = _git_blob_oid(b"")
+            _fake_api(
+                monkeypatch,
+                {
+                    "/repos/o/r": _META,
+                    path: {
+                        "type": "file", "sha": empty_oid, "size": 0,
+                        "encoding": encoding, "content": "",
+                    },
+                    f"/repos/o/r/git/blobs/{empty_oid}": {"content": ""},
+                },
+            )
+            result = fetch_mod.fetch_repo_blob(target)
+            assert result.size_bytes == 0
+            assert result.blob_sha == empty_oid
+            assert result.byte_sha256 == hashlib.sha256(b"").hexdigest()

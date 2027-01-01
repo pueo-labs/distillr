@@ -591,7 +591,11 @@ def _acquire_blob_bytes(
         )
     raw_content = payload.get("content")
     encoding = str(payload.get("encoding", "") or "")
-    if isinstance(raw_content, str) and raw_content.strip() and encoding == "base64":
+    if (
+        isinstance(raw_content, str)
+        and encoding == "base64"
+        and (raw_content.strip() or declared_size == 0)
+    ):
         raw = _decode_base64_payload(raw_content, rel_path)
     elif blob_sha:
         # Base64 expands payloads by ~4/3 plus line breaks.
@@ -600,7 +604,7 @@ def _acquire_blob_bytes(
             max_bytes=(max_bytes * 4) // 3 + 65_536,
         )
         blob_content = blob_json.get("content") if _is_dict(blob_json) else None
-        if not isinstance(blob_content, str) or not blob_content.strip():
+        if not isinstance(blob_content, str) or (not blob_content.strip() and declared_size != 0):
             raise GitHubFetchError(f"GitHub blob {blob_sha} for {rel_path!r} had no content.")
         raw = _decode_base64_payload(blob_content, rel_path)
     else:
@@ -675,7 +679,15 @@ def fetch_repo_blob(target: GitHubTarget, *, requested_url: str = "") -> RepoBlo
         raise GitHubFetchError(
             f"Unsupported GitHub entry type {content_type!r} at {target.path!r}; expected a file."
         )
-    blob_sha = str(payload.get("sha", "") or "")
+    # The Contents response binds a path to a Git blob object. Validate that
+    # identity before it can become either a fallback API path or a receipt.
+    blob_oid = payload.get("sha")
+    if not isinstance(blob_oid, str) or not _COMMIT_SHA_RE.fullmatch(blob_oid):
+        raise GitHubFetchError(f"GitHub file {target.path!r} lacks a valid Git blob OID.")
+    blob_sha = blob_oid.lower()
+    size = payload.get("size")
+    if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+        raise GitHubFetchError(f"GitHub file {target.path!r} lacks a valid declared byte size.")
     is_pdf_path = Path(target.path).suffix.lower() == ".pdf"
     max_bytes = _MAX_BLOB_PDF_BYTES if is_pdf_path else _MAX_BLOB_TEXT_BYTES
     raw_bytes = _acquire_blob_bytes(
@@ -686,6 +698,14 @@ def fetch_repo_blob(target: GitHubTarget, *, requested_url: str = "") -> RepoBlo
         blob_sha=blob_sha,
         max_bytes=max_bytes,
     )
+    if len(raw_bytes) != size:
+        raise GitHubFetchError(f"GitHub file {target.path!r} does not match its declared byte size.")
+    # GitHub currently supplies SHA-1 Git object IDs, not raw-file SHA-1.
+    # Verify the Git object framing separately from the acquired-byte SHA-256.
+    # This is a consistency check, not authentication of the remote source.
+    framed = f"blob {len(raw_bytes)}\0".encode("ascii") + raw_bytes
+    if hashlib.sha1(framed, usedforsecurity=False).hexdigest() != blob_sha:
+        raise GitHubFetchError(f"GitHub file {target.path!r} does not match its Git blob OID.")
     byte_sha256 = hashlib.sha256(raw_bytes).hexdigest()
     media_type, inferred_supported = _infer_media_type(target.path, raw_bytes)
     content, supported, truncated, limitations = _extract_blob_content(
