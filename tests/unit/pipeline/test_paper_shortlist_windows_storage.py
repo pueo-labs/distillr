@@ -337,7 +337,93 @@ def _create_independent_directory(path: Path, descriptor: bytes) -> None:
         raise ctypes.WinError(ctypes.get_last_error())
 
 
-def _native_ordinary_and_inherited_preflight(tmp_path: Path) -> str:
+def _fixture_everyone_aces(path: Path, owner: bytes) -> tuple[bool, int, list[tuple[int, int]]]:
+    """Independent named-object readback of the generated fixture, not backend admission."""
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    pointer = ctypes.c_void_p
+    pp = ctypes.POINTER(pointer)
+    get = advapi.GetNamedSecurityInfoW
+    get.argtypes = [ctypes.c_wchar_p, ctypes.c_int, ctypes.c_ulong, pp, pp, pp, pp, pp]
+    get.restype = ctypes.c_ulong
+    control = advapi.GetSecurityDescriptorControl
+    control.argtypes = [pointer, ctypes.POINTER(ctypes.c_ushort), ctypes.POINTER(ctypes.c_ulong)]
+    control.restype = ctypes.c_int
+    get_ace = advapi.GetAce
+    get_ace.argtypes = [pointer, ctypes.c_ulong, pp]
+    get_ace.restype = ctypes.c_int
+    sid_length = advapi.GetLengthSid
+    sid_length.argtypes = [pointer]
+    sid_length.restype = ctypes.c_ulong
+    free = kernel.LocalFree
+    free.argtypes = [pointer]
+    free.restype = pointer
+    actual_owner, dacl, descriptor = pointer(), pointer(), pointer()
+    status = get(
+        str(path),
+        1,
+        5,
+        ctypes.byref(actual_owner),
+        None,
+        ctypes.byref(dacl),
+        None,
+        ctypes.byref(descriptor),
+    )
+    if status:
+        raise ctypes.WinError(status)
+    try:
+        assert actual_owner.value and dacl.value and descriptor.value
+        flags, revision = ctypes.c_ushort(), ctypes.c_ulong()
+        if not control(descriptor, ctypes.byref(flags), ctypes.byref(revision)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        assert revision.value == 1
+        expected = ctypes.string_at(actual_owner, sid_length(actual_owner)) == owner
+        _, _, acl_size, count, _ = struct.unpack("<BBHHH", ctypes.string_at(dacl, 8))
+        assert 8 <= acl_size <= 65535
+        everyone = bytes.fromhex("010100000000000100000000")
+        entries = []
+        for index in range(count):
+            ace = pointer()
+            if not get_ace(dacl, index, ctypes.byref(ace)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            assert ace.value
+            kind, ace_flags, size = struct.unpack("<BBH", ctypes.string_at(ace, 4))
+            assert 4 <= size <= acl_size
+            if kind == 0 and size == 8 + len(everyone):
+                raw = ctypes.string_at(ace, size)
+                if raw[8:] == everyone:
+                    entries.append((ace_flags, struct.unpack_from("<L", raw, 4)[0]))
+        return expected, flags.value, entries
+    finally:
+        assert not free(descriptor)
+
+
+def _fixture_propagate_dacl(path: Path, descriptor: bytes) -> None:
+    """Ask the kernel to propagate inheritable ACEs to existing generated children."""
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    pointer = ctypes.c_void_p
+    set_acl = advapi.SetNamedSecurityInfoW
+    set_acl.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_int,
+        ctypes.c_ulong,
+        pointer,
+        pointer,
+        pointer,
+        pointer,
+    ]
+    set_acl.restype = ctypes.c_ulong
+    offset = struct.unpack_from("<L", descriptor, 16)[0]
+    buffer = ctypes.create_string_buffer(descriptor)
+    # SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION.
+    # The parent remains protected, and the existing unprotected child is eligible
+    # for the OS's documented automatic propagation.
+    status = set_acl(str(path), 1, 0x80000004, None, None, ctypes.addressof(buffer) + offset, None)
+    if status:
+        raise ctypes.WinError(status)
+
+
+def _native_ordinary_and_inherited_preflight(tmp_path: Path) -> tuple[str, str]:
     from distill.config import DistillConfig
     from distill.pipeline._paper_shortlist_windows_acl import (
         WindowsAclApi,
@@ -365,7 +451,6 @@ def _native_ordinary_and_inherited_preflight(tmp_path: Path) -> str:
     # rights; its child's DACL is intentionally not protected.
     owner = WindowsAclApi().current_user()
     private = make_private_descriptor(owner, directory=True)
-    parent = tmp_path / "unsafe-inherited-parent"
     unsafe = bytearray(private)
     dacl = struct.unpack_from("<L", unsafe, 16)[0]
     everyone = bytes.fromhex("010100000000000100000000")  # S-1-1-0
@@ -374,17 +459,61 @@ def _native_ordinary_and_inherited_preflight(tmp_path: Path) -> str:
     assert dacl + acl_size == len(unsafe)
     struct.pack_into("<HH", unsafe, dacl + 2, acl_size + len(ace), count + 1)
     unsafe.extend(ace)
-    _create_independent_directory(parent, bytes(unsafe))
+    # Direct unsafe object control: prove the real ACE is present and effective,
+    # independently of whether this OS/volume permits automatic inheritance.
+    direct = DistillConfig(distill_output_dir=tmp_path / "unsafe-direct-library")
+    _create_independent_directory(direct.library_dir, bytes(unsafe))
+    direct_owner, direct_flags, direct_aces = _fixture_everyone_aces(direct.library_dir, owner)
+    assert direct_owner and direct_flags & 0x1000
+    assert any(not flags & 0x18 and mask & 1 for flags, mask in direct_aces), direct_aces
+    with pytest.raises(PaperShortlistError, match="DACL contains principal outside private policy"):
+        preflight_shortlist_storage(direct, "tkg")
+    assert not list(direct.library_dir.iterdir())
+
+    parent = tmp_path / "unsafe-inherited-parent"
+    _create_independent_directory(parent, private)
     config = DistillConfig(distill_output_dir=parent / "library")
     child = bytearray(private)
     control = struct.unpack_from("<H", child, 2)[0]
-    struct.pack_into("<H", child, 2, control & ~0x1000)
+    struct.pack_into("<H", child, 2, (control & ~0x1000) | 0x0100)
     _create_independent_directory(config.library_dir, bytes(child))
     assert not list(config.library_dir.iterdir())
-    with pytest.raises(PaperShortlistError, match="DACL contains principal outside private policy"):
-        preflight_shortlist_storage(config, "tkg")
+    _fixture_propagate_dacl(parent, bytes(unsafe))
+    parent_owner, parent_flags, parent_aces = _fixture_everyone_aces(parent, owner)
+    assert parent_owner and parent_flags & 0x1000
+    assert any(flags & 0x02 and mask & 1 for flags, mask in parent_aces), parent_aces
+    child_owner, child_flags, child_aces = _fixture_everyone_aces(config.library_dir, owner)
+    assert child_owner
+    print(
+        json.dumps(
+            {
+                "unsafe_fixture_readback": {
+                    "direct_aces": direct_aces,
+                    "direct_control": direct_flags,
+                    "parent_aces": parent_aces,
+                    "parent_control": parent_flags,
+                    "child_aces": child_aces,
+                    "child_control": child_flags,
+                }
+            }
+        ),
+        flush=True,
+    )
+    effective = [(flags, mask) for flags, mask in child_aces if not flags & 0x08 and mask & 1]
+    # Never call an absent fixture a product rejection. If an effective unsafe
+    # grant actually exists, demand rejection even if its inherited flag is absent.
+    if effective:
+        with pytest.raises(
+            PaperShortlistError, match="DACL contains principal outside private policy"
+        ):
+            preflight_shortlist_storage(config, "tkg")
     assert not list(config.library_dir.iterdir())
-    return ordinary_outcome
+    inherited_outcome = (
+        "rejected-confirmed-inherited-everyone"
+        if any(flags & 0x10 for flags, _ in effective)
+        else "fixture-hold-no-confirmed-inherited-everyone"
+    )
+    return ordinary_outcome, inherited_outcome
 
 
 def _native_probe(tmp_path: Path, mode: str) -> subprocess.CompletedProcess[bytes]:
@@ -511,14 +640,18 @@ def test_native_windows_storage_subprocess(tmp_path: Path) -> None:
     assert lines, diagnostic
     receipt = json.loads(lines[-1])
     assert receipt["native_x64"] is True and receipt["facade_enabled"] is True, diagnostic
+    assert receipt["unsafe_inherited_library"] == "rejected-confirmed-inherited-everyone", (
+        diagnostic
+    )
     if proc.returncode == 77:
         assert receipt["holds"], diagnostic
         pytest.skip("Windows storage fixture incomplete: " + "; ".join(receipt["holds"]))
     assert proc.returncode == 0 and receipt["holds"] == [], diagnostic
-    assert receipt["groups"] == 7, diagnostic
+    assert receipt["groups"] == 8, diagnostic
     ordinary = receipt["ordinary_precreated_library"]
     assert ordinary == "admitted" or ordinary.startswith("Windows shortlist ACL held:"), diagnostic
     print(f"Windows ordinary precreated library: {ordinary}")
+    print(proc.stdout.strip())
 
 
 if __name__ == "__main__":
@@ -550,7 +683,7 @@ if __name__ == "__main__":
     _native_preflight_parent_replacement_and_legacy_hold(target)
     _native_facade_roundtrip(target)
     _native_facade_roundtrip(target, precreated=True)
-    ordinary_outcome = _native_ordinary_and_inherited_preflight(target)
+    ordinary_outcome, inherited_outcome = _native_ordinary_and_inherited_preflight(target)
     holds: list[str] = []
     _native_link_negatives(target, holds)
     _native_lock_contention(target)
@@ -560,7 +693,8 @@ if __name__ == "__main__":
         json.dumps(
             {
                 "native_x64": True,
-                "groups": 7,
+                "groups": 8,
+                "unsafe_inherited_library": inherited_outcome,
                 "ordinary_precreated_library": ordinary_outcome,
                 "holds": holds,
                 "facade_enabled": _SAFE_WINDOWS,
