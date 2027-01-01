@@ -17,3 +17,4 @@ docs/research/evidence/**/*.md text eol=lf
 docs/research/evidence/**/SHA256SUMS text eol=lf
 docs/performance/cross-platform-*/** -text linguist-generated=true
 docs/performance/comparable-history-*/** -text linguist-generated=true
+tests/fixtures/windows_shortlist/*.py.txt text eol=lf
