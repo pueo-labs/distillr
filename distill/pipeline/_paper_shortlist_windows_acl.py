@@ -143,9 +143,9 @@ def _owner_allow_mask(
 
 
 def assess_private_descriptor(
-    raw: bytes,
+    raw: object,
     *,
-    expected_owner: bytes,
+    expected_owner: object,
     required_access: int,
     require_protected: bool = False,
 ) -> PrivateAclReceipt:

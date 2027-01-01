@@ -17,13 +17,18 @@ import pytest
 from distill.pipeline import _paper_shortlist_windows_native as native_abi
 from distill.pipeline._paper_shortlist_storage import PaperShortlistError
 from distill.pipeline._paper_shortlist_windows_native import (
+    READ_DATA,
     SHARE_READ,
     SHARE_WRITE,
+    WRITE_DATA,
     WindowsHandles,
     component,
     split_absolute,
 )
-from distill.pipeline._paper_shortlist_windows_storage import WindowsShortlistBackend
+from distill.pipeline._paper_shortlist_windows_storage import (
+    WindowsLibrary,
+    WindowsShortlistBackend,
+)
 
 _ID = "a" * 64
 _RECORD = ("topics", "topic", ".distill", "shortlists", _ID + ".json")
@@ -117,6 +122,24 @@ def _native_first_run_publish_replay_no_replace_and_cost(tmp_path: Path) -> None
     assert not list(path.rglob("*.tmp"))
 
 
+def _create_private_fixture_file(library: WindowsLibrary, name: str, raw: bytes) -> None:
+    """Use actual native exclusive creation, not the runner's default owner."""
+    with (
+        library._parent((name,)) as (parent, basename),
+        parent.native.child(
+            parent.handle,
+            basename,
+            directory=False,
+            access=READ_DATA | WRITE_DATA,
+            create=True,
+        ) as handle,
+    ):
+        parent.native.write_all(handle, raw)
+        parent.native.private(handle, READ_DATA | WRITE_DATA, created=True)
+        assert parent.native.read_bounded(handle, len(raw)) == raw
+    assert library.read((name,), len(raw)) == raw
+
+
 def _native_preflight_parent_replacement_and_legacy_hold(tmp_path: Path) -> None:
     backend = WindowsShortlistBackend()
     corridor = tmp_path / "corridor"
@@ -129,10 +152,9 @@ def _native_preflight_parent_replacement_and_legacy_hold(tmp_path: Path) -> None
         pytest.fail("replaced ancestor was admitted")
     assert not missing.exists()
     admission = backend.observe(str(missing))
-    with backend.open_library(admission, create=True):
-        pass
+    with backend.open_library(admission, create=True) as new_library:
+        _create_private_fixture_file(new_library, "cost_log.jsonl", b'{"actual_cost":0}\n')
     legacy = missing / "cost_log.jsonl"
-    legacy.write_bytes(b'{"actual_cost":0}\n')
     current = backend.observe(str(missing))
     with (
         backend.open_library(current) as library,
@@ -147,9 +169,9 @@ def _native_link_negatives(tmp_path: Path, holds: list[str]) -> None:
     backend = WindowsShortlistBackend()
     path = tmp_path / "links-library"
     outside = tmp_path / "outside"
-    outside.mkdir()
+    with backend.open_library(backend.observe(str(outside)), create=True) as outside_library:
+        _create_private_fixture_file(outside_library, "sentinel", b"unchanged synthetic sentinel")
     sentinel = outside / "sentinel"
-    sentinel.write_bytes(b"unchanged synthetic sentinel")
     with backend.open_library(backend.observe(str(path)), create=True) as library:
         library.publish_immutable(_RECORD, b"own synthetic data")
         library.publish_pointer(_LATEST, _ID.encode("ascii") + b"\n")
@@ -158,9 +180,9 @@ def _native_link_negatives(tmp_path: Path, holds: list[str]) -> None:
     os.link(sentinel, pointer)
     try:
         with backend.open_library(backend.observe(str(path))) as library:
-            with pytest.raises(PaperShortlistError):
+            with pytest.raises(PaperShortlistError, match="unsafe file links"):
                 library.publish_pointer(_LATEST, b"b" * 64 + b"\n")
-            with pytest.raises(PaperShortlistError):
+            with pytest.raises(PaperShortlistError, match="unsafe file links"):
                 library.read(_LATEST, 65)
         assert sentinel.read_bytes() == b"unchanged synthetic sentinel"
     finally:

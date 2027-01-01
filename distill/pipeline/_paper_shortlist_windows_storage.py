@@ -380,7 +380,7 @@ class WindowsLibrary:
             raise _hold("temporary cleanup identity uncertain")
         parent.native.dispose_owned(handle)
 
-    def _publish(self, path: tuple[str, ...], raw: bytes, *, cap: int, replace: bool) -> None:
+    def _publish(self, path: tuple[str, ...], raw: object, *, cap: int, replace: bool) -> None:
         if not isinstance(raw, bytes) or not 0 < len(raw) <= cap:
             raise _hold("invalid publication bytes")
         with self._parent(path, create=True) as (parent, name):

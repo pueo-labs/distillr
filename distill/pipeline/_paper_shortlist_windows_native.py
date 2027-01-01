@@ -135,7 +135,7 @@ def _hold(reason: str) -> PaperShortlistError:
     return PaperShortlistError(f"Windows shortlist storage held: {reason}")
 
 
-def component(name: str) -> str:
+def component(name: object) -> str:
     if not isinstance(name, str):
         raise _hold("invalid component type")
     try:
@@ -154,7 +154,7 @@ def component(name: str) -> str:
     return name
 
 
-def split_absolute(raw: str) -> tuple[str, tuple[str, ...]]:
+def split_absolute(raw: object) -> tuple[str, tuple[str, ...]]:
     if not isinstance(raw, str):
         raise _hold("invalid path type")
     # Reject raw traversal before pathlib can normalize '.' or separators.
