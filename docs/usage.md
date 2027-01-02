@@ -1371,11 +1371,38 @@ The suggested `distill papers ... --preview` step stops before paper ingest and
 corpus writes. It can still use the configured model for expansion or reranking,
 so any preview model cost is recorded in the local ledger. Under `no-metered`,
 a metered route skips expansion and uses deterministic ranking instead of
-calling that API. Preview writes the ranked shortlist. Ingest that exact set
-with `distill papers --from-shortlist <id> --topic <topic>` or
-`distill papers --run-last-preview`. Those commands skip search and rerank.
-A fresh search that was not previewed still ranks as before. Use
-`--cost-mode no-metered` when the requirement is to refuse API-billed routes.
+calling that API. Preview writes the ranked shortlist with its effective cost
+policy and a full content SHA-256 id. A blocked or unconfigured possible ingest
+route is shown as held, not as an approved dollar estimate. Preview's actual
+charges remain separate from that future projection. For a no-metered preview,
+use the printed `distill --cost-mode no-metered papers --from-shortlist <id> --topic <topic>`
+command (including its reviewed limit), or explicitly use the mutable latest
+pointer with the same cost mode. Those commands skip search and rerank.
+Bare replay cannot weaken a saved no-metered policy. Only an explicit global
+`--cost-mode paid-ok` can opt in to a different policy, still subject to normal
+budget and provider checks. Old 12-character shortlists lack a verified policy
+and complete identity; make a fresh preview before ingesting. With global
+`--json`, a successful saved preview emits one envelope with ranked selection,
+recorded direct preview cost and model-attempt counts, external billing status
+(null total if any external price is unavailable), configuration-only ingestion
+projection, and replay argv. The usual preview cost row is appended through the
+originally admitted library's anchored ledger, not a fresh path-based writer.
+If storage identity or ledger integrity changes, the response retains recorded
+usage and explicitly marks persistence held; no fallback log is written into a
+replacement library. The same applies to failed searches and empty results.
+Duplicate JSON keys, even at nested levels, cannot be replayed. Saved previews and replay currently require
+native nonblocking no-follow directory/file descriptor reads, atomic no-replace
+link publication, and anchored pointer renames. All path ancestors must be real
+directories; configure a direct library path, not a symlink or a path with
+parent traversal components. The pre-discovery library identity must still
+match when the shortlist is saved; if it changes, preview again. Immutable
+records never replace an existing destination; topic and library latest pointers
+are separately atomic mutable references, not a multi-file transaction.
+Platforms without those controls (including current Windows Python configurations)
+hold saved preview/replay before discovery rather than falling back to unsafe
+path reads. Windows saved previews/replay are intentionally not yet qualified
+with this storage change; ordinary non-preview commands remain unchanged.
+A fresh search that was not previewed still ranks as before.
 
 ## Version
 

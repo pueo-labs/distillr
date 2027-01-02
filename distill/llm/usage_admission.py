@@ -1,5 +1,5 @@
 # pyright: strict
-"""Adapt budget-aware usage trackers into pre-call admission controls."""
+"""Adapt usage trackers into per-call sinks and pre-call admission controls."""
 
 from __future__ import annotations
 
@@ -11,7 +11,9 @@ from distill.llm.types import UsageTracker
 from distill.llm.usage import (
     LLMUsageAttempt,
     UsageAttemptAuthorizer,
+    UsageAttemptBatchSink,
     UsageAttemptReservation,
+    UsageAttemptSink,
 )
 
 
@@ -40,3 +42,35 @@ def usage_admission(
         return reserve_method(attempt, call_type=call_type)
 
     return authorize, reserve
+
+
+def usage_sinks(
+    usage_tracker: UsageTracker | None,
+    *,
+    call_type: str,
+) -> tuple[UsageAttemptSink | None, UsageAttemptBatchSink | None]:
+    """Build one-call sinks that deliver each identified attempt once."""
+
+    if usage_tracker is None:
+        return None, None
+    emitted_attempt_ids: set[str] = set()
+
+    def record_one(attempt: LLMUsageAttempt) -> None:
+        if attempt.attempt_id and attempt.attempt_id in emitted_attempt_ids:
+            return
+        if attempt.attempt_id:
+            emitted_attempt_ids.add(attempt.attempt_id)
+        usage_tracker.record_attempt(attempt, call_type=call_type)
+
+    def record_batch(attempts: tuple[LLMUsageAttempt, ...]) -> None:
+        pending: list[LLMUsageAttempt] = []
+        for attempt in attempts:
+            if attempt.attempt_id and attempt.attempt_id in emitted_attempt_ids:
+                continue
+            if attempt.attempt_id:
+                emitted_attempt_ids.add(attempt.attempt_id)
+            pending.append(attempt)
+        if pending:
+            usage_tracker.record_attempts(tuple(pending), call_type=call_type)
+
+    return record_one, record_batch

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ import typer
 from typer.testing import CliRunner
 
 from distill import _cli_impl, cli
+from distill.commands import root as _root
 from distill.commands import topic as _topic
 from distill.commands._json import ExitCode, set_json_active
 from distill.config import DistillConfig
@@ -190,6 +192,110 @@ def test_topic_mixed_preview_emits_one_exact_topic_continuation(
     ) in result.output
     assert "distill discover --from-preview" not in result.output
     assert "exactly this saved set" in result.output
+
+
+@pytest.mark.parametrize("ambient", [None, "auto", "no-metered", "paid-ok"])
+def test_topic_cost_mode_is_scoped_to_each_cli_invocation(
+    ambient: str | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Construct the real settings model on each read. A cached fixture would
+    # mask the process-environment leak this test is intended to detect.
+    monkeypatch.chdir(tmp_path)
+    if ambient is None:
+        monkeypatch.delenv("DISTILL_COST_MODE", raising=False)
+    else:
+        monkeypatch.setenv("DISTILL_COST_MODE", ambient)
+
+    def config() -> DistillConfig:
+        return DistillConfig(xai_api_key="test-key", distill_output_dir=tmp_path / "library")
+
+    monkeypatch.setattr(_root, "get_config", config)
+    monkeypatch.setattr(_topic, "get_config", config)
+    monkeypatch.setattr(
+        _topic,
+        "_preview_learning_selection",
+        lambda *args, **kwargs: (config(), object(), []),
+    )
+    monkeypatch.setattr(_topic, "log_preview_cost", lambda *args, **kwargs: None)
+    observed: list[str] = []
+
+    def discover(command, **kwargs: Any) -> str:
+        observed.append(config().distill_cost_mode)
+        return "abc123def4"
+
+    monkeypatch.setattr(_topic, "_invoke_command", discover)
+    default = ambient or "auto"
+
+    def preview(mode: str | None, *, papers: int, expected: str) -> None:
+        mode_args = ["--cost-mode", mode] if mode is not None else []
+        result = runner.invoke(
+            cli.app,
+            [
+                "--json",
+                *mode_args,
+                "topic",
+                "preview",
+                "Agent memory",
+                "--topic",
+                "memory",
+                "--videos",
+                "2",
+                "--papers",
+                str(papers),
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.stdout)["data"]
+        assert payload["cost_mode"] == expected
+        assert f"distill --cost-mode {expected} topic create" in payload["command"]
+        assert os.environ.get("DISTILL_COST_MODE") == ambient
+
+    # Explicitly paid or no-metered invocations must not authorize their
+    # successors. Both mixed and video-only continuation surfaces are covered.
+    preview("paid-ok", papers=3, expected="paid-ok")
+    preview(None, papers=0, expected=default)
+    preview("no-metered", papers=3, expected="no-metered")
+    preview(None, papers=3, expected=default)
+    assert observed == ["paid-ok", "no-metered", default]
+
+    invalid = runner.invoke(
+        cli.app, ["--json", "--cost-mode", "invalid", "topic", "preview", "Agents"]
+    )
+    assert invalid.exit_code == int(ExitCode.USAGE_ERROR)
+    assert os.environ.get("DISTILL_COST_MODE") == ambient
+    preview(None, papers=0, expected=default)
+
+    def fail(*args: Any, **kwargs: Any) -> str:
+        observed.append(config().distill_cost_mode)
+        raise typer.Exit(code=ExitCode.BUDGET_EXCEEDED)
+
+    monkeypatch.setattr(_topic, "_invoke_command", fail)
+    failure = runner.invoke(
+        cli.app,
+        ["--cost-mode", "paid-ok", "topic", "preview", "Agents", "--videos", "2", "--papers", "3"],
+    )
+    assert failure.exit_code == int(ExitCode.BUDGET_EXCEEDED)
+    assert observed[-1] == "paid-ok"
+    assert os.environ.get("DISTILL_COST_MODE") == ambient
+    preview(None, papers=0, expected=default)
+
+
+def test_nested_cost_mode_context_restores_outer_then_ambient(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from click import Command
+
+    monkeypatch.setenv("DISTILL_COST_MODE", "no-metered")
+    with typer.Context(Command("outer")) as outer:
+        _root._scope_cost_mode_override(outer, "paid-ok")
+        assert os.environ["DISTILL_COST_MODE"] == "paid-ok"
+        with typer.Context(Command("inner"), parent=outer) as inner:
+            _root._scope_cost_mode_override(inner, "auto")
+            assert os.environ["DISTILL_COST_MODE"] == "auto"
+        assert os.environ["DISTILL_COST_MODE"] == "paid-ok"
+    assert os.environ["DISTILL_COST_MODE"] == "no-metered"
 
 
 def test_topic_preview_json_emits_one_structured_continuation(

@@ -2304,3 +2304,36 @@ def test_estimate_discover_items_range_widens_without_calibration():
     assert round(default_est.low, 4) == round(default_est.expected * 0.5, 4)
     assert round(default_est.high, 4) == round(default_est.expected * 2.0, 4)
     assert default_est.format().startswith("~$")
+
+
+def test_preview_cost_log_anchored_callback_keeps_canonical_row_without_path_io(
+    tmp_path, monkeypatch
+):
+    tracker = CostTracker()
+    tracker.record(
+        TokenUsage(prompt_tokens=7, completion_tokens=3, model="fixture", provider_type="local")
+    )
+    captured = []
+    forbidden = tmp_path / "must-not-be-created"
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("anchored caller must not invoke the normal path writer")
+
+    monkeypatch.setattr("distill.pipeline.costs.jsonl_append_lock", unexpected)
+    monkeypatch.setattr("distill.pipeline.costs.append_jsonl_line_locked", unexpected)
+    save_run_log(
+        forbidden,
+        "papers",
+        tracker,
+        preview=True,
+        metadata={"shortlist_id": "fixture"},
+        append_entry=captured.append,
+    )
+    assert not forbidden.exists()
+    assert len(captured) == 1
+    row = json.loads(captured[0])
+    assert row["command"] == "papers_preview"
+    assert row["actual_cost"] == 0.0
+    assert row["grok_calls"] == 1
+    assert row["total_input_tokens"] == 7 and row["total_output_tokens"] == 3
+    assert row["metadata"] == {"shortlist_id": "fixture"}

@@ -10,7 +10,7 @@ during the decomposition. Registered via register().
 from __future__ import annotations
 
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import typer
 
@@ -18,6 +18,7 @@ import distill.cli_shared as cli_shared
 from distill._console import console
 from distill.cli_shared import require_model as _require_model
 from distill.cli_shared import topic_from_query as _topic_from_query
+from distill.commands._command_cost import set_command_cost_metadata
 from distill.commands._concept_ingest import (
     run_concepts_after_ingest as _run_concepts_after_ingest,
 )
@@ -29,7 +30,7 @@ from distill.commands._helpers import (
     get_config,
     resolve_intent,
 )
-from distill.commands._json import ExitCode
+from distill.commands._json import ExitCode, emit_json_refusal, json_mode_active
 from distill.commands._learning import (
     apply_source_rigor,
     display_ranked_papers,
@@ -37,6 +38,24 @@ from distill.commands._learning import (
 )
 from distill.commands._paper_artifacts import PaperPublicationRefusedError
 from distill.commands._paper_artifacts import write_paper_artifacts as _write_paper_artifacts
+from distill.commands._paper_preview import (
+    analysis_model_label,
+    preview_cost_receipt,
+    print_replay_command,
+)
+from distill.commands._paper_preview import configure_papers_ops as _configure_papers_ops
+from distill.commands._paper_preview import explicit_paid_override as _explicit_paid_override
+from distill.commands._paper_preview import finalize_preview as _finalize_preview
+from distill.commands._paper_preview import load_saved_shortlist as _load_saved_shortlist
+from distill.commands._paper_preview import paper_route_preflight as _paper_route_preflight
+from distill.commands._paper_preview import preview_budget_boundary as _preview_budget_boundary
+from distill.commands._paper_preview import (
+    preview_storage_refusal_message as _preview_storage_refusal_message,
+)
+from distill.commands._paper_preview import render_converged_preview as _render_converged_preview
+from distill.commands._paper_preview import render_saved_preview as _render_saved_preview
+from distill.commands._paper_preview import save_preview_shortlist as _save_preview_shortlist
+from distill.commands._paper_preview import shortlist_refusal as _shortlist_refusal
 from distill.commands._paper_search import report_revision_candidates, report_search_coverage
 from distill.config import DistillConfig
 from distill.ingestors.net import NetworkError
@@ -61,7 +80,11 @@ from distill.pipeline.concurrency import (
     BoundedTaskResult,
     iter_bounded,
 )
-from distill.pipeline.costs import BudgetExceededError, CostTracker, estimate_paper_workflow_cost
+from distill.pipeline.costs import (
+    BudgetExceededError,
+    CostTracker,
+    estimate_paper_workflow_cost,
+)
 from distill.pipeline.duration_estimates import (
     DurationEstimate,
     estimate_stage_duration,
@@ -73,7 +96,15 @@ from distill.pipeline.ranking import RankedPaper, rerank_papers
 from distill.pipeline.summary import BatchProgress, RunSummary, display_summary
 from distill.pipeline.synthesis.corpus import has_corpus_synthesis_inputs, synthesize_corpus
 
+if TYPE_CHECKING:
+    from distill.pipeline.paper_shortlist import ShortlistStorageAdmission
+
 __all__ = ["paper", "papers", "register"]
+
+# Historical command-module names remain available to existing callers and tests.
+_analysis_model_label = analysis_model_label
+_preview_cost_receipt = preview_cost_receipt
+_print_replay_command = print_replay_command
 
 _apply_source_rigor = apply_source_rigor
 _display_ranked_papers = display_ranked_papers
@@ -429,34 +460,6 @@ def _rank_for_run(
     return ranked
 
 
-def _analysis_model_label(router_config: RouterConfig) -> str:
-    provider, model = router_config.resolve("analysis")
-    return f"{provider}/{model}"
-
-
-def _save_preview_shortlist(
-    config: DistillConfig,
-    *,
-    topic: str,
-    query: str,
-    expansion_queries: list[str],
-    router_config: RouterConfig,
-    ranked: list[RankedPaper],
-    search_receipts: tuple[SearchReceipt, ...] = (),
-):
-    from distill.pipeline.paper_shortlist import save_paper_shortlist
-
-    return save_paper_shortlist(
-        config,
-        topic=topic,
-        query=query,
-        expansion_queries=expansion_queries,
-        model=_analysis_model_label(router_config),
-        ranked=ranked,
-        search_receipts=search_receipts,
-    )
-
-
 def _run_paper_ingest(
     *,
     ranked: list[RankedPaper],
@@ -528,11 +531,25 @@ def _ingest_saved_shortlist(
     lens: str,
     workers: int,
     concepts_flag: bool,
+    explicit_paid_override: bool = False,
 ) -> None:
     loaded = _load_saved_shortlist(config, topic, shortlist_id)
     topic_name = topic or loaded.topic
-    _require_model()
     router_config = RouterConfig()
+    if loaded.cost_mode == "no-metered" and router_config.cost_mode != "no-metered":
+        if not (router_config.cost_mode == "paid-ok" and explicit_paid_override):
+            _shortlist_refusal(
+                "Saved shortlist requires no-metered. Replay using --cost-mode no-metered; "
+                "only explicit --cost-mode paid-ok can authorize a different cost policy."
+            )
+        console.print("[yellow]Explicit paid-ok overrides the saved no-metered policy.[/yellow]")
+    if router_config.cost_mode == "no-metered":
+        allowed, _routes = _paper_route_preflight(router_config, concepts_flag=concepts_flag)
+        if not allowed:
+            _shortlist_refusal(
+                "Saved shortlist retained; no-metered ingestion is held until all possible routes are configured."
+            )
+    _require_model()
     tracker = budgeted_cost_tracker(config, "papers")
     summary = RunSummary(command="papers")
     summary.set_metadata(topic=topic_name, workflow="papers", source_type="paper")
@@ -560,9 +577,14 @@ def _ingest_saved_shortlist(
         )
         raise typer.Exit(1)
     if not chosen:
-        summary.add_issue(
-            "paper-search", "Saved shortlist is empty at this limit", context=loaded.id
-        )
+        message = "Saved shortlist is empty at this limit"
+        summary.add_issue("paper-search", message, context=loaded.id)
+        if json_mode_active():
+            emit_json_refusal(
+                reason="runtime_error", error=message, phase="gate.runtime", action="papers"
+            )
+        else:
+            console.print(message, markup=False, highlight=False, soft_wrap=True)
         display_summary(summary, cost_tracker=tracker, console=console, log_dir=config.library_dir)
         raise typer.Exit(1)
     ranked = [
@@ -592,38 +614,8 @@ def _ingest_saved_shortlist(
     )
 
 
-def _load_saved_shortlist(config: DistillConfig, topic: str, shortlist_id: str):
-    from distill.pipeline.paper_shortlist import (
-        PaperShortlist,
-        PaperShortlistError,
-        load_library_last,
-        load_topic_latest,
-        load_topic_shortlist,
-    )
-
-    try:
-        loaded: PaperShortlist
-        if shortlist_id:
-            if topic:
-                loaded = load_topic_shortlist(config, topic, shortlist_id)
-            else:
-                loaded = load_library_last(config)
-                if loaded.id != shortlist_id:
-                    raise PaperShortlistError(
-                        "Pass --topic to load that shortlist. "
-                        "The library's last preview has a different id."
-                    )
-        elif topic:
-            loaded = load_topic_latest(config, topic)
-        else:
-            loaded = load_library_last(config)
-        return loaded
-    except PaperShortlistError as exc:
-        console.print(f"[red]{exc}[/red]")
-        raise typer.Exit(1) from exc
-
-
 def papers(  # noqa: C901 — legacy, will refactor
+    ctx: typer.Context,
     query: str | None = typer.Argument(
         None,
         help="Paper topic query. Omit with --from-shortlist or --run-last-preview.",
@@ -712,6 +704,7 @@ def papers(  # noqa: C901 — legacy, will refactor
     _apply_verify_override(verify)
 
     config = get_config()
+    _configure_papers_ops(ctx, preview=preview)
     if from_shortlist or run_last_preview:
         _ingest_saved_shortlist(
             config,
@@ -721,11 +714,28 @@ def papers(  # noqa: C901 — legacy, will refactor
             lens=lens,
             workers=workers,
             concepts_flag=concepts_flag,
+            explicit_paid_override=_explicit_paid_override(ctx),
         )
         return
     assert query is not None
     topic_name = topic or _topic_from_query(query)
+    storage_admission: ShortlistStorageAdmission | None = None
+    if preview:
+        from distill.pipeline.paper_shortlist import (
+            PaperShortlistError,
+            preflight_shortlist_storage,
+        )
+
+        try:
+            storage_admission = preflight_shortlist_storage(config, topic_name)
+        except PaperShortlistError as exc:
+            _shortlist_refusal(_preview_storage_refusal_message(str(exc)))
     router_config = RouterConfig()
+    if preview and (expand or rerank) and router_config.resolve("rerank")[0] == "agent":
+        _shortlist_refusal(
+            "Filesystem-backed agent preview is held: task files cannot use unanchored storage. "
+            "Use --no-expand --no-rerank or choose an explicitly configured non-filesystem route."
+        )
     if not preview:
         projected_limit_cost = estimate_paper_workflow_cost(
             max(0, limit),
@@ -735,7 +745,24 @@ def papers(  # noqa: C901 — legacy, will refactor
         enforce_projected_workflow_budget(config, "papers", projected_limit_cost)
     if not preview:
         _require_model()
-    tracker = budgeted_cost_tracker(config, "papers")
+    if preview:
+        from distill.pipeline.paper_shortlist import append_preview_cost_log
+
+        assert storage_admission is not None
+        admission = storage_admission
+        tracker = budgeted_cost_tracker(
+            config,
+            "papers",
+            preview_append_entry=lambda row: append_preview_cost_log(admission, row),
+        )
+        set_command_cost_metadata(
+            tracker,
+            topic=topic_name,
+            source_type="paper",
+            preview_outcome="budget_exceeded",
+        )
+    else:
+        tracker = budgeted_cost_tracker(config, "papers")
     summary = RunSummary(command="papers")
     summary.set_metadata(topic=topic_name, workflow="papers", source_type="paper")
 
@@ -745,14 +772,15 @@ def papers(  # noqa: C901 — legacy, will refactor
         f"| Rerank: {'on' if rerank else 'off'} | Limit: {limit} | Workers: {workers}[/dim]\n"
     )
 
-    queries = _expanded_paper_queries(
-        query,
-        config=config,
-        tracker=tracker,
-        expand=expand,
-        limit=limit,
-        preview=preview,
-    )
+    with _preview_budget_boundary(preview, summary, tracker, storage_admission):
+        queries = _expanded_paper_queries(
+            query,
+            config=config,
+            tracker=tracker,
+            expand=expand,
+            limit=limit,
+            preview=preview,
+        )
     if preview:
         console.print(
             f"[dim]Planned arXiv searches: {len(queries)} "
@@ -776,8 +804,21 @@ def papers(  # noqa: C901 — legacy, will refactor
         )
         summary.add_issue("paper-search", f"arXiv request failed: {exc}", context=query)
         report_search_coverage((SearchReceipt.capture(queries[0], 0, error=str(exc)),), summary)
-        display_summary(summary, cost_tracker=tracker, console=console, log_dir=config.library_dir)
         code = ExitCode.NETWORK_ERROR if isinstance(exc, NetworkError) else ExitCode.RUNTIME_ERROR
+        if preview:
+            actual = _finalize_preview(summary, tracker, storage_admission, outcome="search_failed")
+            if json_mode_active():
+                emit_json_refusal(
+                    reason="network_error" if code == ExitCode.NETWORK_ERROR else "runtime_error",
+                    error="arXiv search failed; no selection saved",
+                    phase="gate.network" if code == ExitCode.NETWORK_ERROR else "gate.runtime",
+                    action="papers",
+                    extra={"preview_actual": actual},
+                )
+        else:
+            display_summary(
+                summary, cost_tracker=tracker, console=console, log_dir=config.library_dir
+            )
         raise typer.Exit(int(code)) from exc
 
     search_receipts = candidates.receipts if isinstance(candidates, PaperSearchResults) else ()
@@ -792,8 +833,24 @@ def papers(  # noqa: C901 — legacy, will refactor
             else "No papers found for query"
         )
         summary.add_issue("paper-search", message, context=query)
-        display_summary(summary, cost_tracker=tracker, console=console, log_dir=config.library_dir)
         code = ExitCode.NETWORK_ERROR if network_failed else ExitCode.RUNTIME_ERROR
+        if preview:
+            actual = _finalize_preview(summary, tracker, storage_admission, outcome="no_candidates")
+            if json_mode_active():
+                emit_json_refusal(
+                    reason="network_error" if network_failed else "runtime_error",
+                    error=message,
+                    phase="gate.network" if network_failed else "gate.runtime",
+                    action="papers",
+                    extra={
+                        "preview_actual": actual,
+                        "search_receipts": [receipt.to_row() for receipt in search_receipts],
+                    },
+                )
+        else:
+            display_summary(
+                summary, cost_tracker=tracker, console=console, log_dir=config.library_dir
+            )
         raise typer.Exit(int(code))
 
     # Corpus-aware dedup: skip papers the topic already has (version-insensitive,
@@ -822,61 +879,101 @@ def papers(  # noqa: C901 — legacy, will refactor
             f"[dim]Every returned paper is already in '{topic_name}'; "
             "this does not certify corpus currency.[/dim]"
         )
-        display_summary(summary, cost_tracker=tracker, console=console, log_dir=config.library_dir)
+        if preview:
+            _render_converged_preview(
+                summary, tracker, storage_admission, router_config, search_receipts
+            )
+        else:
+            display_summary(
+                summary, cost_tracker=tracker, console=console, log_dir=config.library_dir
+            )
         return
 
     console.print(
         f"[dim]Found {len(candidates)} candidate paper(s) across {len(queries)} search(es)[/dim]\n"
     )
 
-    ranked = _rank_for_run(
-        query,
-        candidates,
-        config,
-        tracker,
-        limit=limit,
-        rerank=rerank,
-        rigor=rigor,
-        preview=preview,
-    )
+    with _preview_budget_boundary(preview, summary, tracker, storage_admission):
+        ranked = _rank_for_run(
+            query,
+            candidates,
+            config,
+            tracker,
+            limit=limit,
+            rerank=rerank,
+            rigor=rigor,
+            preview=preview,
+        )
     ranked = _apply_source_rigor(ranked, source="paper", rigor=rigor, rerank_on=rerank, limit=limit)
     ranked = ranked[: max(limit, 0)]
 
     if preview:
+        from distill.pipeline.paper_shortlist import PaperShortlistError
+
         _display_ranked_papers(ranked, title="Paper Best-Pick Learning Set")
-        saved = _save_preview_shortlist(
-            config,
-            topic=topic_name,
-            query=query,
-            expansion_queries=queries,
-            router_config=router_config,
-            ranked=ranked,
-            search_receipts=search_receipts,
-        )
-        projected_cost = estimate_paper_workflow_cost(
-            len(ranked),
-            synthesis_calls=_paper_tail_calls(topic_name, config),
-            router_config=router_config,
-        )
+        assert storage_admission is not None
+        try:
+            saved = _save_preview_shortlist(
+                config,
+                topic=topic_name,
+                query=query,
+                expansion_queries=queries,
+                router_config=router_config,
+                ranked=ranked,
+                storage_admission=storage_admission,
+                search_receipts=search_receipts,
+            )
+        except PaperShortlistError as exc:
+            # The observed library may no longer be ours. An anchored ledger
+            # attempt can only address the original admission, never a new root.
+            message = f"Paper preview not saved: {exc}"
+            actual = _finalize_preview(summary, tracker, storage_admission, outcome="save_held")
+            if json_mode_active():
+                emit_json_refusal(
+                    reason="config_error",
+                    error=message,
+                    phase="gate.config",
+                    action="papers",
+                    extra={"preview_actual": actual},
+                )
+            else:
+                console.print(f"[red]{message}[/red]")
+            raise typer.Exit(int(ExitCode.CONFIG_ERROR)) from exc
+        configured, routes = _paper_route_preflight(router_config, concepts_flag=concepts_flag)
+        projected_cost: float | None = None
         console.print()
-        _papers_run_projection(
-            len(ranked),
-            synthesis_calls=_paper_tail_calls(topic_name, config),
+        if configured:
+            projected_cost = estimate_paper_workflow_cost(
+                len(ranked),
+                synthesis_calls=_paper_tail_calls(topic_name, config),
+                router_config=router_config,
+            )
+            _papers_run_projection(
+                len(ranked),
+                synthesis_calls=_paper_tail_calls(topic_name, config),
+                projected_cost=projected_cost,
+                config=config,
+                router_config=router_config,
+            )
+            console.print(
+                "[dim]Projection is configuration-only, not a live route or spend guarantee.[/dim]"
+            )
+        else:
+            console.print(
+                f"[yellow]Ingestion held under {saved.cost_mode}: one or more possible routes are "
+                "blocked or unconfigured. No ingestion cost estimate is asserted.[/yellow]"
+            )
+        _render_saved_preview(
+            saved=saved,
+            ranked=ranked,
+            concepts_flag=concepts_flag,
+            lens=lens,
+            verify=verify,
+            summary=summary,
+            tracker=tracker,
+            configured=configured,
             projected_cost=projected_cost,
-            config=config,
-            router_config=router_config,
-        )
-        console.print(
-            f"[dim]Saved shortlist {saved.id}. Ingest this exact set with "
-            f"`distill papers --from-shortlist {saved.id} --topic {topic_name}`.[/dim]"
-        )
-        console.print("[dim]Or rerun it with `distill papers --run-last-preview`.[/dim]")
-        display_summary(
-            summary,
-            cost_tracker=tracker,
-            console=console,
-            log_dir=config.library_dir,
-            preview=True,
+            routes=routes,
         )
         return
 

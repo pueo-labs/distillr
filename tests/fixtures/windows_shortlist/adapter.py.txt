@@ -1,0 +1,453 @@
+"""HELD Windows local NTFS storage primitives for generated-fixture qualification only.
+
+Not imported by Distillr's production shortlist path. No environment bypass. This
+is an unprivileged native ABI candidate, not a certified filesystem sandbox.
+"""
+from __future__ import annotations
+
+import contextlib
+import ctypes as C
+import json
+import os
+import re
+import time
+import uuid
+
+if os.name != "nt":
+    raise ImportError("native Windows qualification only")
+
+from ctypes import wintypes as W
+
+U8 = C.c_ubyte
+U16 = C.c_uint16
+U32 = C.c_uint32
+U64 = C.c_uint64
+I64 = C.c_int64
+P = C.c_void_p
+H = W.HANDLE
+STATUS = C.c_int32
+
+# SDK constants: ntifs.h, winnt.h, fileapi.h, winbase.h.
+READ_DATA, WRITE_DATA, APPEND_DATA = 1, 2, 4
+TRAVERSE = 0x20
+READ_ATTRIBUTES, SYNCHRONIZE, DELETE = 0x80, 0x100000, 0x10000
+SHARE_READ, SHARE_WRITE = 1, 2
+FILE_OPEN, FILE_CREATE, FILE_OPEN_IF = 1, 2, 3
+DIRECTORY, SYNC, NON_DIRECTORY, OPEN_REPARSE = 1, 0x20, 0x40, 0x200000
+OBJ_CASE_INSENSITIVE, OBJ_DONT_REPARSE = 0x40, 0x1000
+ATTR_DIRECTORY, ATTR_REPARSE, ATTR_DEVICE = 0x10, 0x400, 0x40
+MAX_ROW = 8_000_000
+MAX_POINTER = 4096
+_INVALID_HANDLE = C.c_void_p(-1).value
+
+class Hold(OSError):
+    """Unsupported or unsafe operation, no path-based fallback."""
+
+class UnicodeString(C.Structure):
+    _fields_ = [("Length", U16), ("MaximumLength", U16), ("Buffer", P)]
+
+class ObjectAttributes(C.Structure):
+    _fields_ = [("Length", U32), ("RootDirectory", H),
+                ("ObjectName", C.POINTER(UnicodeString)), ("Attributes", U32),
+                ("SecurityDescriptor", P), ("SecurityQualityOfService", P)]
+
+class IoStatus(C.Structure):
+    _fields_ = [("StatusOrPointer", P), ("Information", C.c_size_t)]
+
+class FileId(C.Structure):
+    _fields_ = [("VolumeSerialNumber", U64), ("FileId", U8 * 16)]
+
+class FileBasic(C.Structure):
+    _fields_ = [("CreationTime", I64), ("LastAccessTime", I64),
+                ("LastWriteTime", I64), ("ChangeTime", I64), ("FileAttributes", U32)]
+
+class FileStandard(C.Structure):
+    _fields_ = [("AllocationSize", I64), ("EndOfFile", I64), ("NumberOfLinks", U32),
+                ("DeletePending", U8), ("Directory", U8)]
+
+class AttributeTag(C.Structure):
+    _fields_ = [("FileAttributes", U32), ("ReparseTag", U32)]
+
+class RenameInfo(C.Structure):
+    _fields_ = [("ReplaceIfExists", U8), ("RootDirectory", H),
+                ("FileNameLength", U32), ("FileName", U16 * 1)]
+
+class DispositionInfo(C.Structure):
+    _fields_ = [("DeleteFile", U8)]
+
+def abi_receipt():
+    """Refuse unexpected packing before invoking a native API."""
+    ptr = C.sizeof(P)
+    expected = {
+        "UnicodeString": (16, 8) if ptr == 8 else (8, 4),
+        "ObjectAttributes": (48, 8) if ptr == 8 else (24, 4),
+        "IoStatus": (16, 8) if ptr == 8 else (8, 4),
+        "RenameInfo": (24, 20) if ptr == 8 else (16, 12),
+    }
+    actual = {
+        "UnicodeString": (C.sizeof(UnicodeString), UnicodeString.Buffer.offset),
+        "ObjectAttributes": (C.sizeof(ObjectAttributes), ObjectAttributes.RootDirectory.offset),
+        "IoStatus": (C.sizeof(IoStatus), IoStatus.Information.offset),
+        "RenameInfo": (C.sizeof(RenameInfo), RenameInfo.FileName.offset),
+    }
+    if ptr != 8 or actual != expected or (
+        C.sizeof(FileId), C.sizeof(FileBasic), C.sizeof(FileStandard), C.sizeof(AttributeTag)
+    ) != (24, 40, 24, 8):
+        raise Hold("Unqualified Windows native ABI")
+    return actual
+
+abi_receipt()
+K = C.WinDLL("kernel32", use_last_error=True)
+N = C.WinDLL("ntdll")
+
+def bind(lib, name, args, result):
+    f = getattr(lib, name)
+    f.argtypes, f.restype = args, result
+    return f
+
+nt_create = bind(N, "NtCreateFile", [
+    C.POINTER(H), U32, C.POINTER(ObjectAttributes), C.POINTER(IoStatus),
+    C.POINTER(I64), U32, U32, U32, U32, P, U32,
+], STATUS)
+nt_set = bind(N, "NtSetInformationFile", [H, C.POINTER(IoStatus), P, U32, U32], STATUS)
+create_file = bind(K, "CreateFileW", [W.LPCWSTR,U32,U32,P,U32,U32,H], H)
+close_handle = bind(K, "CloseHandle", [H], W.BOOL)
+file_type = bind(K, "GetFileType", [H], U32)
+query = bind(K, "GetFileInformationByHandleEx", [H,C.c_int,P,U32], W.BOOL)
+drive_type = bind(K, "GetDriveTypeW", [W.LPCWSTR], U32)
+volume_name = bind(K, "GetVolumeNameForVolumeMountPointW", [W.LPCWSTR,W.LPWSTR,U32], W.BOOL)
+volume_info = bind(K, "GetVolumeInformationByHandleW", [
+    H,W.LPWSTR,U32,C.POINTER(U32),C.POINTER(U32),C.POINTER(U32),W.LPWSTR,U32,
+], W.BOOL)
+read_file = bind(K, "ReadFile", [H,P,U32,C.POINTER(U32),P], W.BOOL)
+write_file = bind(K, "WriteFile", [H,P,U32,C.POINTER(U32),P], W.BOOL)
+flush = bind(K, "FlushFileBuffers", [H], W.BOOL)
+seek = bind(K, "SetFilePointerEx", [H,I64,C.POINTER(I64),U32], W.BOOL)
+
+def check(ok, stage):
+    if not ok:
+        raise Hold(stage, C.get_last_error())
+
+def ntcheck(status, stage):
+    if status >= 0:
+        return
+    value = status & 0xffffffff
+    if value == 0xc0000034:  # STATUS_OBJECT_NAME_NOT_FOUND, not arbitrary path errors
+        raise FileNotFoundError(stage)
+    if value == 0xc0000035:  # STATUS_OBJECT_NAME_COLLISION
+        raise FileExistsError(stage)
+    raise Hold(stage, f"NTSTATUS=0x{value:08x}")
+
+@contextlib.contextmanager
+def owned(handle):
+    if not handle or handle == _INVALID_HANDLE:
+        raise Hold("Invalid handle")
+    try:
+        yield handle
+    finally:
+        check(close_handle(handle), "CloseHandle")
+
+def component(name):
+    if not isinstance(name, str) or not name or len(name.encode("utf-16-le")) > 510:
+        raise Hold("Invalid component")
+    if name in {".", ".."} or name[-1] in {".", " "} or any(
+        ord(c) < 32 or c in '\\/:*?"<>|' for c in name
+    ):
+        raise Hold("Unsafe Windows component")
+    stem = name.split(".",1)[0].rstrip(" ").upper()
+    if stem in {"CON","PRN","AUX","NUL","CONIN$","CONOUT$"} or re.fullmatch(
+        r"(COM|LPT)[1-9¹²³]", stem
+    ):
+        raise Hold("Reserved Windows component")
+    # Short-name aliases can bypass the exact reserved-name identity protocol.
+    if "~" in name:
+        raise Hold("Short alias spelling not supported")
+    return name
+
+def split_absolute(path):
+    raw = str(path)
+    # PureWindowsPath removes literal '.' and duplicate separators; reject first.
+    if not re.fullmatch(r"[A-Za-z]:\\[^\\/]+(?:\\[^\\/]+)*", raw):
+        raise Hold("Require canonical local drive-absolute path")
+    return raw[:3].upper(), tuple(component(p) for p in raw[3:].split("\\"))
+
+def metadata(handle, *, directory, volume=None):
+    if file_type(handle) != 1:
+        raise Hold("Require disk handle")
+    def info(kind, structure):
+        v = structure()
+        check(query(handle,kind,C.byref(v),C.sizeof(v)), "GetFileInformationByHandleEx")
+        return v
+    tag, ident, basic, std = (
+        info(9, AttributeTag), info(18, FileId), info(0, FileBasic), info(1, FileStandard)
+    )
+    if tag.FileAttributes & (ATTR_REPARSE | ATTR_DEVICE) or tag.ReparseTag:
+        raise Hold("Reparse or device handle")
+    if bool(tag.FileAttributes & ATTR_DIRECTORY) != directory or bool(std.Directory) != directory:
+        raise Hold("Unexpected object kind")
+    if std.DeletePending or std.EndOfFile < 0 or (not directory and std.NumberOfLinks != 1):
+        raise Hold("Unsafe file links/delete/size")
+    node = (int(ident.VolumeSerialNumber), bytes(ident.FileId))
+    if volume is not None and node[0] != volume:
+        raise Hold("Cross-volume traversal")
+    return node, int(std.EndOfFile), int(basic.LastWriteTime), int(basic.ChangeTime), int(std.NumberOfLinks)
+
+def open_child(parent, name, access, disposition, *, directory, share):
+    raw = component(name).encode("utf-16-le")
+    storage = C.create_string_buffer(raw + b"\0\0")
+    us = UnicodeString(len(raw), len(raw)+2, C.cast(storage,P))
+    attrs = ObjectAttributes(C.sizeof(ObjectAttributes), parent, C.pointer(us),
+                             OBJ_CASE_INSENSITIVE | OBJ_DONT_REPARSE, None, None)
+    out, ios = H(), IoStatus()
+    ntcheck(nt_create(C.byref(out), access | SYNCHRONIZE | READ_ATTRIBUTES | (TRAVERSE if directory else 0),
+                     C.byref(attrs), C.byref(ios), None, 0, share, disposition,
+                     SYNC | OPEN_REPARSE | (DIRECTORY if directory else NON_DIRECTORY),
+                     None, 0), "relative native open")
+    if not out.value:
+        raise Hold("Invalid native child handle")
+    return out.value
+
+@contextlib.contextmanager
+def volume_root(root):
+    if drive_type(root) != 3:  # DRIVE_FIXED
+        raise Hold("Not a fixed local drive")
+    mounted = C.create_unicode_buffer(64)
+    check(volume_name(root, mounted, len(mounted)), "Not a volume mount root")
+    if not re.fullmatch(r"\\\\\?\\Volume\{[0-9a-fA-F-]{36}\}\\", mounted.value):
+        raise Hold("Unrecognized local volume identity")
+    kwargs = (READ_DATA | TRAVERSE | READ_ATTRIBUTES | SYNCHRONIZE, SHARE_READ | SHARE_WRITE, None,
+              3, 0x02000000 | 0x00200000, None)
+    with owned(create_file(root, *kwargs)) as drive, owned(create_file(mounted.value, *kwargs)) as exact:
+        a, b = metadata(drive, directory=True), metadata(exact, directory=True)
+        if a[0] != b[0]:
+            raise Hold("Drive and volume root differ")
+        fs = C.create_unicode_buffer(32)
+        check(volume_info(exact,None,0,None,None,None,fs,len(fs)), "Volume information")
+        if fs.value != "NTFS":
+            raise Hold("Only local NTFS is in qualification scope")
+        yield exact, b[0]
+
+class Anchor:
+    def __init__(self, root, names, handles, nodes):
+        self.root, self.names, self.handles, self.nodes = root, names, handles, nodes
+
+    @property
+    def handle(self):
+        return self.handles[-1]
+
+    @property
+    def volume(self):
+        return self.nodes[0][0]
+
+    def verify(self):
+        with volume_root(self.root) as (_, node):
+            if node != self.nodes[0]:
+                raise Hold("Drive mapping changed")
+        for index, handle in enumerate(self.handles):
+            if metadata(handle,directory=True,volume=self.volume)[0] != self.nodes[index]:
+                raise Hold("Directory identity changed")
+            if index:
+                with owned(open_child(self.handles[index-1], self.names[index-1],READ_DATA,
+                           FILE_OPEN,directory=True,share=SHARE_READ|SHARE_WRITE)) as current:
+                    if metadata(current,directory=True,volume=self.volume)[0] != self.nodes[index]:
+                        raise Hold("Ancestor identity changed")
+
+@contextlib.contextmanager
+def anchor(path, *, expected=None):
+    """Existing generated-fixture directory only; no production directory creation API."""
+    root, names = split_absolute(path)
+    with contextlib.ExitStack() as stack:
+        first, node = stack.enter_context(volume_root(root))
+        result = Anchor(root, names, [first], [node])
+        for name in names:
+            result.verify()
+            handle = stack.enter_context(owned(open_child(result.handle,name,READ_DATA,
+                                      FILE_OPEN,directory=True,share=SHARE_READ|SHARE_WRITE)))
+            result.handles.append(handle)
+            result.nodes.append(metadata(handle,directory=True,volume=result.volume)[0])
+        result.verify()
+        if expected is not None and result.nodes[-1] != expected:
+            raise Hold("Configured root identity changed")
+        yield result
+        result.verify()
+
+def bounded_read(handle, max_bytes):
+    if not 0 <= max_bytes <= MAX_ROW:
+        raise Hold("Invalid byte cap")
+    parts, count = [], 0
+    check(seek(handle,0,None,0), "Seek file start")
+    while count <= max_bytes:
+        n = min(4096,max_bytes+1-count)
+        buf, got = C.create_string_buffer(n), U32()
+        check(read_file(handle,C.byref(buf),n,C.byref(got),None), "ReadFile")
+        if not got.value:
+            return b"".join(parts)
+        count += got.value
+        if count > max_bytes:
+            raise Hold("File exceeds byte cap")
+        parts.append(buf.raw[:got.value])
+    raise Hold("Missing EOF")
+
+def write_all(handle,data):
+    if not 0 < len(data) <= MAX_ROW:
+        raise Hold("Invalid write size")
+    for offset in range(0,len(data),4096):
+        chunk=data[offset:offset+4096]
+        buf, done=C.create_string_buffer(chunk),U32()
+        check(write_file(handle,C.byref(buf),len(chunk),C.byref(done),None),"WriteFile")
+        if done.value != len(chunk):
+            raise Hold("Partial native write")
+    check(flush(handle),"FlushFileBuffers")
+
+def read_named(parent,name,cap=MAX_ROW):
+    parent.verify()
+    with owned(open_child(parent.handle,name,READ_DATA,FILE_OPEN,directory=False,share=SHARE_READ)) as h:
+        before=metadata(h,directory=False,volume=parent.volume)
+        if before[1] > cap:
+            raise Hold("File exceeds byte cap")
+        data=bounded_read(h,cap)
+        with owned(open_child(parent.handle,name,READ_DATA,FILE_OPEN,directory=False,share=SHARE_READ)) as current:
+            if metadata(current,directory=False,volume=parent.volume) != before:
+                raise Hold("Named file changed")
+        if metadata(h,directory=False,volume=parent.volume) != before or len(data) != before[1]:
+            raise Hold("File changed during read")
+        parent.verify()
+        return data,before[0]
+
+def rename_handle(handle,parent,name,*,replace):
+    raw=component(name).encode("utf-16-le")
+    size=RenameInfo.FileName.offset+len(raw)
+    storage=C.create_string_buffer(max(size,C.sizeof(RenameInfo)))
+    info=RenameInfo.from_buffer(storage)
+    info.ReplaceIfExists,info.RootDirectory,info.FileNameLength=int(replace),parent.handle,len(raw)
+    C.memmove(C.addressof(storage)+RenameInfo.FileName.offset,raw,len(raw))
+    ios=IoStatus()
+    ntcheck(nt_set(handle,C.byref(ios),C.byref(storage),size,10),"relative handle rename")
+
+def dispose_owned(handle):
+    ios,info=IoStatus(),DispositionInfo(1)
+    ntcheck(nt_set(handle,C.byref(ios),C.byref(info),C.sizeof(info),13),"owned temp disposition")
+
+def publish(parent,name,data,*,pointer=False):
+    """Exclusive immutable record or reserved mutable pointer; never cross-volume."""
+    component(name)
+    if pointer and (name not in {"latest.json","last-paper-shortlist.json"} or len(data)>MAX_POINTER):
+        raise Hold("Pointer replacement is restricted to exact reserved names/cap")
+    if not pointer and not re.fullmatch(r"[0-9a-f]{64}\.json",name):
+        raise Hold("Immutable record name must be exact content identity spelling")
+    parent.verify()
+    if pointer:
+        try:
+            read_named(parent,name,MAX_POINTER)
+        except FileNotFoundError:
+            pass
+    temp = ".distill-native-"+uuid.uuid4().hex+".tmp"
+    # Deny other opens for write/delete. We need a second read for verification,
+    # so permit shared read and keep the original DELETE-authorized handle.
+    with owned(open_child(parent.handle,temp,READ_DATA|WRITE_DATA|DELETE,FILE_CREATE,
+               directory=False,share=SHARE_READ)) as h:
+        published=False
+        try:
+            temp_id=metadata(h,directory=False,volume=parent.volume)[0]
+            write_all(h,data)
+            if bounded_read(h,MAX_ROW)!=data:
+                raise Hold("Staged bytes differ")
+            parent.verify()
+            try:
+                rename_handle(h,parent,name,replace=pointer)
+            except FileExistsError:
+                if pointer:
+                    raise
+                # An immutable existing object may be reused only if identical.
+                existing,node=read_named(parent,name)
+                if existing!=data:
+                    raise Hold("Immutable shortlist identity collision")
+                return node
+            published=True
+            if metadata(h,directory=False,volume=parent.volume)[0]!=temp_id:
+                raise Hold("Renamed handle identity changed")
+            parent.verify()
+        finally:
+            if not published:
+                dispose_owned(h)
+    actual,node=read_named(parent,name,MAX_POINTER if pointer else MAX_ROW)
+    if actual!=data or node!=temp_id:
+        raise Hold("Published object not verified")
+    return node
+
+
+class Overlapped(C.Structure):
+    _fields_ = [
+        ("Internal",C.c_size_t),("InternalHigh",C.c_size_t),("Offset",U32),
+        ("OffsetHigh",U32),("hEvent",H),
+    ]
+
+lock_bytes=bind(K,"LockFileEx",[H,U32,U32,U32,U32,C.POINTER(Overlapped)],W.BOOL)
+unlock_bytes=bind(K,"UnlockFileEx",[H,U32,U32,U32,C.POINTER(Overlapped)],W.BOOL)
+
+@contextlib.contextmanager
+def common_lock(parent, timeout=3.0):
+    """Same byte-zero range as existing Windows msvcrt.locking implementation."""
+    parent.verify()
+    with owned(open_child(parent.handle,".cost_log.jsonl.lock",READ_DATA|WRITE_DATA,
+                FILE_OPEN_IF,directory=False,share=SHARE_READ|SHARE_WRITE)) as handle:
+        node=metadata(handle,directory=False,volume=parent.volume)[0]
+        overlap=Overlapped()
+        deadline=time.monotonic()+timeout
+        while not lock_bytes(handle,3,0,1,0,C.byref(overlap)):
+            if C.get_last_error()!=33:  # ERROR_LOCK_VIOLATION; no retry other errors
+                raise Hold("Byte-zero lock unavailable")
+            if time.monotonic()>=deadline:
+                raise TimeoutError("Preview ledger lock held")
+            time.sleep(0.05)
+        try:
+            parent.verify()
+            info=metadata(handle,directory=False,volume=parent.volume)
+            if info[0]!=node or info[1] not in (0,1):
+                raise Hold("Unexpected common lock identity/size")
+            if info[1]==0:
+                write_all(handle,b"\0")
+            yield
+        finally:
+            check(unlock_bytes(handle,0,1,0,C.byref(overlap)),"UnlockFileEx")
+
+def unique_json(pairs):
+    result={}
+    for key,value in pairs:
+        if key in result:
+            raise Hold("Duplicate ledger JSON key")
+        result[key]=value
+    return result
+
+def refuse_constant(value):
+    raise Hold("Nonfinite ledger JSON constant")
+
+def append_ledger(parent,row,*,timeout=3.0):
+    """Generated-fixture common-lock proof, not yet legacy migration/CLI integration."""
+    if not isinstance(row,bytes) or not row or len(row)+1>MAX_ROW or b"\n" in row or b"\r" in row:
+        raise Hold("Invalid ledger row")
+    try:
+        value=json.loads(row.decode("utf-8"),object_pairs_hook=unique_json,parse_constant=refuse_constant)
+    except (UnicodeError,ValueError,RecursionError) as exc:
+        raise Hold("Invalid JSON row") from exc
+    if not isinstance(value,dict):
+        raise Hold("Expected ledger JSON object")
+    with common_lock(parent,timeout):
+        parent.verify()
+        with owned(open_child(parent.handle,"cost_log.jsonl",READ_DATA|WRITE_DATA,FILE_OPEN_IF,
+                   directory=False,share=SHARE_READ)) as handle:
+            before=metadata(handle,directory=False,volume=parent.volume)
+            end=before[1]
+            if end:
+                check(seek(handle,-1,None,2),"Seek existing tail")
+                buf,got=C.create_string_buffer(1),U32()
+                check(read_file(handle,C.byref(buf),1,C.byref(got),None),"Read existing tail")
+                if got.value!=1 or buf.raw!=b"\n":
+                    raise Hold("Incomplete existing ledger tail")
+            check(seek(handle,0,None,2),"Seek ledger end")
+            parent.verify()
+            write_all(handle,row+b"\n")
+            after=metadata(handle,directory=False,volume=parent.volume)
+            if after[0]!=before[0] or after[1]!=end+len(row)+1:
+                raise Hold("Ledger append identity/length not verified")
+            parent.verify()

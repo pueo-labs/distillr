@@ -1,0 +1,314 @@
+"""Unprivileged generated-only Windows qualification, run via -I -S -B.
+
+No service, installs, network, real library, production enablement, or model.
+A missing adversarial capability is a HOLD, not a skipped qualification.
+Run in a trusted private local NTFS temp volume; require a fresh root and clean up.
+"""
+from __future__ import annotations
+
+import ctypes
+import hashlib
+import importlib.util
+import json
+import os
+import pathlib
+import platform
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+if os.name != "nt":
+    raise SystemExit("HOLD: actual native Windows required")
+import msvcrt
+
+# Only the existing native x64 CI lane is admitted. Do not mistake an x64
+# interpreter running under ARM64 emulation for architecture qualification.
+kernel=ctypes.WinDLL("kernel32",use_last_error=True)
+current=kernel.GetCurrentProcess
+current.argtypes=[]
+current.restype=ctypes.c_void_p
+architecture=kernel.IsWow64Process2
+architecture.argtypes=[ctypes.c_void_p,ctypes.POINTER(ctypes.c_uint16),ctypes.POINTER(ctypes.c_uint16)]
+architecture.restype=ctypes.c_int
+process_machine,native_machine=ctypes.c_uint16(),ctypes.c_uint16()
+if not architecture(current(),ctypes.byref(process_machine),ctypes.byref(native_machine)):
+    raise SystemExit("HOLD: cannot verify native process architecture")
+if process_machine.value!=0 or native_machine.value!=0x8664:
+    raise SystemExit("HOLD: native x64 Windows required")
+
+ADAPTER = pathlib.Path(sys.argv[1]).absolute()
+PIN = sys.argv[2]
+if not re.fullmatch(r"[0-9a-f]{64}",PIN):
+    raise SystemExit("HOLD: exact adapter pin required")
+raw=ADAPTER.read_bytes()
+if len(raw)>64_000 or hashlib.sha256(raw).hexdigest()!=PIN:
+    raise SystemExit("HOLD: adapter digest mismatch")
+spec=importlib.util.spec_from_loader("held_native",loader=None)
+native=importlib.util.module_from_spec(spec)
+exec(compile(raw,str(ADAPTER),"exec"),native.__dict__)
+RECORD="a"*64+".json"
+POINTER="latest.json"
+MAX=native.MAX_ROW
+
+def child():
+    # Child only runs below the generated TemporaryDirectory root; the
+    # parent's marker is not an authorization mechanism for production use.
+    kind, root = sys.argv[4], pathlib.Path(sys.argv[5])
+    if not re.fullmatch(r"distill-win191-[a-z0-9_]+",root.name) or not (root/"fixture.marker").is_file():
+        raise SystemExit("HOLD: not generated fixture root")
+    if kind=="crt-lock-probe":
+        with open(root/"library"/".cost_log.jsonl.lock","r+b",buffering=0) as f:
+            try:
+                msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
+            except OSError:
+                return 73
+            msvcrt.locking(f.fileno(),msvcrt.LK_UNLCK,1)
+            return 0
+    if kind=="rename-root-probe":
+        try:
+            (root/"library").rename(root/"moved")
+        except OSError:
+            return 73
+        return 0
+    if kind=="native-lock-probe":
+        with native.anchor(root/"library") as parent:
+            try:
+                with native.common_lock(parent,timeout=0.2):
+                    return 0
+            except TimeoutError:
+                return 73
+    raise SystemExit("HOLD: unsupported generated child mode")
+
+if len(sys.argv)==6 and sys.argv[3]=="--child":
+    raise SystemExit(child())
+if len(sys.argv)!=3:
+    raise SystemExit("Usage: python -I -S -B harness.py adapter.py ADAPTER_SHA256")
+
+class Qualification(unittest.TestCase):
+    def setUp(self):
+        self.container=tempfile.TemporaryDirectory(prefix="distill-win191-")
+        self.addCleanup(self.container.cleanup)
+        self.root=pathlib.Path(self.container.name)
+        (self.root/"fixture.marker").write_bytes(b"generated only\n")
+        self.library=self.root/"library"
+        self.library.mkdir()
+        self.outside=self.root/"outside"
+        self.outside.mkdir()
+        self.sentinel=self.outside/"sentinel"
+        self.sentinel.write_bytes(b"unchanged external bytes")
+
+    def assertSentinel(self):
+        self.assertEqual(self.sentinel.read_bytes(),b"unchanged external bytes")
+
+    def process_probe(self,kind):
+        return subprocess.run(
+            [sys.executable,"-I","-S","-B",str(pathlib.Path(__file__).absolute()),
+             str(ADAPTER),PIN,"--child",kind,str(self.root)],
+            capture_output=True,timeout=8,check=False
+        )
+
+    def symlink(self,path,target,*,directory=False):
+        try:
+            path.symlink_to(target,target_is_directory=directory)
+        except OSError as exc:
+            if exc.winerror == 1314:
+                self.skipTest("HOLD: symlink privilege unavailable; no machine setting changed")
+            raise
+        self.addCleanup(lambda: path.unlink() if path.is_symlink() else None)
+
+    def test_abi_and_regular_read_caps(self):
+        self.assertEqual(ctypes.sizeof(ctypes.c_void_p),8)
+        self.assertIn(platform.machine().upper(),{"AMD64","X86_64","ARM64","AARCH64"})
+        with native.anchor(self.library) as parent:
+            (self.library/"empty").write_bytes(b"")
+            self.assertEqual(native.read_named(parent,"empty",0)[0],b"")
+            (self.library/"exact").write_bytes(b"x"*4096)
+            self.assertEqual(native.read_named(parent,"exact",4096)[0],b"x"*4096)
+            with self.assertRaises(native.Hold):
+                native.read_named(parent,"exact",4095)
+            with self.assertRaises(FileNotFoundError):
+                native.read_named(parent,"missing",1)
+        self.assertSentinel()
+
+    def test_path_rejections_no_native_open(self):
+        for bad in ("..",".","C:","a:b","COM1","NUL.txt","LPT²","a~1","a.","a ","a/b","a\\b",""):
+            with self.subTest(bad=bad),self.assertRaises(native.Hold):
+                native.component(bad)
+        for bad in ("C:relative","\\\\server\\share\\x","\\\\.\\pipe\\x","C:\\x\\..\\y","C:/x"):
+            with self.subTest(bad=bad),self.assertRaises(native.Hold):
+                native.split_absolute(bad)
+
+    def test_existing_file_symlink_and_hardlink_refused(self):
+        link=self.library/"file-link"
+        self.symlink(link,self.sentinel)
+        os.link(self.sentinel,self.library/"hard")
+        with native.anchor(self.library) as parent:
+            for name in ("file-link","hard"):
+                with self.subTest(name=name),self.assertRaises(native.Hold):
+                    native.read_named(parent,name)
+        self.assertSentinel()
+
+    def test_ancestor_symlink_refused(self):
+        symlink=self.library/"dir-link"
+        self.symlink(symlink,self.outside,directory=True)
+        with self.assertRaises(native.Hold):
+            with native.anchor(symlink):
+                self.fail("directory link admitted")
+        self.assertSentinel()
+
+    def test_ancestor_junction_refused(self):
+        # Fixed relative generated names, never interpolate untrusted shell text.
+        cmd=pathlib.Path(os.environ["SystemRoot"])/"System32"/"cmd.exe"
+        made=subprocess.run([str(cmd),"/d","/c","mklink","/J","junction","outside"],
+                            cwd=self.root,capture_output=True,timeout=8,check=False)
+        junction=self.root/"junction"
+        if made.returncode != 0:
+            if junction.exists():
+                self.fail("Junction command failed with an unexpected live fixture")
+            self.skipTest("HOLD: junction fixture unavailable; no machine setting changed")
+        self.addCleanup(lambda: junction.rmdir() if junction.exists() else None)
+        with self.assertRaises(native.Hold):
+            with native.anchor(junction):
+                self.fail("junction admitted")
+        self.assertSentinel()
+
+    def test_retained_root_denies_or_detects_rename_and_new_identity(self):
+        with native.anchor(self.library) as parent:
+            expected=parent.nodes[-1]
+            race=self.process_probe("rename-root-probe")
+            self.assertIn(race.returncode,(0,73),race.stderr)
+            if race.returncode==0:
+                # Context exit must also fail closed because the identity changed.
+                self.fail("HOLD: ancestor share-delete exclusion not established")
+            native.publish(parent,RECORD,b"owned")
+        self.library.rename(self.root/"prior")
+        self.library.mkdir()
+        with self.assertRaises(native.Hold):
+            with native.anchor(self.library,expected=expected):
+                self.fail("replacement root admitted")
+        self.assertEqual(list(self.library.iterdir()),[])
+        self.assertSentinel()
+
+    def test_immutable_reuse_conflict_and_temp_cleanup(self):
+        with native.anchor(self.library) as parent:
+            node=native.publish(parent,RECORD,b"first")
+            self.assertEqual(native.publish(parent,RECORD,b"first"),node)
+            with self.assertRaises(native.Hold):
+                native.publish(parent,RECORD,b"different")
+            self.assertEqual(native.read_named(parent,RECORD),(b"first",node))
+        self.assertEqual(sorted(path.name for path in self.library.iterdir()),[RECORD])
+        self.assertSentinel()
+
+    def test_actual_competing_insert_at_native_rename_boundary(self):
+        original=native.rename_handle
+        def competitor(handle,parent,name,*,replace):
+            (self.library/name).write_bytes(b"competing")
+            return original(handle,parent,name,replace=replace)
+        with native.anchor(self.library) as parent:
+            with mock.patch.object(native,"rename_handle",side_effect=competitor):
+                with self.assertRaises(native.Hold):
+                    native.publish(parent,RECORD,b"candidate")
+            self.assertEqual(native.read_named(parent,RECORD)[0],b"competing")
+        self.assertEqual(sorted(path.name for path in self.library.iterdir()),[RECORD])
+
+    def test_reserved_pointer_replacement_and_existing_reparse_hold(self):
+        with native.anchor(self.library) as parent:
+            first=native.publish(parent,POINTER,b'{"id":"old"}',pointer=True)
+            second=native.publish(parent,POINTER,b'{"id":"new"}',pointer=True)
+            self.assertNotEqual(first,second)
+            self.assertEqual(native.read_named(parent,POINTER)[0],b'{"id":"new"}')
+            with self.assertRaises(native.Hold):
+                native.publish(parent,"sentinel",b"no",pointer=True)
+            (self.library/POINTER).unlink()
+            self.symlink(self.library/POINTER,self.sentinel)
+            with self.assertRaises(native.Hold):
+                native.publish(parent,POINTER,b"no",pointer=True)
+        self.assertSentinel()
+
+    def test_pointer_race_replaces_only_reserved_name_or_holds(self):
+        with native.anchor(self.library) as parent:
+            native.publish(parent,POINTER,b"old",pointer=True)
+            original=native.rename_handle
+            def competitor(handle,root,name,*,replace):
+                (self.library/name).unlink()
+                self.symlink(self.library/name,self.sentinel)
+                return original(handle,root,name,replace=replace)
+            with mock.patch.object(native,"rename_handle",side_effect=competitor):
+                try:
+                    native.publish(parent,POINTER,b"new",pointer=True)
+                except native.Hold:
+                    pass
+            self.assertSentinel()
+            ptr=self.library/POINTER
+            if ptr.is_symlink():
+                with self.assertRaises(native.Hold):
+                    native.read_named(parent,POINTER)
+            else:
+                self.assertEqual(native.read_named(parent,POINTER)[0],b"new")
+        self.assertFalse(any(p.name.endswith(".tmp") for p in self.library.iterdir()))
+
+    def test_common_ledger_lock_bidirectional_cross_process(self):
+        lock=self.library/".cost_log.jsonl.lock"
+        ledger=self.library/"cost_log.jsonl"
+        with native.anchor(self.library) as parent:
+            native.append_ledger(parent,b'{"actual_cost":0}')
+            with native.common_lock(parent):
+                probe=self.process_probe("crt-lock-probe")
+                self.assertEqual(probe.returncode,73,probe.stderr)
+            with open(lock,"r+b",buffering=0) as f:
+                msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
+                try:
+                    probe=self.process_probe("native-lock-probe")
+                    self.assertEqual(probe.returncode,73,probe.stderr)
+                finally:
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(),msvcrt.LK_UNLCK,1)
+            native.append_ledger(parent,b'{"actual_cost":1}')
+            self.assertEqual(ledger.read_bytes(),b'{"actual_cost":0}\n{"actual_cost":1}\n')
+            for bad in (b"[]",b'{"x":1,"x":2}',b'{"x":NaN}',b"{}\n"):
+                with self.assertRaises(native.Hold):
+                    native.append_ledger(parent,bad)
+            ledger.write_bytes(b"partial")
+            with self.assertRaises(native.Hold):
+                native.append_ledger(parent,b'{"x":0}')
+            self.assertEqual(ledger.read_bytes(),b"partial")
+        self.assertSentinel()
+
+    def test_ledger_symlink_hardlink_no_outside_writes(self):
+        for name in ("cost_log.jsonl",".cost_log.jsonl.lock"):
+            path=self.library/name
+            self.symlink(path,self.sentinel)
+            with native.anchor(self.library) as parent:
+                with self.assertRaises(native.Hold):
+                    native.append_ledger(parent,b'{"x":0}')
+            path.unlink()
+            os.link(self.sentinel,path)
+            with native.anchor(self.library) as parent:
+                with self.assertRaises(native.Hold):
+                    native.append_ledger(parent,b'{"x":0}')
+            path.unlink()
+            # A refused ledger link can still create the reserved lock inode.
+            # Remove only our generated fixture's ordinary lock before next case.
+            fixture_lock=self.library/".cost_log.jsonl.lock"
+            if fixture_lock.exists():
+                fixture_lock.unlink()
+        self.assertSentinel()
+
+if __name__=="__main__":
+    print(json.dumps({
+        "qualification":"held-fixture-only",
+        "os":platform.platform(),"architecture":platform.machine(),
+        "python":platform.python_version(),"adapter_sha256":PIN,
+        "abi":native.abi_receipt(),"production_enabled":False,
+    },sort_keys=True),flush=True)
+    suite=unittest.defaultTestLoader.loadTestsFromTestCase(Qualification)
+    result=unittest.TextTestRunner(verbosity=2).run(suite)
+    print(json.dumps({"tests":result.testsRun,"failures":len(result.failures),
+                      "errors":len(result.errors),"skips":len(result.skipped),
+                      "skip_reasons":[reason for _,reason in result.skipped],
+                      "fixture_pass":result.wasSuccessful() and not result.skipped,
+                      "production_enabled":False},sort_keys=True),flush=True)
+    raise SystemExit(1 if not result.wasSuccessful() else 77 if result.skipped else 0)

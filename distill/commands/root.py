@@ -40,6 +40,23 @@ def _version_callback(value: bool) -> None:
         raise typer.Exit()
 
 
+def _scope_cost_mode_override(ctx: typer.Context, cost_mode: str) -> None:
+    """Keep an explicit CLI cost policy scoped to this root invocation."""
+    if cost_mode:
+        previous = os.environ.get("DISTILL_COST_MODE")
+
+        def restore() -> None:
+            if previous is None:
+                os.environ.pop("DISTILL_COST_MODE", None)
+            else:
+                os.environ["DISTILL_COST_MODE"] = previous
+
+        # Register before validation: both usage errors and later command
+        # failures unwind the same context, including nested invocations.
+        ctx.call_on_close(restore)
+    _apply_cost_mode_override(cost_mode)
+
+
 @app.callback()
 def default_callback(
     ctx: typer.Context,
@@ -98,19 +115,28 @@ def default_callback(
         model=model,
         provider=provider,
     )
-    _apply_cost_mode_override(cost_mode)
+    _scope_cost_mode_override(ctx, cost_mode)
     ctx.obj["initial_provider_environment"] = initial_provider_environment
     ctx.obj["pre_dotenv_environment_keys"] = tuple(os.environ)
 
+    # Papers parses --preview in its own callback. Do not create or log into
+    # the library here: preview must first admit storage without writing and
+    # must never bypass that admission with unanchored operational writers.
+    deferred = ctx.invoked_subcommand == "papers"
     try:
         ops_dir = get_config().library_dir / ".distill"
     except Exception:
+        ops_dir = None
+    if deferred:
+        ctx.obj["papers_logging_debug"] = effective_debug
+        ctx.obj["papers_logging_ops_dir"] = ops_dir
         ops_dir = None
     from distill.llm.run_context import update_current_run
 
     update_current_run(
         command=ctx.invoked_subcommand or "dashboard",
         ops_dir=ops_dir,
+        clear_ops_dir=deferred,
     )
     configure_logging(debug=effective_debug, ops_dir=ops_dir)
 

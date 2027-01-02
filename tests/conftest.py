@@ -6,6 +6,7 @@ import socket
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from ipaddress import ip_address
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -186,3 +187,29 @@ def populated_channel(config):
     (ch_dir / "synthesis.md").write_text("# Channel Synthesis\nTest synthesis", encoding="utf-8")
 
     return config, lib
+
+
+@pytest.fixture
+def private_shortlist_tree():
+    """Provision only fresh generated test directories, never repair existing ACLs."""
+
+    def create(root: Path, *children: tuple[str, ...]) -> None:
+        if os.name != "nt":
+            root.mkdir(parents=True, exist_ok=False)
+            for child in children:
+                root.joinpath(*child).mkdir()
+            return
+        from distill.pipeline._paper_shortlist_windows_acl import (
+            WindowsAclApi,
+            make_private_descriptor,
+        )
+        from tests.unit.pipeline.test_paper_shortlist_windows_storage import (
+            _create_independent_directory,
+        )
+
+        descriptor = make_private_descriptor(WindowsAclApi().current_user(), directory=True)
+        _create_independent_directory(root, descriptor)
+        for child in children:
+            _create_independent_directory(root.joinpath(*child), descriptor)
+
+    return create
